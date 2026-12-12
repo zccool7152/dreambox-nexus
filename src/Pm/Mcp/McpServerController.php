@@ -40,6 +40,7 @@ class McpServerController
     private CommentService $commentService;
     private Auth $auth;
     private ProjectPolicy $policy;
+    private ?Database $db;
     private AuditLogger $audit;
     private ActivityService $activity;
 
@@ -64,6 +65,7 @@ class McpServerController
         $this->commentService = new CommentService($collabRepo, $notif, $agentRepo);
         $this->auth = $auth;
         $this->policy = new ProjectPolicy($roleManager);
+        $this->db = $db;
         $this->audit = $audit;
         $this->activity = new ActivityService($collabRepo, $db);
     }
@@ -124,12 +126,12 @@ class McpServerController
                 'pm_list_ready_tasks' => $this->toolListReadyTasks($args, $user),
                 'pm_get_task_context' => $this->toolGetTaskContext($args, $user),
                 'pm_claim_task' => $this->toolClaimTask($args, $user),
-                'pm_release_task' => $this->toolReleaseTask($args, $user),
+                'pm_release_task' => $this->toolReleaseTask($args, $user, $request->getTraceId()),
                 'pm_create_task' => $this->toolCreateTask($args, $user),
                 'pm_update_task' => $this->toolUpdateTask($args, $user),
                 'pm_post_comment' => $this->toolPostComment($args, $user),
                 'pm_log_time' => $this->toolLogTime($args, $user),
-                'pm_log_agent_usage' => $this->toolLogAgentUsage($args, $user),
+                'pm_log_agent_usage' => $this->toolLogAgentUsage($args, $user, $request->getTraceId()),
                 'pm_request_approval' => $this->toolRequestApproval($args, $user),
                 'pm_list_sprints' => $this->toolListSprints($args, $user),
                 default => throw new \InvalidArgumentException("Unknown MCP tool: '{$toolName}'.", -32602),
@@ -283,7 +285,7 @@ class McpServerController
      * @param array<string, mixed> $user
      * @return array<string, mixed>
      */
-    private function toolReleaseTask(array $args, array $user): array
+    private function toolReleaseTask(array $args, array $user, ?string $traceId = null): array
     {
         $taskId = trim((string)($args['task_id'] ?? ''));
         $task = $this->taskRepo->findById($taskId);
@@ -299,18 +301,19 @@ class McpServerController
         if (!$this->policy->canClaimTasks($user, $project, $m) && !$forceAdmin) {
             throw new \RuntimeException('Forbidden: Missing pm:claim scope.', 403);
         }
+        $released = $this->leaseService->release($taskId, (string)$user['id'], $forceAdmin);
         $summary = trim((string)($args['summary'] ?? ''));
         $handoff = null;
         if ($summary !== '') {
-            $handoff = $this->leaseService->postHandoff(
-                $project,
-                $task,
+            $handoff = $this->agentRepo->createHandoff(
+                $taskId,
+                (string)$project['id'],
                 (string)$user['id'],
                 !empty($user['is_agent']) ? 'agent' : 'human',
-                $args
+                $args,
+                $traceId
             );
         }
-        $released = $this->leaseService->release($taskId, (string)$user['id'], $forceAdmin);
         $this->activity->record(
             (string)$project['id'],
             $taskId,
@@ -457,7 +460,7 @@ class McpServerController
      * @param array<string, mixed> $user
      * @return array<string, mixed>
      */
-    private function toolLogAgentUsage(array $args, array $user): array
+    private function toolLogAgentUsage(array $args, array $user, ?string $traceId = null): array
     {
         $taskId = trim((string)($args['task_id'] ?? ''));
         $task = $this->taskRepo->findById($taskId);
@@ -472,8 +475,11 @@ class McpServerController
         if (!$this->policy->canViewTasks($user, $project, $m)) {
             throw new \RuntimeException('Forbidden: No project access.', 403);
         }
+        if (!isset($args['model_name']) && isset($args['model'])) {
+            $args['model_name'] = (string)$args['model'];
+        }
         $ledger = new \Nexus\Pm\TimeAndUsageService(new \Nexus\Pm\GovernanceRepository($this->db));
-        return ['usage' => $ledger->logAgentUsage($task, $user, $args)];
+        return ['usage' => $ledger->logAgentUsage($task, (string)$user['id'], $args, $traceId)];
     }
 
     /**
@@ -492,13 +498,25 @@ class McpServerController
         if (!$this->policy->canViewTasks($user, $project, $m)) {
             throw new \RuntimeException('Forbidden: No project access.', 403);
         }
+        $taskId = trim((string)($args['task_id'] ?? ''));
+        $task = ['id' => ''];
+        if ($taskId !== '') {
+            $foundTask = $this->taskRepo->findById($taskId);
+            if ($foundTask === null || (string)($foundTask['project_id'] ?? '') !== $projectId) {
+                throw new \RuntimeException('Task not found.', 404);
+            }
+            $task = $foundTask;
+        }
         $approvalSvc = new \Nexus\Pm\ApprovalService(
             new \Nexus\Pm\GovernanceRepository($this->db),
             $this->taskRepo,
             $this->projectRepo,
-            $this->collabRepo
+            new NotificationService($this->collabRepo)
         );
-        return ['approval' => $approvalSvc->requestApproval($project, $user, $args)];
+        $actionType = trim((string)($args['action_type'] ?? ''));
+        $summary = trim((string)($args['summary'] ?? ''));
+        $proposal = is_array($args['proposal'] ?? null) ? $args['proposal'] : [];
+        return ['approval' => $approvalSvc->requestApproval($project, $task, $user, $actionType, $summary, $proposal)];
     }
 
     /**

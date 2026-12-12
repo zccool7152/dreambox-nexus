@@ -184,6 +184,49 @@ $assert(
     && ($rel['released']['status'] ?? '') === 'released'
 );
 
+// 3b. MCP tools/call: pm_release_task with handoff, pm_log_time, pm_log_agent_usage, pm_request_approval, pm_list_sprints
+$claim2 = json_decode((string)($callTool($tokFull, 'pm_claim_task', ['task_id' => $tidA, 'lease_seconds' => 300])['result']['content'][0]['text'] ?? '{}'), true);
+$timeLog = json_decode((string)($callTool($tokFull, 'pm_log_time', [
+    'task_id' => $tidA,
+    'minutes' => 15,
+    'billable' => true,
+    'note' => 'Implemented MCP handoff fix',
+])['result']['content'][0]['text'] ?? '{}'), true);
+$usageLog = json_decode((string)($callTool($tokFull, 'pm_log_agent_usage', [
+    'task_id' => $tidA,
+    'model' => 'gemini-pro',
+    'prompt_tokens' => 1200,
+    'completion_tokens' => 450,
+    'cost_usd' => 0.012,
+])['result']['content'][0]['text'] ?? '{}'), true);
+$approvalReq = json_decode((string)($callTool($tokFull, 'pm_request_approval', [
+    'project_id' => $pidA,
+    'task_id' => $tidA,
+    'action_type' => 'status_transition',
+    'summary' => 'Approve transition to in_review',
+])['result']['content'][0]['text'] ?? '{}'), true);
+$sprintList = json_decode((string)($callTool($tokFull, 'pm_list_sprints', ['project_id' => $pidA])['result']['content'][0]['text'] ?? '{}'), true);
+$relWithHandoff = json_decode((string)($callTool($tokFull, 'pm_release_task', [
+    'task_id' => $tidA,
+    'summary' => 'Completed MCP bridge implementation.',
+    'next_steps' => 'Review PR and merge into main.',
+])['result']['content'][0]['text'] ?? '{}'), true);
+$handoffs = $agentRepo->listHandoffsForTask($tidA);
+
+$assert(
+    'MCP governance, time, sprint, and release-with-handoff tools execute cleanly',
+    !empty($claim2['lease']['lease_token'])
+    && (int)($timeLog['time_entry']['minutes'] ?? 0) === 15
+    && ($usageLog['usage']['model_name'] ?? '') === 'gemini-pro'
+    && (int)($usageLog['usage']['total_tokens'] ?? 0) === 1650
+    && !empty($approvalReq['approval']['id'])
+    && isset($sprintList['sprints']) && is_array($sprintList['sprints'])
+    && ($relWithHandoff['released']['status'] ?? '') === 'released'
+    && !empty($relWithHandoff['handoff']['id'])
+    && count($handoffs) === 1
+    && ($handoffs[0]['next_steps'] ?? '') === 'Review PR and merge into main.'
+);
+
 // 4. MCP resources/list and resources/read
 $resResList = json_decode($mcpCtrl->handle(new Request('POST', '/api/v1/pm/mcp', ['authorization' => 'Bearer ' . $tokFull], [], [
     'jsonrpc' => '2.0',
