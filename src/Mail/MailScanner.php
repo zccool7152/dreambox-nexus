@@ -17,19 +17,48 @@ class MailScanner
 {
     public const EICAR_SIGNATURE = 'X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*';
 
+    public const MAX_IMAGE_BYTES = 5242880; // 5 MiB per image
+    public const MAX_IMAGE_DIMENSION = 4096;
+    public const ALLOWED_RASTER_MIMES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+    public const SAFE_PLACEHOLDER_PNG_DATA_URI = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
     private const DANGEROUS_EXTENSIONS = [
         'exe', 'bat', 'cmd', 'scr', 'ps1', 'vbs', 'vbe',
         'hta', 'js', 'jse', 'jar', 'msi', 'dll', 'pif', 'lnk', 'com',
+        'svg', 'html', 'htm', 'wsf', 'chm', 'docm', 'xlsm', 'iso',
     ];
 
     private const ALLOWED_HTML_ELEMENTS = [
         'html', 'body', 'div', 'p', 'br', 'hr', 'span', 'strong', 'b', 'em', 'i', 'u',
-        'h1', 'h2', 'h3', 'h4', 'ul', 'ol', 'li', 'blockquote', 'pre', 'code',
-        'table', 'thead', 'tbody', 'tr', 'th', 'td', 'a',
+        'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'center', 'small', 'sub', 'sup', 's', 'del', 'ins',
+        'ul', 'ol', 'li', 'blockquote', 'pre', 'code', 'font', 'header', 'footer', 'section',
+        'article', 'main', 'figure', 'figcaption', 'table', 'thead', 'tbody', 'tfoot', 'caption',
+        'colgroup', 'col', 'tr', 'th', 'td', 'a', 'img', 'style',
     ];
 
     private const ALLOWED_ATTRIBUTES = [
-        'href', 'title', 'colspan', 'rowspan',
+        'id', 'role', 'href', 'title', 'alt', 'class', 'style', 'src', 'width', 'height',
+        'align', 'valign', 'bgcolor', 'color', 'border', 'cellpadding', 'cellspacing',
+        'colspan', 'rowspan', 'dir', 'lang',
+        'data-blocked-src', 'data-blocked-inline', 'data-nx-remote-img', 'data-nx-asset-id', 'data-nx-alt', 'data-nx-w', 'data-nx-h',
+    ];
+
+    private const ALLOWED_CSS_PROPERTIES = [
+        'color', 'background', 'background-color', 'background-position', 'background-repeat', 'background-size',
+        'font', 'font-family', 'font-size', 'font-weight', 'font-style', 'font-variant',
+        'text-align', 'text-decoration', 'text-transform', 'text-indent', 'vertical-align',
+        'line-height', 'letter-spacing', 'word-spacing', 'white-space', 'word-break', 'overflow-wrap',
+        'margin', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
+        'padding', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
+        'border', 'border-top', 'border-right', 'border-bottom', 'border-left',
+        'border-color', 'border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color',
+        'border-style', 'border-top-style', 'border-right-style', 'border-bottom-style', 'border-left-style',
+        'border-width', 'border-top-width', 'border-right-width', 'border-bottom-width', 'border-left-width',
+        'border-radius', 'border-top-left-radius', 'border-top-right-radius', 'border-bottom-left-radius', 'border-bottom-right-radius',
+        'border-collapse', 'border-spacing', 'width', 'max-width', 'min-width', 'height', 'max-height', 'min-height',
+        'display', 'float', 'clear', 'overflow', 'overflow-x', 'overflow-y',
+        'flex', 'flex-direction', 'flex-wrap', 'justify-content', 'align-items', 'gap',
+        'list-style', 'list-style-type', 'table-layout', 'box-sizing', 'box-shadow', 'outline', 'opacity', 'visibility',
     ];
 
     private string $clamHost;
@@ -72,8 +101,15 @@ class MailScanner
     /**
      * Scan email content and attachments via ClamAV, Rspamd, and HTML sanitization heuristics.
      */
-    public function scan(string $subject, string $textBody, string $htmlBody = '', mixed $attachments = []): array
-    {
+    public function scan(
+        string $subject,
+        string $textBody,
+        string $htmlBody = '',
+        mixed $attachments = [],
+        bool $allowRemoteImages = false,
+        array $resolvedAssets = [],
+        bool $allowInlineImages = true
+    ): array {
         $threats = [];
         $severity = 0; // 0 = clean, 1 = suspicious, 2 = infected
         $normalizedAttachments = self::normalizeAttachments($attachments);
@@ -104,13 +140,13 @@ class MailScanner
             $signals['script_tag'] = true;
         }
 
-        if (preg_match('/<\s*(iframe|frame|frameset|object|embed|applet|base|meta|link)\b/i', $htmlBody)) {
+        if (preg_match('/<\s*(iframe|frame|frameset|object|embed|applet|base|meta|link)\b/i', $combined)) {
             $threats[] = 'Embedded Active Container Tag Blocked';
             $severity = max($severity, 1);
             $signals['active_container'] = true;
         }
 
-        if (preg_match('/\bon[a-z]+\s*=/i', $htmlBody)) {
+        if (preg_match('/\bon[a-z]+\s*=/i', $combined)) {
             $threats[] = 'Inline DOM Event Handler (onload/onerror/onclick) Stripped';
             $severity = max($severity, 1);
             $signals['event_handler'] = true;
@@ -159,6 +195,33 @@ class MailScanner
                 $parts[] = $candidatePart;
             }
         }
+        if ($htmlBody !== '' && preg_match_all('/data:image\/([a-z0-9.+-]+);base64,([A-Za-z0-9+\/=]+)/i', $htmlBody, $cidMatches, PREG_SET_ORDER)) {
+            $inlineIdx = 0;
+            foreach ($cidMatches as $cm) {
+                if ($inlineIdx >= 25) {
+                    break;
+                }
+                $inlineIdx++;
+                if (strtolower($cm[1]) === 'svg+xml') {
+                    $threats[] = 'Embedded SVG image blocked from email body';
+                    $severity = max($severity, 1);
+                    continue;
+                }
+                $decodedInline = base64_decode($cm[2], true);
+                if (!is_string($decodedInline) || $decodedInline === '') {
+                    continue;
+                }
+                if (str_contains($decodedInline, self::EICAR_SIGNATURE)) {
+                    $threats[] = 'Malware Signature Detected in Inline Image: EICAR-Standard-Antivirus-Test-File';
+                    $severity = 2;
+                    $signals['eicar'] = true;
+                } elseif (self::verifyRasterImage($decodedInline) === null) {
+                    $threats[] = 'Unverified or Oversized Inline Image Neutralized';
+                    $severity = max($severity, 1);
+                }
+                $parts[] = $decodedInline;
+            }
+        }
         if ($parts === []) {
             $parts = [$combined];
         }
@@ -202,7 +265,7 @@ class MailScanner
             'threats' => array_values(array_unique($threats)),
             'scanner' => 'ClamAV + Rspamd + Nexus Heuristic Engine',
             'scanned_at' => gmdate('Y-m-d H:i:s') . ' UTC',
-            'sanitized_html' => $this->sanitizeHtml($sourceHtml),
+            'sanitized_html' => $this->sanitizeHtml($sourceHtml, $allowRemoteImages, $resolvedAssets, $allowInlineImages),
             'clamav' => $clamResult,
             'rspamd' => $rspamdResult,
             'spam_score' => $spamScore,
@@ -230,13 +293,19 @@ class MailScanner
 
         if ($daemonResponded) {
             foreach ($attachments as $att) {
-                if (is_array($att) && !empty($att['tmp_path']) && is_string($att['tmp_path']) && is_file($att['tmp_path'])) {
+                if (!is_array($att)) {
+                    continue;
+                }
+                $attBytes = null;
+                if (!empty($att['tmp_path']) && is_string($att['tmp_path']) && is_file($att['tmp_path'])) {
                     $attBytes = @file_get_contents($att['tmp_path']);
-                    if (is_string($attBytes) && $attBytes !== '') {
-                        $attRes = $this->clamdInstreamScan($attBytes);
-                        if ($attRes !== null && !empty($attRes['infected'])) {
-                            return $attRes;
-                        }
+                } elseif (isset($att['content']) && is_string($att['content']) && $att['content'] !== '') {
+                    $attBytes = $att['content'];
+                }
+                if (is_string($attBytes) && $attBytes !== '') {
+                    $attRes = $this->clamdInstreamScan($attBytes);
+                    if ($attRes !== null && !empty($attRes['infected'])) {
+                        return $attRes;
                     }
                 }
             }
@@ -246,6 +315,17 @@ class MailScanner
                 'driver' => 'clamd_instream',
                 'infected' => false,
                 'signature' => null,
+                'daemon_offline' => false,
+            ];
+        }
+
+        if ($hasEicarSignature) {
+            return [
+                'engine' => 'ClamAV',
+                'driver' => 'builtin_signatures',
+                'infected' => true,
+                'signature' => 'Win.Test.EICAR_HDB-1',
+                'daemon_offline' => true,
             ];
         }
 
@@ -295,6 +375,7 @@ class MailScanner
             'driver' => 'builtin_signatures',
             'infected' => $hasEicarSignature,
             'signature' => $hasEicarSignature ? 'Win.Test.EICAR_HDB-1' : null,
+            'daemon_offline' => true,
         ];
     }
 
@@ -484,6 +565,10 @@ class MailScanner
 
     private function rspamcCliScan(string $rawMessage): ?array
     {
+        if (!function_exists('proc_open')) {
+            return null;
+        }
+
         $binary = null;
         foreach (['/usr/bin/rspamc', '/usr/local/bin/rspamc'] as $path) {
             if (is_file($path) && is_executable($path)) {
@@ -605,16 +690,17 @@ class MailScanner
 
     private function hasMismatchedAnchorDomains(string $html): bool
     {
-        if (!preg_match_all('/<a\b[^>]*href=["\']([^"\']+)["\'][^>]*>(.*?)<\/a>/is', $html, $matches, PREG_SET_ORDER)) {
+        if (!preg_match_all('/<a\b[^>]*\bhref\s*=\s*(?:["\']([^"\']+)["\']|([^\s>]+))[^>]*>(.*?)<\/a>/is', $html, $matches, PREG_SET_ORDER)) {
             return false;
         }
 
         foreach ($matches as $m) {
-            $hrefHost = strtolower((string)(parse_url(trim($m[1]), PHP_URL_HOST) ?? ''));
+            $href = trim((string)($m[1] !== '' ? $m[1] : ($m[2] ?? '')));
+            $hrefHost = strtolower((string)(parse_url($href, PHP_URL_HOST) ?? ''));
             if ($hrefHost === '') {
                 continue;
             }
-            $labelText = trim(strip_tags($m[2]));
+            $labelText = trim(strip_tags((string)($m[3] ?? '')));
             if (preg_match('/https?:\/\/([a-z0-9.-]+\.[a-z]{2,})/i', $labelText, $labelMatch)) {
                 $labelHost = strtolower($labelMatch[1]);
                 if ($labelHost !== '' && $labelHost !== $hrefHost && !str_ends_with($hrefHost, '.' . $labelHost)) {
@@ -750,22 +836,256 @@ class MailScanner
     }
 
     /**
-     * Strictly sanitize email HTML via DOMDocument allowlist so no script or active tag survives.
+     * Validate and optionally re-encode a binary buffer as a safe raster image (PNG/JPEG/GIF/WebP).
+     * Rejects SVGs, HTML/script polyglots, decompression bombs (>4096x4096), and payloads > $maxBytes.
+     *
+     * @return array{bytes: string, mime: string, ext: string, width: int, height: int, size: int}|null
      */
-    public function sanitizeHtml(string $html): string
+    public static function verifyRasterImage(
+        string $bytes,
+        int $maxBytes = self::MAX_IMAGE_BYTES,
+        int $maxDim = self::MAX_IMAGE_DIMENSION
+    ): ?array {
+        $len = strlen($bytes);
+        if ($len === 0 || $len > $maxBytes) {
+            return null;
+        }
+
+        $detectedMime = '';
+        if (function_exists('finfo_open')) {
+            $finfo = @finfo_open(FILEINFO_MIME_TYPE);
+            if ($finfo !== false) {
+                $res = @finfo_buffer($finfo, $bytes);
+                @finfo_close($finfo);
+                if (is_string($res)) {
+                    $detectedMime = strtolower(trim(explode(';', $res)[0]));
+                }
+            }
+        }
+
+        if ($detectedMime === 'image/jpg') {
+            $detectedMime = 'image/jpeg';
+        }
+        if ($detectedMime !== '' && !in_array($detectedMime, self::ALLOWED_RASTER_MIMES, true)) {
+            return null;
+        }
+
+        $info = @getimagesizefromstring($bytes);
+        if (!is_array($info)) {
+            return null;
+        }
+        $w = (int)($info[0] ?? 0);
+        $h = (int)($info[1] ?? 0);
+        $imageType = (int)($info[2] ?? 0);
+        $infoMime = strtolower((string)($info['mime'] ?? ''));
+        if ($infoMime === 'image/jpg') {
+            $infoMime = 'image/jpeg';
+        }
+
+        $allowedTypes = [IMAGETYPE_PNG, IMAGETYPE_JPEG, IMAGETYPE_GIF, IMAGETYPE_WEBP];
+        if (!in_array($imageType, $allowedTypes, true) || !in_array($infoMime, self::ALLOWED_RASTER_MIMES, true)) {
+            return null;
+        }
+        if ($w < 1 || $h < 1 || $w > $maxDim || $h > $maxDim) {
+            return null;
+        }
+        if ($detectedMime !== '' && $detectedMime !== $infoMime) {
+            return null;
+        }
+
+        $finalBytes = $bytes;
+        if (extension_loaded('gd') && function_exists('imagecreatefromstring') && $imageType !== IMAGETYPE_GIF) {
+            $img = @imagecreatefromstring($bytes);
+            if ($img === false) {
+                return null;
+            }
+            ob_start();
+            $reencoded = match ($imageType) {
+                IMAGETYPE_PNG => (function () use ($img): bool {
+                    @imagesavealpha($img, true);
+                    return @imagepng($img);
+                })(),
+                IMAGETYPE_JPEG => @imagejpeg($img, null, 92),
+                IMAGETYPE_WEBP => function_exists('imagewebp') ? @imagewebp($img, null, 90) : false,
+                default => false,
+            };
+            $candidate = ob_get_clean();
+            if (is_object($img) || is_resource($img)) {
+                @imagedestroy($img);
+            }
+            if ($reencoded && is_string($candidate) && $candidate !== '') {
+                $finalBytes = $candidate;
+            }
+        }
+
+        $ext = match ($infoMime) {
+            'image/png' => 'png',
+            'image/jpeg' => 'jpg',
+            'image/gif' => 'gif',
+            'image/webp' => 'webp',
+            default => 'bin',
+        };
+
+        return [
+            'bytes' => $finalBytes,
+            'mime' => $infoMime,
+            'ext' => $ext,
+            'width' => $w,
+            'height' => $h,
+            'size' => strlen($finalBytes),
+        ];
+    }
+
+    /**
+     * Batch-scan downloaded raw binary assets via ClamAV (zINSTREAM -> clamscan CLI -> EICAR fallback).
+     *
+     * @param array<string, string> $assetMap Map of assetKey => raw binary bytes
+     * @return array{results: array<string, array{clean: bool, signature: ?string}>, infected_count: int, threats: list<string>, driver: string}
+     */
+    public function scanBinaryAssets(array $assetMap): array
     {
+        $results = [];
+        $threats = [];
+        $infectedCount = 0;
+        $driver = 'builtin_signatures';
+
+        if ($assetMap === []) {
+            return ['results' => [], 'infected_count' => 0, 'threats' => [], 'driver' => $driver];
+        }
+
+        $pendingForCli = [];
+        $daemonResponded = false;
+
+        foreach ($assetMap as $key => $bytes) {
+            $k = (string)$key;
+            $raw = (string)$bytes;
+            if (str_contains($raw, self::EICAR_SIGNATURE)) {
+                $sig = 'Win.Test.EICAR_HDB-1';
+                $results[$k] = ['clean' => false, 'signature' => $sig];
+                $threats[] = "Remote Image Malware Signature Detected: {$sig}";
+                $infectedCount++;
+                continue;
+            }
+
+            $instream = $this->clamdInstreamScan($raw);
+            if ($instream !== null) {
+                $daemonResponded = true;
+                $driver = 'clamd_instream';
+                if (!empty($instream['infected'])) {
+                    $sig = (string)($instream['signature'] ?? 'Malware.Generic');
+                    $results[$k] = ['clean' => false, 'signature' => $sig];
+                    $threats[] = "ClamAV Signature Match in Remote Image: {$sig}";
+                    $infectedCount++;
+                } else {
+                    $results[$k] = ['clean' => true, 'signature' => null];
+                }
+                continue;
+            }
+
+            $pendingForCli[$k] = $raw;
+        }
+
+        if ($pendingForCli !== [] && !$daemonResponded) {
+            foreach ($this->findClamScanBinaries() as $binary) {
+                $tmpFiles = [];
+                $pathToKey = [];
+                try {
+                    foreach ($pendingForCli as $k => $raw) {
+                        $tmp = tempnam(sys_get_temp_dir(), 'nximg_');
+                        if ($tmp === false) {
+                            continue;
+                        }
+                        file_put_contents($tmp, $raw);
+                        @chmod($tmp, 0600);
+                        $tmpFiles[] = $tmp;
+                        $realTmp = realpath($tmp) ?: $tmp;
+                        $pathToKey[$tmp] = $k;
+                        $pathToKey[$realTmp] = $k;
+                    }
+                    if ($tmpFiles === []) {
+                        break;
+                    }
+                    $cliRes = $this->runClamScanFiles($tmpFiles, $binary);
+                    if ($cliRes === null) {
+                        continue;
+                    }
+                    $driver = 'clamscan_cli';
+                    $infectedFiles = (array)($cliRes['infected_files'] ?? []);
+                    foreach ($tmpFiles as $tmpPath) {
+                        $realTmp = realpath($tmpPath) ?: $tmpPath;
+                        $k = $pathToKey[$tmpPath];
+                        $matchedSig = $infectedFiles[$tmpPath] ?? $infectedFiles[$realTmp] ?? null;
+                        if ($matchedSig === null && !empty($cliRes['infected']) && $infectedFiles === []) {
+                            $matchedSig = (string)($cliRes['signature'] ?? 'Malware.Generic');
+                        }
+                        if ($matchedSig !== null) {
+                            $results[$k] = ['clean' => false, 'signature' => $matchedSig];
+                            $threats[] = "ClamAV Signature Match in Remote Image: {$matchedSig}";
+                            $infectedCount++;
+                        } else {
+                            $results[$k] = ['clean' => true, 'signature' => null];
+                        }
+                    }
+                    $pendingForCli = [];
+                    break;
+                } finally {
+                    foreach ($tmpFiles as $tf) {
+                        @unlink($tf);
+                    }
+                }
+            }
+        }
+
+        foreach (array_keys($pendingForCli) as $k) {
+            $results[$k] = ['clean' => true, 'signature' => null];
+        }
+
+        return [
+            'results' => $results,
+            'infected_count' => $infectedCount,
+            'threats' => array_values(array_unique($threats)),
+            'driver' => $driver,
+        ];
+    }
+
+    /**
+     * Strictly sanitize email HTML via DOMDocument allowlist so no script or active tag survives,
+     * while preserving safe inline/scoped CSS styling, UTF-8 text, and opt-in/jailed remote image placeholders.
+     *
+     * @param array<string, string|array{src: string, asset_id?: string}> $resolvedAssets
+     */
+    public function sanitizeHtml(
+        string $html,
+        bool $allowRemoteImages = false,
+        array $resolvedAssets = [],
+        bool $allowInlineImages = true
+    ): string {
         if (trim($html) === '') {
             return '';
         }
 
-        // Strip caller-supplied DOCTYPE/ENTITY declarations before DOM parsing
-        $cleanInput = preg_replace('/<!(?:DOCTYPE|ENTITY)[^>]*>/i', '', $html) ?? $html;
+        $utf8Input = $html;
+        if (!mb_check_encoding($utf8Input, 'UTF-8')) {
+            $converted = @mb_convert_encoding($utf8Input, 'UTF-8', 'Windows-1252');
+            if (is_string($converted)) {
+                $utf8Input = $converted;
+            }
+        }
+
+        // Strip caller-supplied DOCTYPE/ENTITY/meta declarations and outer html/head/body wrappers
+        // so embedded <style> blocks inside <head> stay contained inside #nx-mail-root.
+        $cleanInput = preg_replace('/<!(?:DOCTYPE|ENTITY)[^>]*>/i', '', $utf8Input) ?? $utf8Input;
+        $cleanInput = preg_replace('/<meta\b[^>]*>/i', '', $cleanInput) ?? $cleanInput;
+        $cleanInput = preg_replace('/<\/?(?:html|head|body)\b[^>]*>/i', '', $cleanInput) ?? $cleanInput;
+
+        // Encode non-ASCII UTF-8 bytes to numeric entities so libxml2 HTML parser never mangles multi-byte sequences
+        $entitySafeInput = mb_encode_numericentity($cleanInput, [0x80, 0x10FFFF, 0, ~0], 'UTF-8');
 
         $dom = new \DOMDocument('1.0', 'UTF-8');
         $prevUseErrors = libxml_use_internal_errors(true);
 
         $wrapped = '<!DOCTYPE html><html><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8"></head><body><div id="nx-mail-root">'
-            . $cleanInput
+            . $entitySafeInput
             . '</div></body></html>';
 
         $dom->loadHTML($wrapped, LIBXML_NONET | LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD);
@@ -777,7 +1097,7 @@ class MailScanner
             return '<p>' . htmlspecialchars(strip_tags($cleanInput), ENT_QUOTES | ENT_HTML5, 'UTF-8') . '</p>';
         }
 
-        $this->sanitizeNodeRecursive($root);
+        $this->sanitizeNodeRecursive($root, $allowRemoteImages, $resolvedAssets, $allowInlineImages);
 
         $output = '';
         foreach ($root->childNodes as $child) {
@@ -787,22 +1107,35 @@ class MailScanner
         return $output !== '' ? $output : '<p>(Empty message body)</p>';
     }
 
-    private function sanitizeNodeRecursive(\DOMNode $node): void
-    {
+    /**
+     * @param array<string, string|array{src: string, asset_id?: string}> $resolvedAssets
+     */
+    private function sanitizeNodeRecursive(
+        \DOMNode $node,
+        bool $allowRemoteImages = false,
+        array $resolvedAssets = [],
+        bool $allowInlineImages = true
+    ): void {
         $children = [];
         foreach ($node->childNodes as $child) {
             $children[] = $child;
         }
 
         $dropElements = [
-            'script', 'style', 'iframe', 'frame', 'frameset', 'object', 'embed',
+            'script', 'iframe', 'frame', 'frameset', 'object', 'embed',
             'applet', 'form', 'input', 'button', 'textarea', 'select', 'svg',
             'math', 'base', 'meta', 'link', 'noscript', 'template', 'audio',
-            'video', 'source', 'track', 'canvas',
+            'video', 'source', 'track', 'canvas', 'xmp', 'noembed', 'noframes',
+            'plaintext', 'title',
         ];
 
         foreach ($children as $child) {
-            if ($child instanceof \DOMComment || $child instanceof \DOMDocumentType || $child instanceof \DOMProcessingInstruction) {
+            if (
+                $child instanceof \DOMComment
+                || $child instanceof \DOMDocumentType
+                || $child instanceof \DOMProcessingInstruction
+                || $child instanceof \DOMCdataSection
+            ) {
                 $node->removeChild($child);
                 continue;
             }
@@ -810,18 +1143,63 @@ class MailScanner
             if ($child instanceof \DOMElement) {
                 $tag = strtolower($child->tagName);
                 if (!in_array($tag, self::ALLOWED_HTML_ELEMENTS, true)) {
-                    // Drop dangerous container elements and their script payloads outright
                     if (in_array($tag, $dropElements, true)) {
                         $node->removeChild($child);
                         continue;
                     }
-                    // Unwrap benign unknown formatting tags by stripping the tag wrapper safely
-                    $this->sanitizeNodeRecursive($child);
+                    $this->sanitizeNodeRecursive($child, $allowRemoteImages, $resolvedAssets, $allowInlineImages);
                     while ($child->firstChild !== null) {
                         $node->insertBefore($child->firstChild, $child);
                     }
                     $node->removeChild($child);
                     continue;
+                }
+
+                if ($tag === 'style') {
+                    $safeCss = $this->sanitizeCssBlock($child->textContent);
+                    if ($safeCss === '') {
+                        $node->removeChild($child);
+                    } else {
+                        while ($child->firstChild !== null) {
+                            $child->removeChild($child->firstChild);
+                        }
+                        $child->appendChild($node->ownerDocument->createTextNode($safeCss));
+                    }
+                    continue;
+                }
+
+                // Restore legacy or previously-held <span> remote image placeholders when resolved in jail
+                if ($tag === 'span' && ($child->hasAttribute('data-nx-remote-img') || $child->hasAttribute('data-blocked-src'))) {
+                    $rawHeld = $child->getAttribute('data-blocked-src') ?: $child->getAttribute('data-nx-remote-img');
+                    $heldUrl = $this->validateImageSrc($rawHeld);
+                    if ($heldUrl !== null && isset($resolvedAssets[$heldUrl])) {
+                        $resolvedEntry = $resolvedAssets[$heldUrl];
+                        $resolvedSrc = is_array($resolvedEntry) ? (string)($resolvedEntry['src'] ?? '') : (string)$resolvedEntry;
+                        if ($resolvedSrc !== '') {
+                            $imgEl = $node->ownerDocument->createElement('img');
+                            $imgEl->setAttribute('src', $resolvedSrc);
+                            if (is_array($resolvedEntry) && !empty($resolvedEntry['asset_id'])) {
+                                $imgEl->setAttribute('data-nx-asset-id', (string)$resolvedEntry['asset_id']);
+                            }
+                            if ($child->hasAttribute('data-nx-alt')) {
+                                $imgEl->setAttribute('alt', $child->getAttribute('data-nx-alt'));
+                            }
+                            if ($child->hasAttribute('data-nx-w')) {
+                                $imgEl->setAttribute('width', $child->getAttribute('data-nx-w'));
+                            }
+                            if ($child->hasAttribute('data-nx-h')) {
+                                $imgEl->setAttribute('height', $child->getAttribute('data-nx-h'));
+                            }
+                            if ($child->hasAttribute('style')) {
+                                $safeInline = $this->sanitizeCssDeclarations($child->getAttribute('style'));
+                                if ($safeInline !== '') {
+                                    $imgEl->setAttribute('style', $safeInline);
+                                }
+                            }
+                            $node->replaceChild($imgEl, $child);
+                            continue;
+                        }
+                    }
                 }
 
                 $attrs = [];
@@ -835,27 +1213,206 @@ class MailScanner
                         continue;
                     }
 
+                    $attrVal = $child->getAttribute($attrName);
+
+                    if ($lower === 'id') {
+                        if (!preg_match('/^(?!nx-)[a-zA-Z][a-zA-Z0-9_-]{0,63}$/', trim($attrVal))) {
+                            $child->removeAttribute($attrName);
+                        }
+                        continue;
+                    }
+
+                    if ($lower === 'role') {
+                        if (!preg_match('/^[a-zA-Z_-]{1,32}$/', trim($attrVal))) {
+                            $child->removeAttribute($attrName);
+                        }
+                        continue;
+                    }
+
+                    if ($lower === 'data-nx-asset-id') {
+                        if (!preg_match('/^[a-f0-9]{16,64}$/', trim($attrVal))) {
+                            $child->removeAttribute($attrName);
+                        }
+                        continue;
+                    }
+
                     if ($lower === 'colspan' || $lower === 'rowspan') {
-                        $spanVal = trim($child->getAttribute($attrName));
+                        $spanVal = trim($attrVal);
                         if (!ctype_digit($spanVal) || (int)$spanVal < 1 || (int)$spanVal > 20) {
                             $child->removeAttribute($attrName);
                         }
                         continue;
                     }
 
-                    if ($lower === 'href') {
-                        $decodedUrl = $this->decodeEntitiesIteratively(trim($child->getAttribute($attrName)));
+                    if ($lower === 'style') {
+                        $cleanCss = $this->sanitizeCssDeclarations($attrVal);
+                        if ($cleanCss === '') {
+                            $child->removeAttribute($attrName);
+                        } else {
+                            $child->setAttribute($attrName, $cleanCss);
+                        }
+                        continue;
+                    }
+
+                    if ($lower === 'class') {
+                        $cleanClass = preg_replace('/[^a-zA-Z0-9_\-\s]/', '', $attrVal) ?? '';
+                        $cleanClass = trim((string)(preg_replace('/\s+/', ' ', $cleanClass) ?? $cleanClass));
+                        if ($cleanClass === '') {
+                            $child->removeAttribute($attrName);
+                        } else {
+                            $child->setAttribute($attrName, $cleanClass);
+                        }
+                        continue;
+                    }
+
+                    if ($lower === 'color' || $lower === 'bgcolor') {
+                        $cleanColor = trim($attrVal);
+                        if (!preg_match('/^(?:#[0-9a-f]{3,8}|[a-z]{3,20}|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*[01](?:\.\d+)?)?\s*\))$/i', $cleanColor)) {
+                            $child->removeAttribute($attrName);
+                        }
+                        continue;
+                    }
+
+                    if ($lower === 'align') {
+                        if (!in_array(strtolower(trim($attrVal)), ['left', 'center', 'right', 'justify'], true)) {
+                            $child->removeAttribute($attrName);
+                        }
+                        continue;
+                    }
+
+                    if ($lower === 'valign') {
+                        if (!in_array(strtolower(trim($attrVal)), ['top', 'middle', 'bottom', 'baseline'], true)) {
+                            $child->removeAttribute($attrName);
+                        }
+                        continue;
+                    }
+
+                    if ($lower === 'dir') {
+                        if (!in_array(strtolower(trim($attrVal)), ['ltr', 'rtl', 'auto'], true)) {
+                            $child->removeAttribute($attrName);
+                        }
+                        continue;
+                    }
+
+                    if (in_array($lower, ['width', 'height', 'border', 'cellpadding', 'cellspacing', 'data-nx-w', 'data-nx-h'], true)) {
+                        $cleanDim = trim($attrVal);
+                        if (!preg_match('/^\d{1,4}(?:%|px)?$/i', $cleanDim)) {
+                            $child->removeAttribute($attrName);
+                        }
+                        continue;
+                    }
+
+                    if ($lower === 'href' || $lower === 'data-blocked-src' || $lower === 'data-nx-remote-img') {
+                        $decodedUrl = $this->decodeEntitiesIteratively(trim($attrVal));
                         $normalizedUrl = preg_replace('/[\x00-\x20]+/', '', $decodedUrl) ?? $decodedUrl;
                         $scheme = parse_url($normalizedUrl, PHP_URL_SCHEME);
                         $hasProtocolRelative = str_starts_with($normalizedUrl, '//');
+                        $isRemoteAttr = ($lower === 'data-blocked-src' || $lower === 'data-nx-remote-img');
                         if (
                             $normalizedUrl === ''
                             || $hasProtocolRelative
                             || ($scheme !== null && !in_array(strtolower((string)$scheme), ['http', 'https', 'mailto'], true))
+                            || ($isRemoteAttr && !in_array(strtolower((string)$scheme), ['http', 'https'], true))
                         ) {
                             $child->removeAttribute($attrName);
                         }
+                        continue;
                     }
+
+                    if ($lower === 'src') {
+                        // Handled cleanly right below for <img>; strip src from all non-img elements
+                        if ($tag !== 'img') {
+                            $child->removeAttribute($attrName);
+                        }
+                    }
+                }
+
+                if ($tag === 'img') {
+                    $blockedRemote = $child->hasAttribute('data-blocked-src')
+                        ? $this->validateImageSrc($child->getAttribute('data-blocked-src'))
+                        : ($child->hasAttribute('data-nx-remote-img') ? $this->validateImageSrc($child->getAttribute('data-nx-remote-img')) : null);
+
+                    $rawSrc = $child->getAttribute('src');
+                    $validSrc = $this->validateImageSrc($rawSrc);
+                    $targetRemoteUrl = $blockedRemote;
+                    if ($targetRemoteUrl === null && $validSrc !== null && !str_starts_with($validSrc, 'data:')) {
+                        $targetRemoteUrl = $validSrc;
+                    }
+
+                    if ($targetRemoteUrl !== null) {
+                        $resolvedEntry = $resolvedAssets[$targetRemoteUrl] ?? null;
+                        if ($resolvedEntry !== null) {
+                            $resolvedSrc = is_array($resolvedEntry) ? (string)($resolvedEntry['src'] ?? '') : (string)$resolvedEntry;
+                            if ($resolvedSrc !== '') {
+                                $child->setAttribute('src', $resolvedSrc);
+                                if (is_array($resolvedEntry) && !empty($resolvedEntry['asset_id'])) {
+                                    $child->setAttribute('data-nx-asset-id', (string)$resolvedEntry['asset_id']);
+                                }
+                                $child->removeAttribute('data-blocked-src');
+                                $child->removeAttribute('data-nx-remote-img');
+                                $existingClasses = preg_split('/\s+/', trim($child->getAttribute('class'))) ?: [];
+                                $filteredClasses = array_values(array_diff($existingClasses, ['nx-blocked-img', '']));
+                                if ($filteredClasses === []) {
+                                    $child->removeAttribute('class');
+                                } else {
+                                    $child->setAttribute('class', implode(' ', $filteredClasses));
+                                }
+                                $child->setAttribute('alt', trim($child->getAttribute('alt')));
+                                continue;
+                            }
+                        }
+
+                        // Default Tier B blocked state: store remote URL in data-blocked-src & replace src with safe local placeholder PNG
+                        $w = (int)preg_replace('/\D+/', '', $child->getAttribute('width'));
+                        $h = (int)preg_replace('/\D+/', '', $child->getAttribute('height'));
+                        $isPixel = ($w > 0 && $w <= 3) || ($h > 0 && $h <= 3);
+
+                        $child->setAttribute('data-blocked-src', $targetRemoteUrl);
+                        $child->setAttribute('src', self::SAFE_PLACEHOLDER_PNG_DATA_URI);
+                        $child->removeAttribute('data-nx-remote-img');
+                        $existingClasses = preg_split('/\s+/', trim($child->getAttribute('class'))) ?: [];
+                        $addClass = $isPixel ? 'nx-tracking-pixel' : 'nx-blocked-img';
+                        if (!in_array($addClass, $existingClasses, true)) {
+                            $existingClasses[] = $addClass;
+                        }
+                        $child->setAttribute('class', trim(implode(' ', array_filter($existingClasses))));
+                        if (!$isPixel && !$child->hasAttribute('title')) {
+                            $child->setAttribute('title', 'External image blocked for privacy. Click Load Images above to scan & display.');
+                        }
+                        continue;
+                    }
+
+                    // Tier A inline data:image/* verification (+ zero-trust gating for untrusted senders)
+                    if ($validSrc !== null && str_starts_with($validSrc, 'data:')) {
+                        $commaPos = strpos($validSrc, ',');
+                        $rawB64 = $commaPos !== false ? substr($validSrc, $commaPos + 1) : '';
+                        $decodedImg = $rawB64 !== '' ? base64_decode($rawB64, true) : false;
+                        $verified = is_string($decodedImg) ? self::verifyRasterImage($decodedImg) : null;
+                        if ($verified === null) {
+                            $node->removeChild($child);
+                            continue;
+                        }
+                        if (!$allowInlineImages) {
+                            $child->setAttribute('src', self::SAFE_PLACEHOLDER_PNG_DATA_URI);
+                            $child->setAttribute('data-blocked-inline', '1');
+                            $existingClasses = preg_split('/\s+/', trim($child->getAttribute('class'))) ?: [];
+                            if (!in_array('nx-blocked-img', $existingClasses, true)) {
+                                $existingClasses[] = 'nx-blocked-img';
+                            }
+                            $child->setAttribute('class', trim(implode(' ', array_filter($existingClasses))));
+                            if (!$child->hasAttribute('title')) {
+                                $child->setAttribute('title', 'Inline image blocked for untrusted sender. Click Load Images above to display.');
+                            }
+                            continue;
+                        }
+                        $child->removeAttribute('data-blocked-inline');
+                        $child->setAttribute('src', 'data:' . $verified['mime'] . ';base64,' . base64_encode($verified['bytes']));
+                        $child->setAttribute('alt', trim($child->getAttribute('alt')));
+                        continue;
+                    }
+
+                    $node->removeChild($child);
+                    continue;
                 }
 
                 if ($tag === 'a') {
@@ -865,9 +1422,166 @@ class MailScanner
             }
 
             if ($child->hasChildNodes()) {
-                $this->sanitizeNodeRecursive($child);
+                $this->sanitizeNodeRecursive($child, $allowRemoteImages, $resolvedAssets, $allowInlineImages);
             }
         }
+    }
+
+    private function validateImageSrc(string $rawSrc): ?string
+    {
+        $decoded = $this->decodeEntitiesIteratively(trim($rawSrc));
+        $normalized = preg_replace('/[\x00-\x20]+/', '', $decoded) ?? $decoded;
+        if ($normalized === '' || str_starts_with($normalized, '//')) {
+            return null;
+        }
+        if (preg_match('/^data:image\/(?:png|jpeg|jpg|gif|webp);base64,[A-Za-z0-9+\/=]+$/i', $normalized)) {
+            return $normalized;
+        }
+        $scheme = strtolower((string)(parse_url($normalized, PHP_URL_SCHEME) ?? ''));
+        $host = parse_url($normalized, PHP_URL_HOST);
+        if (in_array($scheme, ['http', 'https'], true) && is_string($host) && $host !== '') {
+            return $normalized;
+        }
+        return null;
+    }
+
+    private function sanitizeCssDeclarations(string $css): string
+    {
+        $clean = preg_replace('/\/\*.*?\*\//s', '', $css) ?? $css;
+        $clean = str_replace(["\0", '\\', '<', '>'], '', $clean);
+        if ($clean === '') {
+            return '';
+        }
+
+        $safeDecls = [];
+        foreach (explode(';', $clean) as $decl) {
+            if (!str_contains($decl, ':')) {
+                continue;
+            }
+            [$prop, $val] = explode(':', $decl, 2);
+            $prop = strtolower(trim($prop));
+            $val = trim($val);
+            if ($prop === '' || $val === '' || !in_array($prop, self::ALLOWED_CSS_PROPERTIES, true)) {
+                continue;
+            }
+            if (preg_match('/(?:url\s*\(|expression\s*\(|@import|javascript:|vbscript:|-moz-binding|behavior|attr\s*\()/i', $val)) {
+                continue;
+            }
+            if (preg_match('/[{};<>]/', $val)) {
+                continue;
+            }
+            if (strlen($val) > 512) {
+                continue;
+            }
+            $safeDecls[] = $prop . ': ' . $val;
+        }
+
+        return implode('; ', $safeDecls);
+    }
+
+    private function sanitizeCssBlock(string $cssText): string
+    {
+        $clean = preg_replace('/\/\*.*?\*\//s', '', $cssText) ?? $cssText;
+        $clean = str_replace(["\0", '\\', '<', '>'], '', $clean);
+        $clean = preg_replace('/@import[^;]*;/i', '', $clean) ?? $clean;
+        $clean = preg_replace('/@(?:charset|namespace)\b[^;]*;/i', '', $clean) ?? $clean;
+
+        return trim($this->sanitizeCssRuleList($clean));
+    }
+
+    private function sanitizeCssRuleList(string $css, int $depth = 0): string
+    {
+        if ($depth > 3 || trim($css) === '') {
+            return '';
+        }
+
+        $out = '';
+        foreach ($this->extractTopLevelCssBlocks($css) as [$rawSel, $rawBody]) {
+            if ($rawSel === '' || $rawBody === '') {
+                continue;
+            }
+
+            if (str_starts_with($rawSel, '@')) {
+                if (preg_match('/^@media\s+[a-zA-Z0-9\s(),:\-\/]+$/i', $rawSel)) {
+                    $innerCss = trim($this->sanitizeCssRuleList($rawBody, $depth + 1));
+                    if ($innerCss !== '') {
+                        $out .= $rawSel . " {\n" . $innerCss . "\n}\n";
+                    }
+                }
+                continue;
+            }
+
+            $safeBody = $this->sanitizeCssDeclarations($rawBody);
+            if ($safeBody === '') {
+                continue;
+            }
+
+            $scopedSelectors = [];
+            foreach (explode(',', $rawSel) as $selPart) {
+                $s = trim($selPart);
+                if ($s === '' || preg_match('/[^a-zA-Z0-9\s._#:\-\[\]=\'"*,>+~()]/', $s)) {
+                    continue;
+                }
+                if (preg_match('/^(?:html|body)$/i', $s)) {
+                    $scopedSelectors[] = '.nx-mail-content';
+                } else {
+                    $s = preg_replace('/^(?:html|body)\s+/i', '', $s) ?? $s;
+                    $scopedSelectors[] = '.nx-mail-content ' . $s;
+                }
+            }
+            if ($scopedSelectors !== []) {
+                $out .= implode(', ', $scopedSelectors) . ' { ' . $safeBody . " }\n";
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Split CSS into top-level [selectorOrAtRule, innerBody] pairs using balanced brace tracking.
+     *
+     * @return list<array{0: string, 1: string}>
+     */
+    private function extractTopLevelCssBlocks(string $css): array
+    {
+        $blocks = [];
+        $len = strlen($css);
+        $header = '';
+        $body = '';
+        $depth = 0;
+
+        for ($i = 0; $i < $len; $i++) {
+            $ch = $css[$i];
+            if ($depth === 0) {
+                if ($ch === '{') {
+                    $depth = 1;
+                    $body = '';
+                } elseif ($ch === ';') {
+                    $header = '';
+                } else {
+                    $header .= $ch;
+                }
+                continue;
+            }
+
+            if ($ch === '{') {
+                $depth++;
+                $body .= $ch;
+            } elseif ($ch === '}') {
+                $depth--;
+                if ($depth === 0) {
+                    $blocks[] = [trim($header), trim($body)];
+                    $header = '';
+                    $body = '';
+                } else {
+                    $body .= $ch;
+                }
+            } else {
+                $body .= $ch;
+            }
+        }
+
+        return $blocks;
     }
 
     /**
@@ -877,6 +1591,10 @@ class MailScanner
      */
     private function runClamScanFiles(array $filePaths, ?string $binary = null): ?array
     {
+        if (!function_exists('proc_open')) {
+            return null;
+        }
+
         $binary = $binary ?? $this->findClamScanBinary();
         $targets = array_values(array_filter($filePaths, static fn(string $p): bool => $p !== '' && file_exists($p)));
         if ($binary === null || $targets === []) {
@@ -885,8 +1603,8 @@ class MailScanner
 
         $isDaemonClient = str_contains(basename($binary), 'clamdscan');
         $cmd = $isDaemonClient
-            ? array_merge([$binary, '--no-summary', '--fdpass', '--infected'], $targets)
-            : array_merge([$binary, '--no-summary', '--infected'], $targets);
+            ? array_merge([$binary, '--no-summary', '--fdpass', '--infected', '--'], $targets)
+            : array_merge([$binary, '--no-summary', '--infected', '--'], $targets);
 
         $proc = @proc_open(
             $cmd,
@@ -904,15 +1622,27 @@ class MailScanner
         $code = proc_close($proc);
 
         if ($code === 1 && trim($stdout) !== '') {
-            $sig = trim($stdout);
-            if (preg_match('/:\s*(.+?)\s+FOUND$/im', $sig, $m)) {
-                $sig = trim($m[1]);
+            $infectedFiles = [];
+            $firstSig = trim($stdout);
+            foreach (preg_split('/\r?\n/', trim($stdout)) ?: [] as $line) {
+                if (preg_match('/^(.+?):\s*(.+?)\s+FOUND$/i', trim($line), $m)) {
+                    $infectedFiles[trim($m[1])] = trim($m[2]);
+                }
             }
-            return ['infected' => true, 'signature' => $sig];
+            if ($infectedFiles !== []) {
+                $firstSig = reset($infectedFiles) ?: $firstSig;
+            } elseif (preg_match('/:\s*(.+?)\s+FOUND$/im', $firstSig, $m)) {
+                $firstSig = trim($m[1]);
+            }
+            return [
+                'infected' => true,
+                'signature' => $firstSig,
+                'infected_files' => $infectedFiles,
+            ];
         }
 
         if ($code === 0) {
-            return ['infected' => false, 'signature' => null];
+            return ['infected' => false, 'signature' => null, 'infected_files' => []];
         }
 
         // Exit code >= 2 indicates CLI/daemon failure (e.g., clamd unreachable); allow fallback

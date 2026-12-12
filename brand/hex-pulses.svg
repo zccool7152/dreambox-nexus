@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="312" viewBox="0 0 360 312">
+  <defs>
+    <linearGradient id="pulseCyanMint" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0ea5e9" stop-opacity="0.35"/>
+      <stop offset="50%" stop-color="#0284c7" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#059669" stop-opacity="0.45"/>
+    </linearGradient>
+    <linearGradient id="pulseMintSky" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#059669" stop-opacity="0.35"/>
+      <stop offset="55%" stop-color="#059669" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#0ea5e9" stop-opacity="0.42"/>
+    </linearGradient>
+    <linearGradient id="pulseOceanIndigo" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0ea5e9" stop-opacity="0.38"/>
+      <stop offset="50%" stop-color="#1d4ed8" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#0369a1" stop-opacity="0.38"/>
+    </linearGradient>
+    <radialGradient id="starCyan" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#0ea5e9" stop-opacity="0.88"/>
+      <stop offset="38%" stop-color="#0284c7" stop-opacity="0.40"/>
+      <stop offset="100%" stop-color="#0ea5e9" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="starMint" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#059669" stop-opacity="0.84"/>
+      <stop offset="38%" stop-color="#059669" stop-opacity="0.36"/>
+      <stop offset="100%" stop-color="#059669" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="starIndigo" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#0284c7" stop-opacity="0.82"/>
+      <stop offset="42%" stop-color="#1d4ed8" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#1d4ed8" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Trace 1: Ocean-Cyan Diagonal Sweep -->
+  <path d="M30 69.333 L60 52 L90 69.333 L90 104 L120 121.333 L150 104" fill="none" stroke="#0ea5e9" stroke-opacity="0.26" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M30 69.333 L60 52 L90 69.333 L90 104 L120 121.333 L150 104" fill="none" stroke="url(#pulseCyanMint)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Trace 2: Emerald-Sky Upper-Right Arc -->
+  <path d="M180 52 L210 69.333 L240 52 L270 69.333 L270 104 L300 121.333" fill="none" stroke="#059669" stroke-opacity="0.25" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M180 52 L210 69.333 L240 52 L270 69.333 L270 104 L300 121.333" fill="none" stroke="url(#pulseMintSky)" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Trace 3: Wrapping Horizontal-Seam Cyan-Indigo Pulse (x=360 / x=0) -->
+  <path d="M300 156 L330 173.333 L360 156 L390 173.333 L390 208" fill="none" stroke="#0284c7" stroke-opacity="0.26" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M300 156 L330 173.333 L360 156 L390 173.333 L390 208" fill="none" stroke="url(#pulseOceanIndigo)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M-60 156 L-30 173.333 L0 156 L30 173.333 L30 208" fill="none" stroke="#0284c7" stroke-opacity="0.26" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M-60 156 L-30 173.333 L0 156 L30 173.333 L30 208" fill="none" stroke="url(#pulseOceanIndigo)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Trace 4: Lower-Center Emerald-Ocean Cradle -->
+  <path d="M150 208 L180 225.333 L180 260 L210 277.333 L240 260" fill="none" stroke="#059669" stroke-opacity="0.25" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M150 208 L180 225.333 L180 260 L210 277.333 L240 260" fill="none" stroke="url(#pulseMintSky)" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Trace 5: Wrapping Vertical-Seam Pulse (y=312 / y=0) -->
+  <path d="M90 277.333 L90 312 L120 329.333 L150 312 L150 277.333" fill="none" stroke="#0ea5e9" stroke-opacity="0.26" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M90 277.333 L90 312 L120 329.333 L150 312 L150 277.333" fill="none" stroke="url(#pulseCyanMint)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M90 -34.667 L90 0 L120 17.333 L150 0 L150 -34.667" fill="none" stroke="#0ea5e9" stroke-opacity="0.26" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M90 -34.667 L90 0 L120 17.333 L150 0 L150 -34.667" fill="none" stroke="url(#pulseCyanMint)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Trace 6: Mid-Left Indigo-Emerald Bridge -->
+  <path d="M30 173.333 L60 156 L90 173.333 L120 156" fill="none" stroke="#1d4ed8" stroke-opacity="0.22" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M30 173.333 L60 156 L90 173.333 L120 156" fill="none" stroke="url(#pulseOceanIndigo)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Vertex Stars -->
+  <!-- (60, 52) Cyan Star -->
+  <circle cx="60" cy="52" r="12" fill="url(#starCyan)"/>
+  <path d="M55 52 L65 52 M60 47 L60 57" stroke="#0ea5e9" stroke-opacity="0.55" stroke-width="0.9" stroke-linecap="round"/>
+  <circle cx="60" cy="52" r="2.4" fill="#0ea5e9" fill-opacity="0.92"/>
+  <circle cx="60" cy="52" r="1.05" fill="#ffffff" fill-opacity="0.96"/>
+
+  <!-- (120, 121.333) Emerald Star -->
+  <circle cx="120" cy="121.333" r="11.5" fill="url(#starMint)"/>
+  <path d="M115.5 121.333 L124.5 121.333 M120 116.833 L120 125.833" stroke="#059669" stroke-opacity="0.5" stroke-width="0.85" stroke-linecap="round"/>
+  <circle cx="120" cy="121.333" r="2.3" fill="#059669" fill-opacity="0.9"/>
+  <circle cx="120" cy="121.333" r="1" fill="#ffffff" fill-opacity="0.94"/>
+
+  <!-- (240, 52) Emerald Star -->
+  <circle cx="240" cy="52" r="11.5" fill="url(#starMint)"/>
+  <circle cx="240" cy="52" r="2.3" fill="#059669" fill-opacity="0.9"/>
+  <circle cx="240" cy="52" r="1" fill="#ffffff" fill-opacity="0.94"/>
+
+  <!-- (270, 104) Sky Star -->
+  <circle cx="270" cy="104" r="10.5" fill="url(#starCyan)"/>
+  <circle cx="270" cy="104" r="2.1" fill="#0284c7" fill-opacity="0.88"/>
+  <circle cx="270" cy="104" r="0.9" fill="#ffffff" fill-opacity="0.92"/>
+
+  <!-- (0, 156) & (360, 156) Seam-Wrapped Cyan Star -->
+  <circle cx="0" cy="156" r="12" fill="url(#starCyan)"/>
+  <path d="M-5 156 L5 156 M0 151 L0 161" stroke="#0ea5e9" stroke-opacity="0.55" stroke-width="0.9" stroke-linecap="round"/>
+  <circle cx="0" cy="156" r="2.4" fill="#0ea5e9" fill-opacity="0.92"/>
+  <circle cx="0" cy="156" r="1.05" fill="#ffffff" fill-opacity="0.96"/>
+  <circle cx="360" cy="156" r="12" fill="url(#starCyan)"/>
+  <path d="M355 156 L365 156 M360 151 L360 161" stroke="#0ea5e9" stroke-opacity="0.55" stroke-width="0.9" stroke-linecap="round"/>
+  <circle cx="360" cy="156" r="2.4" fill="#0ea5e9" fill-opacity="0.92"/>
+  <circle cx="360" cy="156" r="1.05" fill="#ffffff" fill-opacity="0.96"/>
+
+  <!-- (30, 208) Indigo-Sky Star -->
+  <circle cx="30" cy="208" r="11" fill="url(#starIndigo)"/>
+  <circle cx="30" cy="208" r="2.2" fill="#1d4ed8" fill-opacity="0.86"/>
+  <circle cx="30" cy="208" r="0.95" fill="#ffffff" fill-opacity="0.94"/>
+
+  <!-- (60, 156) Indigo-Cyan Star -->
+  <circle cx="60" cy="156" r="10" fill="url(#starIndigo)"/>
+  <circle cx="60" cy="156" r="2.05" fill="#0284c7" fill-opacity="0.88"/>
+  <circle cx="60" cy="156" r="0.9" fill="#ffffff" fill-opacity="0.92"/>
+
+  <!-- (180, 225.333) Emerald Star -->
+  <circle cx="180" cy="225.333" r="11.5" fill="url(#starMint)"/>
+  <path d="M175.5 225.333 L184.5 225.333 M180 220.833 L180 229.833" stroke="#059669" stroke-opacity="0.5" stroke-width="0.85" stroke-linecap="round"/>
+  <circle cx="180" cy="225.333" r="2.3" fill="#059669" fill-opacity="0.9"/>
+  <circle cx="180" cy="225.333" r="1" fill="#ffffff" fill-opacity="0.94"/>
+
+  <!-- (210, 277.333) Cyan Star -->
+  <circle cx="210" cy="277.333" r="11" fill="url(#starCyan)"/>
+  <circle cx="210" cy="277.333" r="2.2" fill="#0ea5e9" fill-opacity="0.9"/>
+  <circle cx="210" cy="277.333" r="0.95" fill="#ffffff" fill-opacity="0.94"/>
+
+  <!-- (120, 17.333) Cyan Star -->
+  <circle cx="120" cy="17.333" r="11.5" fill="url(#starCyan)"/>
+  <circle cx="120" cy="17.333" r="2.35" fill="#0ea5e9" fill-opacity="0.92"/>
+  <circle cx="120" cy="17.333" r="1" fill="#ffffff" fill-opacity="0.94"/>
+
+  <!-- (90, 277.333) Emerald Star -->
+  <circle cx="90" cy="277.333" r="10.5" fill="url(#starMint)"/>
+  <circle cx="90" cy="277.333" r="2.1" fill="#059669" fill-opacity="0.86"/>
+  <circle cx="90" cy="277.333" r="0.9" fill="#ffffff" fill-opacity="0.92"/>
+</svg>

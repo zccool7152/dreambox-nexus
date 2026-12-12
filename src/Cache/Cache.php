@@ -69,9 +69,15 @@ class Cache
                 );
                 return true;
             }
-            $sql = "INSERT INTO cache_store (cache_key, cache_value, expiration)
-                    VALUES (?, ?, ?)
-                    ON DUPLICATE KEY UPDATE cache_value = VALUES(cache_value), expiration = VALUES(expiration)";
+            if ($this->db->getDriver() === 'sqlite') {
+                $sql = "INSERT INTO cache_store (cache_key, cache_value, expiration)
+                        VALUES (?, ?, ?)
+                        ON CONFLICT(cache_key) DO UPDATE SET cache_value = excluded.cache_value, expiration = excluded.expiration";
+            } else {
+                $sql = "INSERT INTO cache_store (cache_key, cache_value, expiration)
+                        VALUES (?, ?, ?)
+                        ON DUPLICATE KEY UPDATE cache_value = VALUES(cache_value), expiration = VALUES(expiration)";
+            }
             $this->db->execute($sql, [$key, $serialized, $exp]);
             return true;
         }
@@ -109,10 +115,11 @@ class Cache
     {
         if ($this->db !== null && $this->db->isAlive()) {
             if ($this->db->getDriver() === 'mongodb') {
-                $this->db->mongoDelete('cache_store', []);
+                $regexClass = '\\MongoDB\\BSON\\Regex';
+                $this->db->mongoDelete('cache_store', ['cache_key' => ['$not' => new $regexClass('^(token|lock):')]]);
                 return true;
             }
-            $this->db->execute("DELETE FROM cache_store");
+            $this->db->execute("DELETE FROM cache_store WHERE cache_key NOT LIKE 'token:%' AND cache_key NOT LIKE 'lock:%'");
             return true;
         }
 

@@ -34,10 +34,16 @@ class CspReporter
 
         $dir = dirname($this->logPath);
         if (!is_dir($dir)) {
-            mkdir($dir, 0755, true);
+            @mkdir($dir, 0750, true);
         }
 
-        file_put_contents($this->logPath, json_encode($entry) . "\n", FILE_APPEND | LOCK_EX);
+        // Rotate/truncate log when exceeding 2 MiB to prevent disk exhaustion
+        if (is_file($this->logPath) && @filesize($this->logPath) > 2097152) {
+            @rename($this->logPath, $this->logPath . '.1');
+        }
+
+        @file_put_contents($this->logPath, json_encode($entry) . "\n", FILE_APPEND | LOCK_EX);
+        @chmod($this->logPath, 0640);
 
         return Response::noContent();
     }

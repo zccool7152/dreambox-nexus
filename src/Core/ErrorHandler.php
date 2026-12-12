@@ -60,7 +60,9 @@ class ErrorHandler
             ], $traceId);
         }
 
-        $statusCode = ($e->getCode() >= 400 && $e->getCode() < 600) ? (int)$e->getCode() : 500;
+        $rawCode = $e->getCode();
+        $numericCode = (is_int($rawCode) || (is_string($rawCode) && ctype_digit($rawCode))) ? (int)$rawCode : 0;
+        $statusCode = ($numericCode >= 400 && $numericCode < 600) ? $numericCode : 500;
         
         $errorResponse = self::$debug ? [
             'exception' => get_class($e),
@@ -88,8 +90,8 @@ class ErrorHandler
     {
         $patterns = [
             '/([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)([^:\/\s@]+):([^@\s\/]+)@/i' => '$1[REDACTED]:[REDACTED]@',
-            '/(password|secret|token|key|authorization|pan|ssn|dsn)\s*[=:]\s*[\'"][^\'"]+[\'"]/i' => '$1="[REDACTED]"',
-            '/(password|secret|token|key|authorization|pan|ssn|dsn)\s*[=:]\s*[^,\s&]+/i' => '$1=[REDACTED]',
+            '/(["\']?(?:password|passwd|pwd|secret|token|api_?key|app_?key|key|authorization|auth|pan|ssn|dsn|private_?key|recovery_?codes?)["\']?\s*[=:]\s*[\'"])[^\'"]*([\'"])/i' => '$1[REDACTED]$2',
+            '/(password|passwd|pwd|secret|token|api_?key|app_?key|key|authorization|pan|ssn|dsn)\s*[=:]\s*[^,\s&\]\}]+/i' => '$1=[REDACTED]',
             '/Bearer\s+[A-Za-z0-9\-\._~\+\/]+=*/i' => 'Bearer [REDACTED]',
         ];
 

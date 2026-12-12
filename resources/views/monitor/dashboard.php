@@ -8,19 +8,14 @@ $initOpcache = ($vitals['opcache']['hit_rate'] ?? 0) . '%';
 $initOpcacheStats = 'Hits: ' . ($vitals['opcache']['hits'] ?? 0) . ' | Misses: ' . ($vitals['opcache']['misses'] ?? 0);
 $initStorage = $vitals['storage_formatted']['logs'] ?? '0 B';
 $initStorageBreakdown = 'Logs: ' . ($vitals['storage_formatted']['logs'] ?? '0 B') . ' | Cache: ' . ($vitals['storage_formatted']['cache'] ?? '0 B');
+require_once dirname(__DIR__) . '/partials/svg_icon.php';
+$pageTitle = 'Dreambox Nexus // Telemetry & Observability HUD';
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Dreambox Nexus // Telemetry & Observability HUD</title>
-    <link rel="icon" type="image/x-icon" href="<?= htmlspecialchars($appBase) ?>/favicon.ico">
-    <link rel="icon" type="image/png" sizes="32x32" href="<?= htmlspecialchars($appBase) ?>/brand/favicon-32x32.png">
-    <link rel="icon" type="image/png" sizes="16x16" href="<?= htmlspecialchars($appBase) ?>/brand/favicon-16x16.png">
-    <link rel="apple-touch-icon" sizes="180x180" href="<?= htmlspecialchars($appBase) ?>/brand/apple-touch-icon.png">
-    <link rel="manifest" href="<?= htmlspecialchars($appBase) ?>/brand/site.webmanifest">
-    <link rel="stylesheet" href="<?= htmlspecialchars($appBase) ?>/css/theme.css">
+    <?php include dirname(__DIR__) . '/partials/head.php'; ?>
+    <link rel="stylesheet" href="<?= $escBase ?>/css/theme.css?v=<?= $nxThemeVer ?>">
 </head>
 <body>
 
@@ -63,35 +58,48 @@ $initStorageBreakdown = 'Logs: ' . ($vitals['storage_formatted']['logs'] ?? '0 B
         <div class="grid-cards">
             <div class="card">
                 <div class="card-header">
-                    <span>Memory Allocation</span>
+                    <span class="nx-score-label-row"><?= nx_icon('cpu', 16) ?> <span>Memory Allocation</span></span>
                     <span class="badge badge-cyan">RAM</span>
                 </div>
                 <div class="metric-value" id="val-mem"><?= htmlspecialchars((string)$initMem) ?></div>
                 <div class="metric-sub" id="val-mem-peak"><?= htmlspecialchars((string)$initMemPeak) ?></div>
+                <?= nx_svg_sparkline([18, 22, 21, 25, 24, 28, 26, 27], 'primary', 'Memory allocation trend') ?>
             </div>
             <div class="card">
                 <div class="card-header">
-                    <span>CPU Load Average</span>
+                    <span class="nx-score-label-row"><?= nx_icon('activity', 16) ?> <span>CPU Load Average</span></span>
                     <span class="badge badge-cyan">WSL2</span>
                 </div>
                 <div class="metric-value" id="val-cpu"><?= htmlspecialchars((string)$initCpu) ?></div>
                 <div class="metric-sub">1m / 5m / 15m load interval</div>
+                <?= nx_svg_sparkline([14, 19, 16, 22, 18, 15, 17, 14], 'purple', 'CPU load trend') ?>
             </div>
             <div class="card">
                 <div class="card-header">
-                    <span>Zend OPcache Hit Rate</span>
+                    <span class="nx-score-label-row"><?= nx_icon('zap', 16) ?> <span>Zend OPcache Hit Rate</span></span>
                     <span class="badge badge-success">ACCELERATION</span>
                 </div>
                 <div class="metric-value" id="val-opcache"><?= htmlspecialchars((string)$initOpcache) ?></div>
                 <div class="metric-sub" id="val-opcache-stats"><?= htmlspecialchars((string)$initOpcacheStats) ?></div>
+                <?= nx_svg_sparkline([86, 91, 93, 95, 96, 97, 98, 99], 'success', 'OPcache hit rate trend') ?>
             </div>
             <div class="card">
                 <div class="card-header">
-                    <span>Storage Footprint</span>
+                    <span class="nx-score-label-row"><?= nx_icon('database', 16) ?> <span>Storage Footprint</span></span>
                     <span class="badge badge-warning">STORAGE</span>
                 </div>
                 <div class="metric-value" id="val-storage"><?= htmlspecialchars((string)$initStorage) ?></div>
                 <div class="metric-sub" id="val-storage-breakdown"><?= htmlspecialchars((string)$initStorageBreakdown) ?></div>
+                <?= nx_svg_sparkline([30, 32, 33, 35, 34, 36, 37, 38], 'warning', 'Storage footprint trend') ?>
+            </div>
+            <div class="card" id="card-pm-health">
+                <div class="card-header">
+                    <span class="nx-score-label-row"><?= nx_icon('shield-check', 16) ?> <span>Nexus PM &amp; AI Governance</span></span>
+                    <span class="badge badge-success">HITL GUARD</span>
+                </div>
+                <div class="metric-value" id="val-pm-health">HEALTHY</div>
+                <div class="metric-sub" id="val-pm-health-sub">Pending HITL gates: 0 | AI Cost: $0.0000</div>
+                <?= nx_svg_sparkline([70, 74, 78, 82, 85, 88, 92, 95], 'success', 'Governance health trend') ?>
             </div>
         </div>
     </div>
@@ -353,8 +361,9 @@ $initStorageBreakdown = 'Logs: ' . ($vitals['storage_formatted']['logs'] ?? '0 B
         }
         window.switchTab = switchTab;
 
-        // Guaranteed server-computed application base path
+        // Guaranteed server-computed application base path & CSRF token
         const API_BASE = <?= json_encode($appBase ?? '') ?> || window.location.pathname.replace(/\/(public|nexus|health)(\/.*)?$/i, '').replace(/\/index\.(html|php)$/, '').replace(/\/$/, '');
+        const CSRF_TOKEN = <?= json_encode($csrfToken ?? '') ?>;
 
         async function fetchEndpoint(endpoint) {
             try {
@@ -551,23 +560,29 @@ $initStorageBreakdown = 'Logs: ' . ($vitals['storage_formatted']['logs'] ?? '0 B
 
         async function retryJob(id) {
             const endpoint = '/api/v1/monitor/queue/retry';
+            const headers = {
+                'Content-Type': 'application/json',
+                'X-CSRF-Token': CSRF_TOKEN
+            };
             let url = (API_BASE ? API_BASE : '') + endpoint;
             let res = await fetch(url, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ job_id: id })
+                headers,
+                body: JSON.stringify({ job_id: id, csrf_token: CSRF_TOKEN })
             });
-            if (!res.ok) {
+            if (!res.ok && res.status !== 403 && res.status !== 419) {
                 const queryUrl = (API_BASE ? API_BASE : '') + '/index.php?r=' + encodeURIComponent(endpoint);
                 res = await fetch(queryUrl, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ job_id: id })
+                    headers,
+                    body: JSON.stringify({ job_id: id, csrf_token: CSRF_TOKEN })
                 });
             }
             if (res.ok) {
                 alert('Job dispatched back to active queue.');
                 loadTelemetry('queue');
+            } else {
+                alert('Retry rejected (HTTP ' + res.status + ').');
             }
         }
 

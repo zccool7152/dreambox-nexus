@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="208" viewBox="0 0 240 208">
+  <defs>
+    <linearGradient id="facetSky" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0ea5e9" stop-opacity="0.21"/>
+      <stop offset="55%" stop-color="#0284c7" stop-opacity="0.11"/>
+      <stop offset="100%" stop-color="#0369a1" stop-opacity="0.035"/>
+    </linearGradient>
+    <linearGradient id="facetMint" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#059669" stop-opacity="0.18"/>
+      <stop offset="55%" stop-color="#0284c7" stop-opacity="0.085"/>
+      <stop offset="100%" stop-color="#0ea5e9" stop-opacity="0.03"/>
+    </linearGradient>
+    <linearGradient id="facetIndigo" x1="0%" y1="15%" x2="100%" y2="85%">
+      <stop offset="0%" stop-color="#1d4ed8" stop-opacity="0.17"/>
+      <stop offset="55%" stop-color="#0369a1" stop-opacity="0.085"/>
+      <stop offset="100%" stop-color="#0284c7" stop-opacity="0.03"/>
+    </linearGradient>
+    <linearGradient id="facetOcean" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0284c7" stop-opacity="0.20"/>
+      <stop offset="55%" stop-color="#0ea5e9" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#059669" stop-opacity="0.045"/>
+    </linearGradient>
+    <linearGradient id="facetSheen" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.36"/>
+      <stop offset="100%" stop-color="#0ea5e9" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="facetGlowSky" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#0ea5e9" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#0ea5e9" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="facetGlowMint" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#059669" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="#059669" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Facet 1: (90, 34.667) Ocean Sky -->
+  <g>
+    <circle cx="90" cy="34.667" r="32" fill="url(#facetGlowSky)"/>
+    <polygon points="90,0 120,17.333 120,52 90,69.333 60,52 60,17.333" fill="url(#facetSky)"/>
+    <polygon points="90,0 120,17.333 90,34.667 60,17.333" fill="url(#facetSheen)"/>
+    <polygon points="90,9.013 112.2,21.827 112.2,47.507 90,60.32 67.8,47.507 67.8,21.827" fill="none" stroke="#0ea5e9" stroke-opacity="0.42" stroke-width="1.1"/>
+    <polygon points="90,18.72 103.8,26.687 103.8,42.647 90,50.613 76.2,42.647 76.2,26.687" fill="#0ea5e9" fill-opacity="0.075" stroke="#0284c7" stroke-opacity="0.32" stroke-width="0.9"/>
+    <circle cx="90" cy="34.667" r="1.7" fill="#0ea5e9" fill-opacity="0.52"/>
+  </g>
+
+  <!-- Facet 2: (210, 34.667) Emerald Mint -->
+  <g>
+    <circle cx="210" cy="34.667" r="30" fill="url(#facetGlowMint)"/>
+    <polygon points="210,0 240,17.333 240,52 210,69.333 180,52 180,17.333" fill="url(#facetMint)"/>
+    <polygon points="210,0 240,17.333 210,34.667 180,17.333" fill="url(#facetSheen)"/>
+    <polygon points="210,9.013 232.2,21.827 232.2,47.507 210,60.32 187.8,47.507 187.8,21.827" fill="none" stroke="#059669" stroke-opacity="0.40" stroke-width="1.1"/>
+    <polygon points="210,18.72 223.8,26.687 223.8,42.647 210,50.613 196.2,42.647 196.2,26.687" fill="#059669" fill-opacity="0.06" stroke="#059669" stroke-opacity="0.28" stroke-width="0.85"/>
+  </g>
+
+  <!-- Facet 3: (60, 86.667) Indigo Ocean -->
+  <g>
+    <polygon points="60,52 90,69.333 90,104 60,121.333 30,104 30,69.333" fill="url(#facetIndigo)"/>
+    <polygon points="60,52 90,69.333 60,86.667 30,69.333" fill="url(#facetSheen)" fill-opacity="0.7"/>
+    <polygon points="60,61.013 82.2,73.827 82.2,99.507 60,112.32 37.8,99.507 37.8,73.827" fill="none" stroke="#1d4ed8" stroke-opacity="0.34" stroke-width="1.05"/>
+    <polygon points="60,70.72 73.8,78.687 73.8,94.647 60,102.613 46.2,94.647 46.2,78.687" fill="#1d4ed8" fill-opacity="0.06" stroke="#0284c7" stroke-opacity="0.30" stroke-width="0.9"/>
+  </g>
+
+  <!-- Facet 4: (30, 138.667) Luminous Sky Rim -->
+  <g>
+    <polygon points="30,104 60,121.333 60,156 30,173.333 0,156 0,121.333" fill="url(#facetSky)" fill-opacity="0.85"/>
+    <polygon points="30,113.013 52.2,125.827 52.2,151.507 30,164.32 7.8,151.507 7.8,125.827" fill="none" stroke="#0284c7" stroke-opacity="0.34" stroke-width="1.0"/>
+  </g>
+
+  <!-- Facet 5: (150, 138.667) Deep Ocean-Emerald Focal -->
+  <g>
+    <circle cx="150" cy="138.667" r="34" fill="url(#facetGlowSky)"/>
+    <polygon points="150,104 180,121.333 180,156 150,173.333 120,156 120,121.333" fill="url(#facetOcean)"/>
+    <polygon points="150,104 180,121.333 150,138.667 120,121.333" fill="url(#facetSheen)"/>
+    <polygon points="150,113.013 172.2,125.827 172.2,151.507 150,164.32 127.8,151.507 127.8,125.827" fill="none" stroke="#0ea5e9" stroke-opacity="0.45" stroke-width="1.15"/>
+    <polygon points="150,122.72 163.8,130.687 163.8,146.647 150,154.613 136.2,146.647 136.2,130.687" fill="#059669" fill-opacity="0.08" stroke="#059669" stroke-opacity="0.38" stroke-width="0.9"/>
+    <circle cx="150" cy="138.667" r="2.1" fill="#0ea5e9" fill-opacity="0.58"/>
+    <circle cx="150" cy="138.667" r="0.9" fill="#ffffff" fill-opacity="0.75"/>
+  </g>
+
+  <!-- Facet 6 (wrapped across y=208 / y=0): (180, 190.667) & (180, -17.333) -->
+  <g>
+    <polygon points="180,156 210,173.333 210,208 180,225.333 150,208 150,173.333" fill="url(#facetMint)"/>
+    <polygon points="180,156 210,173.333 180,190.667 150,173.333" fill="url(#facetSheen)" fill-opacity="0.75"/>
+    <polygon points="180,165.013 202.2,177.827 202.2,203.507 180,216.32 157.8,203.507 157.8,177.827" fill="none" stroke="#059669" stroke-opacity="0.38" stroke-width="1.05"/>
+    <polygon points="180,-52 210,-34.667 210,0 180,17.333 150,0 150,-34.667" fill="url(#facetMint)"/>
+    <polygon points="180,-52 210,-34.667 180,-17.333 150,-34.667" fill="url(#facetSheen)" fill-opacity="0.75"/>
+    <polygon points="180,-42.987 202.2,-30.173 202.2,-4.493 180,8.32 157.8,-4.493 157.8,-30.173" fill="none" stroke="#059669" stroke-opacity="0.38" stroke-width="1.05"/>
+  </g>
+
+  <!-- Facet 7 (wrapped across x=0 / x=240): (0, 86.667) & (240, 86.667) -->
+  <g>
+    <polygon points="0,52 30,69.333 30,104 0,121.333 -30,104 -30,69.333" fill="url(#facetIndigo)" fill-opacity="0.9"/>
+    <polygon points="0,61.013 22.2,73.827 22.2,99.507 0,112.32 -22.2,99.507 -22.2,73.827" fill="none" stroke="#0ea5e9" stroke-opacity="0.34" stroke-width="1.0"/>
+    <polygon points="240,52 270,69.333 270,104 240,121.333 210,104 210,69.333" fill="url(#facetIndigo)" fill-opacity="0.9"/>
+    <polygon points="240,61.013 262.2,73.827 262.2,99.507 240,112.32 217.8,99.507 217.8,73.827" fill="none" stroke="#0ea5e9" stroke-opacity="0.34" stroke-width="1.0"/>
+  </g>
+</svg>

@@ -66,13 +66,25 @@ class SecurityMonitor
             }
         }
 
-        // Read recent CSP violation count
+        // Read recent CSP violation count safely from tail bytes without loading large logs into memory
         $cspFile = $this->storagePath . '/logs/csp_violations.log';
         $recentCspViolations = [];
-        if (file_exists($cspFile)) {
-            $lines = array_slice(file($cspFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [], -5);
-            foreach ($lines as $line) {
-                $recentCspViolations[] = json_decode($line, true) ?: ['raw' => $line];
+        if (is_file($cspFile) && is_readable($cspFile)) {
+            $fp = @fopen($cspFile, 'rb');
+            if ($fp !== false) {
+                $size = filesize($cspFile);
+                $offset = ($size !== false && $size > 65536) ? $size - 65536 : 0;
+                fseek($fp, $offset);
+                $chunk = (string)stream_get_contents($fp);
+                fclose($fp);
+                if ($offset > 0) {
+                    $nl = strpos($chunk, "\n");
+                    $chunk = $nl !== false ? substr($chunk, $nl + 1) : '';
+                }
+                $lines = array_values(array_filter(explode("\n", trim($chunk)), static fn(string $l): bool => $l !== ''));
+                foreach (array_slice($lines, -5) as $line) {
+                    $recentCspViolations[] = json_decode($line, true) ?: ['raw' => $line];
+                }
             }
         }
 

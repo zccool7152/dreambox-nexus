@@ -1,0 +1,176 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="260" viewBox="0 0 300 260">
+  <defs>
+    <!-- Ambient 3D Prism Halos -->
+    <radialGradient id="prismHaloSky" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#0ea5e9" stop-opacity="0.34"/>
+      <stop offset="52%" stop-color="#0284c7" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#0ea5e9" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="prismHaloIndigo" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#1d4ed8" stop-opacity="0.28"/>
+      <stop offset="55%" stop-color="#0369a1" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#1d4ed8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="prismHaloMint" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#059669" stop-opacity="0.30"/>
+      <stop offset="55%" stop-color="#0ea5e9" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#059669" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- 3D Facet Gradients -->
+    <linearGradient id="prismTopGloss" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.56"/>
+      <stop offset="65%" stop-color="#0ea5e9" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#0284c7" stop-opacity="0.06"/>
+    </linearGradient>
+    <linearGradient id="prismLeftSky" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0ea5e9" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#0369a1" stop-opacity="0.10"/>
+    </linearGradient>
+    <linearGradient id="prismRightOcean" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0369a1" stop-opacity="0.26"/>
+      <stop offset="100%" stop-color="#1d4ed8" stop-opacity="0.14"/>
+    </linearGradient>
+    <linearGradient id="prismTableSky" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.48"/>
+      <stop offset="45%" stop-color="#0ea5e9" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#0284c7" stop-opacity="0.12"/>
+    </linearGradient>
+
+    <linearGradient id="prismLeftIndigo" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0284c7" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#1d4ed8" stop-opacity="0.14"/>
+    </linearGradient>
+    <linearGradient id="prismRightIndigo" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1d4ed8" stop-opacity="0.26"/>
+      <stop offset="100%" stop-color="#0369a1" stop-opacity="0.12"/>
+    </linearGradient>
+    <linearGradient id="prismTableIndigo" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.40"/>
+      <stop offset="50%" stop-color="#1d4ed8" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="#0284c7" stop-opacity="0.10"/>
+    </linearGradient>
+
+    <linearGradient id="prismLeftMint" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#059669" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#0284c7" stop-opacity="0.10"/>
+    </linearGradient>
+    <linearGradient id="prismRightMint" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0369a1" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="#059669" stop-opacity="0.18"/>
+    </linearGradient>
+    <linearGradient id="prismTableMint" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.46"/>
+      <stop offset="50%" stop-color="#059669" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#0ea5e9" stop-opacity="0.10"/>
+    </linearGradient>
+  </defs>
+
+  <!-- CLUSTER A: Upper-Left Crystal Triad (75,65) + (112.5,130) + (37.5,130) -->
+  <!-- Hero Sky Prism at (75, 65), R=43.333 -->
+  <g>
+    <circle cx="75" cy="65" r="60" fill="url(#prismHaloSky)"/>
+    <!-- 3D Bevel Faces -->
+    <polygon points="75,21.667 112.5,43.333 96,52.867 75,40.733 54,52.867 37.5,43.333" fill="url(#prismTopGloss)"/>
+    <polygon points="37.5,43.333 54,52.867 54,77.133 75,89.267 75,108.333 37.5,86.667" fill="url(#prismLeftSky)"/>
+    <polygon points="112.5,43.333 112.5,86.667 75,108.333 75,89.267 96,77.133 96,52.867" fill="url(#prismRightOcean)"/>
+    <!-- Raised Top Table (s=0.56) -->
+    <polygon points="75,40.733 96,52.867 96,77.133 75,89.267 54,77.133 54,52.867" fill="url(#prismTableSky)" stroke="#0ea5e9" stroke-opacity="0.52" stroke-width="1.15"/>
+    <!-- Glossy Top Highlight Edge -->
+    <polyline points="54,52.867 75,40.733 96,52.867" fill="none" stroke="#ffffff" stroke-opacity="0.82" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- Chamfer Ridge Spokes & Outer Rim -->
+    <path d="M75 21.667 L75 40.733 M112.5 43.333 L96 52.867 M112.5 86.667 L96 77.133 M75 108.333 L75 89.267 M37.5 86.667 L54 77.133 M37.5 43.333 L54 52.867" fill="none" stroke="#0ea5e9" stroke-opacity="0.34" stroke-width="0.9"/>
+    <polygon points="75,21.667 112.5,43.333 112.5,86.667 75,108.333 37.5,86.667 37.5,43.333" fill="none" stroke="#0284c7" stroke-opacity="0.45" stroke-width="1.1"/>
+    <!-- Core Jewel -->
+    <polygon points="75,53.733 84.75,59.367 84.75,70.633 75,76.267 65.25,70.633 65.25,59.367" fill="#0ea5e9" fill-opacity="0.16" stroke="#ffffff" stroke-opacity="0.65" stroke-width="0.8"/>
+  </g>
+
+  <!-- Companion Indigo Prism at (112.5, 130), R=36 -->
+  <g>
+    <circle cx="112.5" cy="130" r="48" fill="url(#prismHaloIndigo)"/>
+    <polygon points="112.5,94 143.677,112 130.271,119.74 112.5,109.48 94.729,119.74 81.323,112" fill="url(#prismTopGloss)" fill-opacity="0.85"/>
+    <polygon points="81.323,112 94.729,119.74 94.729,140.26 112.5,150.52 112.5,166 81.323,148" fill="url(#prismLeftIndigo)"/>
+    <polygon points="143.677,112 143.677,148 112.5,166 112.5,150.52 130.271,140.26 130.271,119.74" fill="url(#prismRightIndigo)"/>
+    <polygon points="112.5,109.48 130.271,119.74 130.271,140.26 112.5,150.52 94.729,140.26 94.729,119.74" fill="url(#prismTableIndigo)" stroke="#1d4ed8" stroke-opacity="0.44" stroke-width="1.05"/>
+    <polyline points="94.729,119.74 112.5,109.48 130.271,119.74" fill="none" stroke="#ffffff" stroke-opacity="0.72" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M112.5 94 L112.5 109.48 M143.677 112 L130.271 119.74 M143.677 148 L130.271 140.26 M112.5 166 L112.5 150.52 M81.323 148 L94.729 140.26 M81.323 112 L94.729 119.74" fill="none" stroke="#1d4ed8" stroke-opacity="0.28" stroke-width="0.85"/>
+    <polygon points="112.5,94 143.677,112 143.677,148 112.5,166 81.323,148 81.323,112" fill="none" stroke="#1d4ed8" stroke-opacity="0.38" stroke-width="1.0"/>
+  </g>
+
+  <!-- Satellite Emerald Prism at (37.5, 130), R=28 -->
+  <g>
+    <circle cx="37.5" cy="130" r="37" fill="url(#prismHaloMint)"/>
+    <polygon points="37.5,102 61.749,116 51.322,122.02 37.5,114.04 23.678,122.02 13.251,116" fill="url(#prismTopGloss)" fill-opacity="0.85"/>
+    <polygon points="13.251,116 23.678,122.02 23.678,137.98 37.5,145.96 37.5,158 13.251,144" fill="url(#prismLeftMint)"/>
+    <polygon points="61.749,116 61.749,144 37.5,158 37.5,145.96 51.322,137.98 51.322,122.02" fill="url(#prismRightMint)"/>
+    <polygon points="37.5,114.04 51.322,122.02 51.322,137.98 37.5,145.96 23.678,137.98 23.678,122.02" fill="url(#prismTableMint)" stroke="#059669" stroke-opacity="0.48" stroke-width="1.0"/>
+    <polyline points="23.678,122.02 37.5,114.04 51.322,122.02" fill="none" stroke="#ffffff" stroke-opacity="0.78" stroke-width="1.05" stroke-linecap="round" stroke-linejoin="round"/>
+    <polygon points="37.5,102 61.749,116 61.749,144 37.5,158 13.251,144 13.251,116" fill="none" stroke="#059669" stroke-opacity="0.42" stroke-width="0.95"/>
+  </g>
+
+  <!-- CLUSTER B: Mid-Right Emerald-Sky Cluster (225,130) + (262.5,65) -->
+  <!-- Hero Emerald Prism at (225, 130), R=43.333 -->
+  <g>
+    <circle cx="225" cy="130" r="58" fill="url(#prismHaloMint)"/>
+    <polygon points="225,86.667 262.5,108.333 246,117.867 225,105.733 204,117.867 187.5,108.333" fill="url(#prismTopGloss)"/>
+    <polygon points="187.5,108.333 204,117.867 204,142.133 225,154.267 225,173.333 187.5,151.667" fill="url(#prismLeftMint)"/>
+    <polygon points="262.5,108.333 262.5,151.667 225,173.333 225,154.267 246,142.133 246,117.867" fill="url(#prismRightMint)"/>
+    <polygon points="225,105.733 246,117.867 246,142.133 225,154.267 204,142.133 204,117.867" fill="url(#prismTableMint)" stroke="#059669" stroke-opacity="0.52" stroke-width="1.15"/>
+    <polyline points="204,117.867 225,105.733 246,117.867" fill="none" stroke="#ffffff" stroke-opacity="0.82" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M225 86.667 L225 105.733 M262.5 108.333 L246 117.867 M262.5 151.667 L246 142.133 M225 173.333 L225 154.267 M187.5 151.667 L204 142.133 M187.5 108.333 L204 117.867" fill="none" stroke="#059669" stroke-opacity="0.34" stroke-width="0.9"/>
+    <polygon points="225,86.667 262.5,108.333 262.5,151.667 225,173.333 187.5,151.667 187.5,108.333" fill="none" stroke="#059669" stroke-opacity="0.45" stroke-width="1.1"/>
+    <polygon points="225,118.733 234.75,124.367 234.75,135.633 225,141.267 215.25,135.633 215.25,124.367" fill="#059669" fill-opacity="0.16" stroke="#ffffff" stroke-opacity="0.65" stroke-width="0.8"/>
+  </g>
+
+  <!-- Satellite Sky-Indigo Prism at (262.5, 65), R=30 -->
+  <g>
+    <circle cx="262.5" cy="65" r="37" fill="url(#prismHaloSky)"/>
+    <polygon points="262.5,35 288.481,50 277.309,56.45 262.5,47.9 247.691,56.45 236.519,50" fill="url(#prismTopGloss)" fill-opacity="0.88"/>
+    <polygon points="236.519,50 247.691,56.45 247.691,73.55 262.5,82.1 262.5,95 236.519,80" fill="url(#prismLeftSky)"/>
+    <polygon points="288.481,50 288.481,80 262.5,95 262.5,82.1 277.309,73.55 277.309,56.45" fill="url(#prismRightOcean)"/>
+    <polygon points="262.5,47.9 277.309,56.45 277.309,73.55 262.5,82.1 247.691,73.55 247.691,56.45" fill="url(#prismTableSky)" stroke="#0ea5e9" stroke-opacity="0.48" stroke-width="1.0"/>
+    <polyline points="247.691,56.45 262.5,47.9 277.309,56.45" fill="none" stroke="#ffffff" stroke-opacity="0.78" stroke-width="1.05" stroke-linecap="round" stroke-linejoin="round"/>
+    <polygon points="262.5,35 288.481,50 288.481,80 262.5,95 236.519,80 236.519,50" fill="none" stroke="#0284c7" stroke-opacity="0.42" stroke-width="0.95"/>
+  </g>
+
+  <!-- CLUSTER C: Seam-Bridging Prisms -->
+  <!-- C1: Vertical Seam Wrap across y=260 / y=0 at (187.5, 238.333) & (187.5, -21.667), R=36 -->
+  <g>
+    <circle cx="187.5" cy="238.333" r="48" fill="url(#prismHaloIndigo)"/>
+    <polygon points="187.5,202.333 218.677,220.333 205.271,228.073 187.5,217.813 169.729,228.073 156.323,220.333" fill="url(#prismTopGloss)" fill-opacity="0.9"/>
+    <polygon points="156.323,220.333 169.729,228.073 169.729,248.593 187.5,258.853 187.5,274.333 156.323,256.333" fill="url(#prismLeftIndigo)"/>
+    <polygon points="218.677,220.333 218.677,256.333 187.5,274.333 187.5,258.853 205.271,248.593 205.271,228.073" fill="url(#prismRightIndigo)"/>
+    <polygon points="187.5,217.813 205.271,228.073 205.271,248.593 187.5,258.853 169.729,248.593 169.729,228.073" fill="url(#prismTableIndigo)" stroke="#0ea5e9" stroke-opacity="0.46" stroke-width="1.05"/>
+    <polyline points="169.729,228.073 187.5,217.813 205.271,228.073" fill="none" stroke="#ffffff" stroke-opacity="0.76" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
+    <polygon points="187.5,202.333 218.677,220.333 218.677,256.333 187.5,274.333 156.323,256.333 156.323,220.333" fill="none" stroke="#1d4ed8" stroke-opacity="0.4" stroke-width="1.0"/>
+  </g>
+  <g transform="translate(0, -260)">
+    <circle cx="187.5" cy="238.333" r="48" fill="url(#prismHaloIndigo)"/>
+    <polygon points="187.5,202.333 218.677,220.333 205.271,228.073 187.5,217.813 169.729,228.073 156.323,220.333" fill="url(#prismTopGloss)" fill-opacity="0.9"/>
+    <polygon points="156.323,220.333 169.729,228.073 169.729,248.593 187.5,258.853 187.5,274.333 156.323,256.333" fill="url(#prismLeftIndigo)"/>
+    <polygon points="218.677,220.333 218.677,256.333 187.5,274.333 187.5,258.853 205.271,248.593 205.271,228.073" fill="url(#prismRightIndigo)"/>
+    <polygon points="187.5,217.813 205.271,228.073 205.271,248.593 187.5,258.853 169.729,248.593 169.729,228.073" fill="url(#prismTableIndigo)" stroke="#0ea5e9" stroke-opacity="0.46" stroke-width="1.05"/>
+    <polyline points="169.729,228.073 187.5,217.813 205.271,228.073" fill="none" stroke="#ffffff" stroke-opacity="0.76" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
+    <polygon points="187.5,202.333 218.677,220.333 218.677,256.333 187.5,274.333 156.323,256.333 156.323,220.333" fill="none" stroke="#1d4ed8" stroke-opacity="0.4" stroke-width="1.0"/>
+  </g>
+
+  <!-- C2: Horizontal Seam Wrap across x=0 / x=300 at (0, 195) & (300, 195), R=28 -->
+  <g>
+    <circle cx="0" cy="195" r="38" fill="url(#prismHaloSky)"/>
+    <polygon points="0,167 24.249,181 13.822,187.02 0,179.04 -13.822,187.02 -24.249,181" fill="url(#prismTopGloss)" fill-opacity="0.85"/>
+    <polygon points="-24.249,181 -13.822,187.02 -13.822,202.98 0,210.96 0,223 -24.249,209" fill="url(#prismLeftSky)"/>
+    <polygon points="24.249,181 24.249,209 0,223 0,210.96 13.822,202.98 13.822,187.02" fill="url(#prismRightOcean)"/>
+    <polygon points="0,179.04 13.822,187.02 13.822,202.98 0,210.96 -13.822,202.98 -13.822,187.02" fill="url(#prismTableSky)" stroke="#0ea5e9" stroke-opacity="0.46" stroke-width="1.0"/>
+    <polyline points="-13.822,187.02 0,179.04 13.822,187.02" fill="none" stroke="#ffffff" stroke-opacity="0.78" stroke-width="1.05" stroke-linecap="round" stroke-linejoin="round"/>
+    <polygon points="0,167 24.249,181 24.249,209 0,223 -24.249,209 -24.249,181" fill="none" stroke="#0284c7" stroke-opacity="0.4" stroke-width="0.95"/>
+  </g>
+  <g transform="translate(300, 0)">
+    <circle cx="0" cy="195" r="38" fill="url(#prismHaloSky)"/>
+    <polygon points="0,167 24.249,181 13.822,187.02 0,179.04 -13.822,187.02 -24.249,181" fill="url(#prismTopGloss)" fill-opacity="0.85"/>
+    <polygon points="-24.249,181 -13.822,187.02 -13.822,202.98 0,210.96 0,223 -24.249,209" fill="url(#prismLeftSky)"/>
+    <polygon points="24.249,181 24.249,209 0,223 0,210.96 13.822,202.98 13.822,187.02" fill="url(#prismRightOcean)"/>
+    <polygon points="0,179.04 13.822,187.02 13.822,202.98 0,210.96 -13.822,202.98 -13.822,187.02" fill="url(#prismTableSky)" stroke="#0ea5e9" stroke-opacity="0.46" stroke-width="1.0"/>
+    <polyline points="-13.822,187.02 0,179.04 13.822,187.02" fill="none" stroke="#ffffff" stroke-opacity="0.78" stroke-width="1.05" stroke-linecap="round" stroke-linejoin="round"/>
+    <polygon points="0,167 24.249,181 24.249,209 0,223 -24.249,209 -24.249,181" fill="none" stroke="#0284c7" stroke-opacity="0.4" stroke-width="0.95"/>
+  </g>
+</svg>

@@ -8,11 +8,15 @@ use Nexus\Auth\Auth;
 use Nexus\Auth\Rbac\RoleManager;
 use Nexus\Auth\UserRepository;
 use Nexus\Core\Env;
+use Nexus\Core\HttpClient;
 use Nexus\Core\Request;
 use Nexus\Core\Response;
 use Nexus\Database\Database;
 use Nexus\Events\AuditLogger;
+use Nexus\Mail\Protocol\ImapClient;
+use Nexus\Mail\Protocol\Pop3Client;
 use Nexus\Security\Csrf;
+use Nexus\Security\DataMasker;
 use Nexus\Security\Headers;
 use Nexus\Security\Session;
 use Nexus\View\View;
@@ -37,6 +41,7 @@ class MailController
     private Csrf $csrf;
     private ?Session $session;
     private ?Mailer $mailer;
+    private ?HttpClient $imageHttpClient;
 
     public function __construct(
         Auth $auth,
@@ -49,7 +54,8 @@ class MailController
         View $view,
         Csrf $csrf,
         ?Session $session = null,
-        ?Mailer $mailer = null
+        ?Mailer $mailer = null,
+        ?HttpClient $imageHttpClient = null
     ) {
         $this->auth = $auth;
         $this->userRepo = $userRepo;
@@ -62,6 +68,10 @@ class MailController
         $this->csrf = $csrf;
         $this->session = $session;
         $this->mailer = $mailer;
+        $this->imageHttpClient = $imageHttpClient;
+        if ($imageHttpClient !== null) {
+            $this->jail->setImageHttpClient($imageHttpClient);
+        }
     }
 
     public function index(Request $request): Response
@@ -111,6 +121,8 @@ class MailController
                 'folder' => 'inbox',
                 'search' => '',
                 'messages' => [],
+                'accounts' => [],
+                'trustedSenders' => [],
                 'counts' => ['inbox_unread' => 0, 'inbox' => 0, 'starred' => 0, 'sent' => 0, 'drafts' => 0, 'trash' => 0],
                 'activeJail' => null,
                 'activeMessage' => null,
@@ -128,32 +140,11 @@ class MailController
         $search = trim($request->getString('q', ''));
         $messages = $this->mailRepo->getMessages((string)$user['id'], $folder, $search);
         $counts = $this->mailRepo->getFolderCounts((string)$user['id']);
+        $accounts = $this->mailRepo->getAccounts((string)$user['id']);
+        $trustedSenders = $this->mailRepo->getTrustedSenders((string)$user['id']);
 
         $activeMessage = null;
         $activeJail = null;
-        $readId = trim($request->getString('read', ''));
-        if ($readId !== '' && !$this->isValidMessageId($readId)) {
-            $readId = '';
-        }
-        if ($readId !== '') {
-            $candidate = $this->mailRepo->getMessage((string)$user['id'], $readId);
-            if ($candidate !== null) {
-                if (empty($candidate['is_read'])) {
-                    $candidate = $this->mailRepo->updateMessage((string)$user['id'], $readId, ['is_read' => true]) ?? $candidate;
-                }
-                $this->jail->destroyAllForUser((string)$user['id']);
-                $scan = $this->scanner->scan(
-                    (string)($candidate['subject'] ?? ''),
-                    (string)($candidate['body_text'] ?? ''),
-                    (string)($candidate['body_html'] ?? ''),
-                    (array)($candidate['attachments'] ?? [])
-                );
-                $activeJail = $this->jail->open((string)$user['id'], $candidate, $scan);
-                $activeMessage = $candidate;
-                $counts = $this->mailRepo->getFolderCounts((string)$user['id']);
-                $messages = $this->mailRepo->getMessages((string)$user['id'], $folder, $search);
-            }
-        }
 
         if ($request->wantsJson()) {
             return Response::json([
@@ -163,6 +154,8 @@ class MailController
                 'folder' => $folder,
                 'counts' => $counts,
                 'messages' => $messages,
+                'accounts' => $accounts,
+                'trusted_senders' => $trustedSenders,
                 'active_jail' => $activeJail,
             ], 200, 'Mailbox messages retrieved.');
         }
@@ -182,6 +175,8 @@ class MailController
             'search' => $search,
             'messages' => $messages,
             'counts' => $counts,
+            'accounts' => $accounts,
+            'trustedSenders' => $trustedSenders,
             'activeJail' => $activeJail,
             'activeMessage' => $activeMessage,
             'error' => $this->session ? $this->session->getFlash('mail_error') : null,
@@ -341,6 +336,15 @@ class MailController
             }
             return Response::redirect($appBase . '/mail/');
         }
+        if (
+            $mode === 'send'
+            && !empty($scan['clamav']['daemon_offline'])
+            && ((string)Env::get('APP_ENV', 'development') === 'production' || (bool)Env::get('MAIL_SCANNER_FAIL_CLOSED', false))
+        ) {
+            return $request->wantsJson()
+                ? Response::error('Antivirus scanner unavailable; outbound delivery paused for safety.', 503, 'SCANNER_UNAVAILABLE')
+                : Response::redirect($appBase . '/mail/');
+        }
 
         if ($draftId !== '' && $this->isValidMessageId($draftId)) {
             $draftCandidate = $this->mailRepo->getMessage((string)$user['id'], $draftId);
@@ -349,18 +353,29 @@ class MailController
             }
         }
 
+        $accountId = trim($request->getString('account_id', ''));
+        $externalAccount = null;
+        if ($accountId !== '') {
+            $externalAccount = $this->mailRepo->getAccountById((string)$user['id'], $accountId, true);
+        }
+
+        $senderAddress = $externalAccount ? $externalAccount['email_address'] : $mailbox['address'];
+        $senderName = $externalAccount ? $externalAccount['from_name'] : (string)($user['name'] ?? $mailbox['local_part']);
+
         if ($mode === 'draft') {
             $draft = $this->mailRepo->saveMessage([
                 'owner_user_id' => (string)$user['id'],
                 'mailbox_address' => $mailbox['address'],
                 'folder' => 'drafts',
-                'from_name' => (string)($user['name'] ?? $mailbox['local_part']),
-                'from_address' => $mailbox['address'],
+                'from_name' => $senderName,
+                'from_address' => $senderAddress,
                 'to_address' => $to,
                 'subject' => $subject !== '' ? $subject : '(Untitled Draft)',
                 'body_text' => $bodyText,
+                'account_id' => $externalAccount ? $externalAccount['id'] : null,
+                'is_external' => $externalAccount !== null,
                 'is_read' => true,
-            ]);
+            ], $scan);
 
             if ($request->wantsJson()) {
                 return Response::json(['message' => $draft], 200, 'Draft saved.');
@@ -376,51 +391,65 @@ class MailController
             'owner_user_id' => (string)$user['id'],
             'mailbox_address' => $mailbox['address'],
             'folder' => 'sent',
-            'from_name' => (string)($user['name'] ?? $mailbox['local_part']),
-            'from_address' => $mailbox['address'],
+            'from_name' => $senderName,
+            'from_address' => $senderAddress,
             'to_address' => $to,
             'subject' => $subject,
             'body_text' => $bodyText,
+            'account_id' => $externalAccount ? $externalAccount['id'] : null,
+            'is_external' => $externalAccount !== null,
             'is_read' => true,
-        ]);
+        ], $scan);
 
-        // Deliver directly if recipient holds a Nexus mailbox
-        $recipientMailbox = $this->mailRepo->getMailboxByAddress($to);
+        // Deliver directly if recipient holds a Nexus mailbox (when using primary internal mailbox)
+        $recipientMailbox = $externalAccount === null ? $this->mailRepo->getMailboxByAddress($to) : null;
         if ($recipientMailbox !== null) {
             $this->mailRepo->saveMessage([
                 'owner_user_id' => $recipientMailbox['user_id'],
                 'mailbox_address' => $recipientMailbox['address'],
                 'folder' => 'inbox',
-                'from_name' => (string)($user['name'] ?? $mailbox['local_part']),
-                'from_address' => $mailbox['address'],
+                'from_name' => $senderName,
+                'from_address' => $senderAddress,
                 'to_address' => $recipientMailbox['address'],
                 'subject' => $subject,
                 'body_text' => $bodyText,
+                'account_id' => null,
+                'is_external' => false,
                 'is_read' => false,
-            ]);
+            ], $scan);
         }
 
-        // Dispatch via SMTP Mailer for external recipients when configured
+        // Dispatch via SMTP Mailer for external recipients or custom external SMTP accounts
         $smtpDispatched = false;
+        $smtpError = '';
         if ($recipientMailbox === null) {
             try {
-                $mailer = $this->mailer ?? new Mailer(
-                    (string)Env::get('MAIL_HOST', '127.0.0.1'),
-                    (int)Env::get('MAIL_PORT', 1025),
-                    Env::get('MAIL_USERNAME'),
-                    Env::get('MAIL_PASSWORD'),
-                    Env::get('MAIL_ENCRYPTION'),
-                    $mailbox['address'],
-                    (string)($user['name'] ?? 'Dreambox Nexus')
-                );
-                $smtpDispatched = $mailer->send($to, $subject, $scan['sanitized_html'], $bodyText);
-            } catch (\Throwable) {
+                if ($externalAccount !== null) {
+                    $this->validateExternalHost((string)$externalAccount['smtp_host'], $user);
+                    $smtpDispatched = Mailer::sendViaAccount($externalAccount, $to, $subject, $scan['sanitized_html'], $bodyText);
+                    if (!$smtpDispatched) {
+                        $smtpError = 'External SMTP server rejected or failed TLS/AUTH handshake.';
+                    }
+                } else {
+                    $mailer = $this->mailer ?? new Mailer(
+                        (string)Env::get('MAIL_HOST', '127.0.0.1'),
+                        (int)Env::get('MAIL_PORT', 1025),
+                        Env::get('MAIL_USERNAME'),
+                        Env::get('MAIL_PASSWORD'),
+                        Env::get('MAIL_ENCRYPTION'),
+                        $mailbox['address'],
+                        (string)($user['name'] ?? 'Dreambox Nexus')
+                    );
+                    $smtpDispatched = $mailer->send($to, $subject, $scan['sanitized_html'], $bodyText);
+                }
+            } catch (\Throwable $e) {
                 $smtpDispatched = false;
+                $smtpError = $e->getMessage();
             }
         }
 
         $this->audit($request, (string)$user['id'], 'MAIL_SENT', 'mail_messages', $sentMessage['id'], null, [
-            'from' => $mailbox['address'],
+            'from' => $senderAddress,
             'to' => $to,
             'internal_delivery' => $recipientMailbox !== null,
             'smtp_dispatched' => $smtpDispatched,
@@ -436,11 +465,16 @@ class MailController
         }
 
         if ($this->session !== null) {
-            $note = $recipientMailbox !== null
-                ? "Email scanned cleanly and delivered internally to {$to}."
-                : ($smtpDispatched
-                    ? "Email scanned cleanly and dispatched via SMTP to {$to}."
-                    : "Email scanned cleanly and recorded in Sent (local SMTP relay offline).");
+            if ($recipientMailbox !== null) {
+                $note = "Email scanned cleanly and delivered internally to {$to}.";
+            } elseif ($smtpDispatched) {
+                $note = "Email scanned cleanly and dispatched via SMTP ({$senderAddress}) to {$to}.";
+            } elseif ($externalAccount !== null) {
+                $this->session->flash('mail_error', "Saved to Sent, but external SMTP delivery via {$externalAccount['smtp_host']} failed: {$smtpError}");
+                return Response::redirect($appBase . '/mail/?folder=sent');
+            } else {
+                $note = "Email scanned cleanly and recorded in Sent (local SMTP relay offline).";
+            }
             $this->session->flash('mail_success', $note);
         }
 
@@ -475,25 +509,121 @@ class MailController
         // Destroy any previous active reader jail owned by this user before launching a fresh isolated jail
         $this->jail->destroyAllForUser((string)$user['id']);
 
+        $fromAddress = (string)($message['from_address'] ?? '');
+        $trustedRule = $this->mailRepo->isSenderTrusted((string)$user['id'], $fromAddress);
+        $authVerified = $this->mailRepo->isMessageSenderVerified($message);
+        $trustedMatch = ($trustedRule !== null && $authVerified) ? $trustedRule : null;
+        $trustedSpoofBlocked = ($trustedRule !== null && !$authVerified);
+        $fromDomain = $this->extractEmailDomain($fromAddress);
+
         $scan = $this->scanner->scan(
             (string)($message['subject'] ?? ''),
             (string)($message['body_text'] ?? ''),
             (string)($message['body_html'] ?? ''),
-            (array)($message['attachments'] ?? [])
+            (array)($message['attachments'] ?? []),
+            false
         );
 
-        $jailData = $this->jail->open((string)$user['id'], $message, $scan);
+        $blockedUrlsBefore = MailJail::extractBlockedImageUrls((string)($scan['sanitized_html'] ?? ''));
+        $wantsLoad = !empty($request->get('load_images')) || $trustedMatch !== null;
+        $shouldHydrate = $wantsLoad && ($scan['status'] ?? '') !== 'infected' && $blockedUrlsBefore !== [];
+
+        $jailData = $this->jail->open((string)$user['id'], $message, $scan, $this->scanner, $shouldHydrate);
+        if (isset($jailData['scan_report']) && is_array($jailData['scan_report'])) {
+            $scan = $jailData['scan_report'];
+        }
+        $assetCount = (int)($jailData['asset_count'] ?? 0);
+        $infectedImgCount = (int)($jailData['infected_image_count'] ?? 0);
+
+        $remainingBlocked = MailJail::extractBlockedImageUrls((string)($scan['sanitized_html'] ?? ''));
+        $remoteImagesLoaded = $shouldHydrate && $assetCount > 0;
+
         $this->audit($request, (string)$user['id'], 'MAIL_JAIL_OPEN', 'mail_messages', $id, null, [
             'jail_id' => $jailData['jail_id'],
             'scan_status' => $scan['status'],
+            'trusted_match' => $trustedMatch !== null,
+            'trusted_spoof_blocked' => $trustedSpoofBlocked,
+            'remote_images_loaded' => $remoteImagesLoaded,
+            'asset_count' => $assetCount,
         ]);
 
         return Response::json([
             'message' => $message,
             'jail' => $jailData,
             'scan' => $scan,
+            'has_blocked_images' => count($remainingBlocked) > 0,
+            'remote_images_loaded' => $remoteImagesLoaded,
+            'trusted_match' => $trustedMatch,
+            'trusted_spoof_blocked' => $trustedSpoofBlocked,
+            'auth_verified' => $authVerified,
+            'auth_results' => $message['auth_results'] ?? [],
+            'from_domain' => $fromDomain,
+            'asset_count' => $assetCount,
+            'blocked_count' => count($remainingBlocked),
+            'infected_image_count' => $infectedImgCount,
             'counts' => $this->mailRepo->getFolderCounts((string)$user['id']),
         ], 200, 'Controlled Reader Jail active.');
+    }
+
+    public function loadJailImages(Request $request, string $jailId): Response
+    {
+        $gate = $this->authorizeMail($request);
+        if ($gate['response'] !== null) {
+            return $gate['response'];
+        }
+        $user = $gate['user'];
+
+        if ($csrfErr = $this->verifyCsrf($request)) {
+            return $csrfErr;
+        }
+
+        $jailMeta = $this->jail->get((string)$user['id'], $jailId);
+        if ($jailMeta === null) {
+            return Response::error('Active Reader Jail not found or expired.', 404, 'JAIL_NOT_FOUND');
+        }
+
+        $msgId = (string)($jailMeta['message_id'] ?? '');
+        $message = $msgId !== '' ? $this->mailRepo->getMessage((string)$user['id'], $msgId) : null;
+        if ($message === null) {
+            return Response::error('Associated email message not found.', 404, 'NOT_FOUND');
+        }
+
+        if (strtolower((string)($jailMeta['scan_status'] ?? '')) === 'infected') {
+            return Response::error('Remote image proxy is disabled for quarantined/infected messages.', 422, 'INFECTED_BLOCKED');
+        }
+
+        $scan = $this->buildBaselineScanFromJail($jailMeta, $message);
+
+        $loaded = $this->jail->loadRemoteImages((string)$user['id'], $jailId, $message, $scan, $this->scanner);
+        $updatedJail = $loaded['jail'] ?? $jailMeta;
+        $assetCount = (int)($loaded['asset_count'] ?? 0);
+        $infectedImgCount = (int)($loaded['infected_image_count'] ?? 0);
+        $remainingBlocked = MailJail::extractBlockedImageUrls((string)($scan['sanitized_html'] ?? ''));
+
+        $fromAddress = (string)($message['from_address'] ?? '');
+        $authVerified = $this->mailRepo->isMessageSenderVerified($message);
+        $trustedRule = $this->mailRepo->isSenderTrusted((string)$user['id'], $fromAddress);
+
+        $this->audit($request, (string)$user['id'], 'MAIL_JAIL_IMAGES_LOADED', 'mail_jails', $jailId, null, [
+            'message_id' => $msgId,
+            'asset_count' => $assetCount,
+            'infected_image_count' => $infectedImgCount,
+        ]);
+
+        return Response::json([
+            'jail' => $updatedJail,
+            'scan' => $scan,
+            'has_blocked_images' => count($remainingBlocked) > 0,
+            'remote_images_loaded' => $assetCount > 0,
+            'trusted_match' => ($trustedRule !== null && $authVerified) ? $trustedRule : null,
+            'trusted_spoof_blocked' => ($trustedRule !== null && !$authVerified),
+            'auth_verified' => $authVerified,
+            'auth_results' => $message['auth_results'] ?? [],
+            'from_domain' => $this->extractEmailDomain($fromAddress),
+            'asset_count' => $assetCount,
+            'blocked_count' => count($remainingBlocked),
+            'infected_image_count' => $infectedImgCount,
+        ], 200, "Downloaded & scanned {$assetCount} remote image(s) inside Reader Jail.");
     }
 
     public function serveJailFrame(Request $request, string $jailId): Response
@@ -504,19 +634,216 @@ class MailController
         }
         $user = $gate['user'];
 
+        $jailData = $this->jail->get((string)$user['id'], $jailId);
         $jailHeaders = [
             'Cache-Control' => 'no-store, no-cache, must-revalidate',
             'X-Frame-Options' => 'SAMEORIGIN',
             'Referrer-Policy' => 'no-referrer',
-            'Content-Security-Policy' => "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self';",
+            'Content-Security-Policy' => "default-src 'none'; sandbox; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self';",
         ];
 
-        $jailData = $this->jail->get((string)$user['id'], $jailId);
         if ($jailData === null) {
             return Response::html('<p style="font-family:sans-serif;color:#64748b;padding:20px;">Reader Jail expired or destroyed.</p>', 404, $jailHeaders);
         }
 
         return Response::html((string)$jailData['sandbox_html'], 200, $jailHeaders);
+    }
+
+    public function serveJailAsset(Request $request, string $jailId, string $assetId): Response
+    {
+        $gate = $this->authorizeMail($request);
+        if ($gate['response'] !== null) {
+            return $gate['response'];
+        }
+        $user = $gate['user'];
+
+        $asset = $this->jail->getAsset((string)$user['id'], $jailId, $assetId);
+        if ($asset === null) {
+            return Response::error('Jailed asset not found or expired.', 404, 'ASSET_NOT_FOUND');
+        }
+
+        return new Response($asset['bytes'], 200, [
+            'Content-Type' => $asset['mime'],
+            'Content-Length' => (string)$asset['size'],
+            'X-Content-Type-Options' => 'nosniff',
+            'Content-Disposition' => 'inline; filename="' . $asset['id'] . '.' . $asset['ext'] . '"',
+            'Cache-Control' => 'no-store, no-cache, must-revalidate',
+            'X-Frame-Options' => 'SAMEORIGIN',
+            'Referrer-Policy' => 'no-referrer',
+        ]);
+    }
+
+    public function listTrustedSenders(Request $request): Response
+    {
+        $gate = $this->authorizeMail($request);
+        if ($gate['response'] !== null) {
+            return $gate['response'];
+        }
+        $user = $gate['user'];
+
+        return Response::json([
+            'trusted_senders' => $this->mailRepo->getTrustedSenders((string)$user['id']),
+        ], 200, 'Trusted senders retrieved.');
+    }
+
+    public function addTrustedSender(Request $request): Response
+    {
+        $gate = $this->authorizeMail($request);
+        if ($gate['response'] !== null) {
+            return $gate['response'];
+        }
+        $user = $gate['user'];
+
+        if ($csrfErr = $this->verifyCsrf($request)) {
+            return $csrfErr;
+        }
+
+        $pattern = trim($request->getString('pattern', ''));
+        try {
+            $rule = $this->mailRepo->addTrustedSender((string)$user['id'], $pattern);
+        } catch (InvalidArgumentException $e) {
+            if ($request->wantsJson()) {
+                return Response::error($e->getMessage(), ['pattern' => [$e->getMessage()]], 422);
+            }
+            if ($this->session !== null) {
+                $this->session->flash('mail_error', $e->getMessage());
+            }
+            return Response::redirect(Request::getAppBase() . '/mail/');
+        }
+
+        $this->audit($request, (string)$user['id'], 'MAIL_TRUSTED_SENDER_ADDED', 'mail_trusted_senders', $rule['id'], null, [
+            'pattern_type' => str_starts_with($rule['pattern'], '*@') ? 'domain_wildcard' : 'exact_email',
+            'masked_rule' => str_starts_with($rule['pattern'], '*@') ? $rule['pattern'] : DataMasker::maskEmail($rule['pattern']),
+        ]);
+
+        // Immediately hydrate active reader jail ONLY when the email also passes SPF+DKIM / DMARC / internal verification
+        $jailId = trim($request->getString('jail_id', ''));
+        $updatedJail = null;
+        $updatedScan = null;
+        $assetCount = 0;
+        $infectedImgCount = 0;
+        $remainingBlocked = [];
+        $trustedSpoofBlocked = false;
+        $trustedActiveForCurrent = false;
+
+        if ($jailId !== '') {
+            $jailMeta = $this->jail->get((string)$user['id'], $jailId);
+            if ($jailMeta !== null && strtolower((string)($jailMeta['scan_status'] ?? '')) !== 'infected') {
+                $msgId = (string)($jailMeta['message_id'] ?? '');
+                $message = $msgId !== '' ? $this->mailRepo->getMessage((string)$user['id'], $msgId) : null;
+                if ($message !== null) {
+                    $authVerified = $this->mailRepo->isMessageSenderVerified($message);
+                    if ($authVerified) {
+                        $trustedActiveForCurrent = true;
+                        $updatedScan = $this->buildBaselineScanFromJail($jailMeta, $message);
+                        $loaded = $this->jail->loadRemoteImages((string)$user['id'], $jailId, $message, $updatedScan, $this->scanner);
+                        if ($loaded !== null) {
+                            $updatedJail = $loaded['jail'];
+                            $assetCount = $loaded['asset_count'];
+                            $infectedImgCount = $loaded['infected_image_count'];
+                        }
+                        $remainingBlocked = MailJail::extractBlockedImageUrls((string)($updatedScan['sanitized_html'] ?? ''));
+                    } else {
+                        $trustedSpoofBlocked = true;
+                        $remainingBlocked = MailJail::extractBlockedImageUrls((string)($jailMeta['sandbox_html'] ?? ''));
+                    }
+                }
+            }
+        }
+
+        $trustedList = $this->mailRepo->getTrustedSenders((string)$user['id']);
+        if ($request->wantsJson()) {
+            return Response::json([
+                'rule' => $rule,
+                'trusted_senders' => $trustedList,
+                'jail' => $updatedJail,
+                'scan' => $updatedScan,
+                'has_blocked_images' => count($remainingBlocked) > 0,
+                'remote_images_loaded' => $assetCount > 0,
+                'trusted_match' => $trustedActiveForCurrent ? $rule['pattern'] : null,
+                'trusted_spoof_blocked' => $trustedSpoofBlocked,
+                'asset_count' => $assetCount,
+                'blocked_count' => count($remainingBlocked),
+                'infected_image_count' => $infectedImgCount,
+            ], 200, "Trusted sender rule '{$rule['pattern']}' saved.");
+        }
+
+        if ($this->session !== null) {
+            $this->session->flash('mail_success', "Trusted sender rule '{$rule['pattern']}' added.");
+        }
+        return Response::redirect(Request::getAppBase() . '/mail/');
+    }
+
+    public function removeTrustedSender(Request $request, string $id): Response
+    {
+        $gate = $this->authorizeMail($request);
+        if ($gate['response'] !== null) {
+            return $gate['response'];
+        }
+        $user = $gate['user'];
+
+        if ($csrfErr = $this->verifyCsrf($request)) {
+            return $csrfErr;
+        }
+
+        $removed = $this->mailRepo->removeTrustedSender((string)$user['id'], $id);
+        if (!$removed) {
+            if ($request->wantsJson()) {
+                return Response::error('Trusted sender rule not found.', 404, 'NOT_FOUND');
+            }
+            return Response::redirect(Request::getAppBase() . '/mail/');
+        }
+
+        $this->audit($request, (string)$user['id'], 'MAIL_TRUSTED_SENDER_REMOVED', 'mail_trusted_senders', $id);
+
+        if ($request->wantsJson()) {
+            return Response::json([
+                'deleted_id' => $id,
+                'trusted_senders' => $this->mailRepo->getTrustedSenders((string)$user['id']),
+            ], 200, 'Trusted sender rule removed.');
+        }
+
+        if ($this->session !== null) {
+            $this->session->flash('mail_success', 'Trusted sender rule removed.');
+        }
+        return Response::redirect(Request::getAppBase() . '/mail/');
+    }
+
+    private function extractEmailDomain(string $email): string
+    {
+        $clean = strtolower(trim($email));
+        if (preg_match('/<([^>]+)>/', $clean, $m)) {
+            $clean = trim($m[1]);
+        }
+        $atPos = strrpos($clean, '@');
+        return $atPos !== false ? substr($clean, $atPos + 1) : '';
+    }
+
+    /**
+     * Reconstruct baseline scan telemetry from an already-opened jail so remote image hydration
+     * scans newly downloaded image binaries via ClamAV without redundantly re-scanning message body text.
+     *
+     * @param array<string, mixed> $jailMeta
+     * @param array<string, mixed> $message
+     * @return array<string, mixed>
+     */
+    private function buildBaselineScanFromJail(array $jailMeta, array $message): array
+    {
+        $sourceHtml = trim((string)($message['body_html'] ?? '')) !== ''
+            ? (string)$message['body_html']
+            : '<p>' . nl2br(htmlspecialchars((string)($message['body_text'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8')) . '</p>';
+
+        return [
+            'status' => (string)($jailMeta['scan_status'] ?? ($message['scan_status'] ?? 'clean')),
+            'threats' => (array)($jailMeta['threats'] ?? ($message['scan_threats'] ?? [])),
+            'scanner' => 'ClamAV + Rspamd + Nexus Heuristic Engine',
+            'scanned_at' => (string)($jailMeta['created_iso'] ?? gmdate('Y-m-d H:i:s') . ' UTC'),
+            'sanitized_html' => $this->scanner->sanitizeHtml($sourceHtml, false),
+            'clamav' => (array)($jailMeta['clamav'] ?? ['infected' => false, 'driver' => 'cached_open']),
+            'rspamd' => (array)($jailMeta['rspamd'] ?? ['score' => (float)($message['spam_score'] ?? 0.0), 'action' => (string)($message['spam_action'] ?? 'no action')]),
+            'spam_score' => (float)($jailMeta['spam_score'] ?? ($message['spam_score'] ?? 0.0)),
+            'spam_action' => (string)($jailMeta['spam_action'] ?? ($message['spam_action'] ?? 'no action')),
+        ];
     }
 
     public function closeJail(Request $request, string $jailId): Response
@@ -640,15 +967,23 @@ class MailController
         }
 
         $fresh = $this->userRepo->findById((string)$user['id']);
-        if ($fresh !== null) {
-            $user = array_merge($user, [
-                'roles' => $fresh['roles'] ?? $user['roles'] ?? ['Member'],
-                'groups' => $fresh['groups'] ?? $user['groups'] ?? [],
-                'mail_access' => !empty($fresh['mail_access']),
-                'mailbox_address' => $fresh['mailbox_address'] ?? null,
-                'must_change_password' => !empty($fresh['must_change_password']),
-            ]);
+        if ($fresh === null || ($fresh['status'] ?? '') !== 'active') {
+            $this->auth->logout();
+            return [
+                'user' => null,
+                'response' => $request->wantsJson()
+                    ? Response::error('Authentication required.', 401, 'UNAUTHORIZED')
+                    : Response::redirect($appBase . '/auth/login/'),
+            ];
         }
+
+        $user = array_merge($user, [
+            'roles' => $fresh['roles'] ?? ['Member'],
+            'groups' => $fresh['groups'] ?? [],
+            'mail_access' => !empty($fresh['mail_access']),
+            'mailbox_address' => $fresh['mailbox_address'] ?? null,
+            'must_change_password' => !empty($fresh['must_change_password']),
+        ]);
 
         if (!empty($user['must_change_password'])) {
             return [
@@ -686,6 +1021,7 @@ class MailController
                 'folder' => 'inbox',
                 'search' => '',
                 'messages' => [],
+                'accounts' => [],
                 'counts' => ['inbox_unread' => 0, 'inbox' => 0, 'starred' => 0, 'sent' => 0, 'drafts' => 0, 'trash' => 0],
                 'activeJail' => null,
                 'activeMessage' => null,
@@ -700,6 +1036,463 @@ class MailController
         }
 
         return ['user' => $user, 'response' => null];
+    }
+
+    public function listAccounts(Request $request): Response
+    {
+        $gate = $this->authorizeMail($request);
+        if ($gate['response'] !== null) {
+            return $gate['response'];
+        }
+        $user = $gate['user'];
+
+        $accounts = $this->mailRepo->getAccounts((string)$user['id']);
+        return Response::json(['accounts' => $accounts], 200, 'Configured external mail accounts retrieved.');
+    }
+
+    public function saveAccount(Request $request): Response
+    {
+        $gate = $this->authorizeMail($request);
+        if ($gate['response'] !== null) {
+            return $gate['response'];
+        }
+        $user = $gate['user'];
+
+        if ($csrfErr = $this->verifyCsrf($request)) {
+            return $csrfErr;
+        }
+
+        $appBase = Request::getAppBase();
+        $payload = $request->getBody();
+
+        $smtpHost = trim((string)($payload['smtp_host'] ?? ''));
+        $incomingHost = trim((string)($payload['incoming_host'] ?? ''));
+        $existingId = trim((string)($payload['id'] ?? ''));
+        $isUpdate = $existingId !== '' && $this->mailRepo->getAccountById((string)$user['id'], $existingId) !== null;
+
+        try {
+            $this->validateExternalHost($smtpHost, $user);
+            $this->validateExternalHost($incomingHost, $user);
+
+            $account = $this->mailRepo->saveAccount((string)$user['id'], $payload);
+            $this->audit($request, (string)$user['id'], 'EXTERNAL_MAIL_ACCOUNT_SAVED', 'mail_accounts', $account['id'], null, [
+                'name' => $account['name'],
+                'email' => $account['email_address'],
+                'smtp_host' => $account['smtp_host'],
+                'incoming_host' => $account['incoming_host'],
+            ]);
+
+            $verb = $isUpdate ? 'updated' : 'saved';
+
+            if ($request->wantsJson()) {
+                return Response::json(['account' => $account], 201, "External account '{$account['name']}' {$verb}.");
+            }
+
+            if ($this->session !== null) {
+                $this->session->flash('mail_success', "External account '{$account['name']}' {$verb} successfully.");
+            }
+            return Response::redirect($appBase . '/mail/');
+        } catch (InvalidArgumentException $e) {
+            if ($request->wantsJson()) {
+                return Response::error($e->getMessage(), 422, 'INVALID_EXTERNAL_ACCOUNT');
+            }
+            if ($this->session !== null) {
+                $this->session->flash('mail_error', $e->getMessage());
+            }
+            return Response::redirect($appBase . '/mail/');
+        } catch (\Throwable $e) {
+            if ($request->wantsJson()) {
+                return Response::error('Failed to save external account: ' . $e->getMessage(), 500, 'ACCOUNT_SAVE_FAILED');
+            }
+            if ($this->session !== null) {
+                $this->session->flash('mail_error', 'Failed to save external account: ' . $e->getMessage());
+            }
+            return Response::redirect($appBase . '/mail/');
+        }
+    }
+
+    public function deleteAccount(Request $request, string $id): Response
+    {
+        $gate = $this->authorizeMail($request);
+        if ($gate['response'] !== null) {
+            return $gate['response'];
+        }
+        $user = $gate['user'];
+
+        if ($csrfErr = $this->verifyCsrf($request)) {
+            return $csrfErr;
+        }
+
+        $appBase = Request::getAppBase();
+        $account = $this->mailRepo->getAccountById((string)$user['id'], $id);
+        if ($account === null) {
+            if ($request->wantsJson()) {
+                return Response::error('External account not found.', 404, 'NOT_FOUND');
+            }
+            return Response::redirect($appBase . '/mail/');
+        }
+
+        $this->mailRepo->deleteAccount((string)$user['id'], $id);
+        $this->audit($request, (string)$user['id'], 'EXTERNAL_MAIL_ACCOUNT_DELETED', 'mail_accounts', $id, [
+            'name' => $account['name'],
+            'email' => $account['email_address'],
+        ], null);
+
+        if ($request->wantsJson()) {
+            return Response::json(['deleted' => true, 'id' => $id], 200, "External account '{$account['name']}' deleted.");
+        }
+
+        if ($this->session !== null) {
+            $this->session->flash('mail_success', "External account '{$account['name']}' deleted.");
+        }
+        return Response::redirect($appBase . '/mail/');
+    }
+
+    public function testAccount(Request $request, ?string $id = null): Response
+    {
+        $gate = $this->authorizeMail($request);
+        if ($gate['response'] !== null) {
+            return $gate['response'];
+        }
+        $user = $gate['user'];
+
+        if ($csrfErr = $this->verifyCsrf($request)) {
+            return $csrfErr;
+        }
+
+        $payload = $request->getBody();
+        $hasAdHocFields = array_key_exists('smtp_host', $payload) || array_key_exists('incoming_host', $payload);
+        $existing = ($id !== null && $id !== '')
+            ? $this->mailRepo->getAccountById((string)$user['id'], $id, true)
+            : null;
+
+        if ($existing !== null && !$hasAdHocFields) {
+            $account = $existing;
+        } else {
+            $submittedSmtpPass = (string)($payload['smtp_password'] ?? '');
+            $submittedIncomingPass = (string)($payload['incoming_password'] ?? '');
+            $account = [
+                'smtp_host' => (string)($payload['smtp_host'] ?? ($existing['smtp_host'] ?? '')),
+                'smtp_port' => (int)($payload['smtp_port'] ?? ($existing['smtp_port'] ?? 587)),
+                'smtp_encryption' => (string)($payload['smtp_encryption'] ?? ($existing['smtp_encryption'] ?? 'tls')),
+                'smtp_username' => (string)($payload['smtp_username'] ?? ($existing['smtp_username'] ?? '')),
+                'smtp_password' => $submittedSmtpPass !== '' ? $submittedSmtpPass : (string)($existing['smtp_password'] ?? ''),
+                'incoming_protocol' => (string)($payload['incoming_protocol'] ?? ($existing['incoming_protocol'] ?? 'imap')),
+                'incoming_host' => (string)($payload['incoming_host'] ?? ($existing['incoming_host'] ?? '')),
+                'incoming_port' => (int)($payload['incoming_port'] ?? ($existing['incoming_port'] ?? 993)),
+                'incoming_encryption' => (string)($payload['incoming_encryption'] ?? ($existing['incoming_encryption'] ?? 'ssl')),
+                'incoming_username' => (string)($payload['incoming_username'] ?? ($existing['incoming_username'] ?? '')),
+                'incoming_password' => $submittedIncomingPass !== '' ? $submittedIncomingPass : (string)($existing['incoming_password'] ?? ''),
+                'allow_self_signed' => array_key_exists('allow_self_signed', $payload)
+                    ? !empty($payload['allow_self_signed'])
+                    : !empty($existing['allow_self_signed']),
+            ];
+        }
+
+        try {
+            $this->validateExternalHost((string)$account['smtp_host'], $user);
+            $this->validateExternalHost((string)$account['incoming_host'], $user);
+        } catch (InvalidArgumentException $e) {
+            return Response::error($e->getMessage(), 422, 'SSRF_BLOCKED');
+        }
+
+        $allowSelfSigned = !empty($account['allow_self_signed']);
+        $smtpResult = Mailer::testSmtpConnection($account);
+
+        $incomingProto = strtolower((string)($account['incoming_protocol'] ?? 'imap'));
+        if ($incomingProto === 'pop3') {
+            $popClient = new Pop3Client(
+                (string)$account['incoming_host'],
+                (int)$account['incoming_port'],
+                (string)$account['incoming_encryption'],
+                (string)$account['incoming_username'],
+                (string)$account['incoming_password'],
+                4.0,
+                $allowSelfSigned
+            );
+            $incomingResult = $popClient->testConnection();
+        } else {
+            $imapClient = new ImapClient(
+                (string)$account['incoming_host'],
+                (int)$account['incoming_port'],
+                (string)$account['incoming_encryption'],
+                (string)$account['incoming_username'],
+                (string)$account['incoming_password'],
+                4.0,
+                $allowSelfSigned
+            );
+            $incomingResult = $imapClient->testConnection();
+        }
+
+        $allOk = $smtpResult['success'] && $incomingResult['success'];
+        $status = $allOk ? 200 : 422;
+        $message = $allOk
+            ? 'SMTP and incoming mail connections verified successfully.'
+            : 'Connectivity test failed: ' . (!$smtpResult['success'] ? 'SMTP: ' . $smtpResult['message'] . '; ' : '') . (!$incomingResult['success'] ? 'Incoming: ' . $incomingResult['message'] : '');
+
+        return Response::json([
+            'smtp' => $smtpResult,
+            'incoming' => $incomingResult,
+            'status' => $allOk ? 'success' : 'failed',
+        ], $status, $message);
+    }
+
+    public function syncAccount(Request $request, string $id): Response
+    {
+        $gate = $this->authorizeMail($request);
+        if ($gate['response'] !== null) {
+            return $gate['response'];
+        }
+        $user = $gate['user'];
+
+        if ($csrfErr = $this->verifyCsrf($request)) {
+            return $csrfErr;
+        }
+
+        $account = $this->mailRepo->getAccountById((string)$user['id'], $id, true);
+        if ($account === null) {
+            if ($request->wantsJson()) {
+                return Response::error('External account not found.', 404, 'NOT_FOUND');
+            }
+            return Response::redirect(Request::getAppBase() . '/mail/');
+        }
+
+        $mailbox = $this->mailRepo->getMailboxForUser((string)$user['id']);
+        if ($mailbox === null) {
+            return Response::error('Primary Nexus mailbox required to ingest external mail.', 422, 'MAILBOX_REQUIRED');
+        }
+
+        try {
+            $this->validateExternalHost((string)$account['incoming_host'], $user);
+        } catch (InvalidArgumentException $e) {
+            return Response::error($e->getMessage(), 422, 'SSRF_BLOCKED');
+        }
+
+        $syncedCount = 0;
+        $fetchedCount = 0;
+        $incomingProto = strtolower((string)($account['incoming_protocol'] ?? 'imap'));
+        $allowSelfSigned = !empty($account['allow_self_signed']);
+
+        try {
+            if ($incomingProto === 'pop3') {
+                $client = new Pop3Client(
+                    (string)$account['incoming_host'],
+                    (int)$account['incoming_port'],
+                    (string)$account['incoming_encryption'],
+                    (string)$account['incoming_username'],
+                    (string)$account['incoming_password'],
+                    4.0,
+                    $allowSelfSigned
+                );
+                $client->connect();
+                $msgIds = $client->listMessages();
+                $recentIds = array_slice($msgIds, -15);
+                foreach ($recentIds as $num) {
+                    $msg = $client->retrieveMessage($num);
+                    if ($msg === null) {
+                        continue;
+                    }
+                    $fetchedCount++;
+                    if ($this->ingestExternalMessage($user, $mailbox, $account, $msg)) {
+                        $syncedCount++;
+                    }
+                }
+                $client->disconnect();
+            } else {
+                $client = new ImapClient(
+                    (string)$account['incoming_host'],
+                    (int)$account['incoming_port'],
+                    (string)$account['incoming_encryption'],
+                    (string)$account['incoming_username'],
+                    (string)$account['incoming_password'],
+                    4.0,
+                    $allowSelfSigned
+                );
+                if (function_exists('set_time_limit')) {
+                    @set_time_limit(120);
+                }
+                $syncStart = microtime(true);
+
+                $client->connect();
+                $client->selectMailbox('INBOX');
+                $unseenIds = $client->search('UNSEEN');
+
+                $needsExtUpgrade = false;
+                foreach ($this->mailRepo->getMessages((string)$user['id'], 'inbox', '') as $existingMsg) {
+                    if (!empty($existingMsg['is_external']) && (string)($existingMsg['account_id'] ?? '') === $id && (int)($existingMsg['ext_v'] ?? 0) < 4) {
+                        $needsExtUpgrade = true;
+                        break;
+                    }
+                }
+
+                if (empty($unseenIds)) {
+                    $allIds = $client->search('ALL');
+                    $unseenIds = array_slice($allIds, -15);
+                } elseif ($needsExtUpgrade) {
+                    $allIds = $client->search('ALL');
+                    $recentAll = array_slice($allIds, -25);
+                    $recentUnseen = array_slice($unseenIds, -15);
+                    $unseenIds = array_values(array_unique(array_merge($recentAll, $recentUnseen)));
+                } else {
+                    $unseenIds = array_slice($unseenIds, -15);
+                }
+                // Process newest messages first cleanly within HTTP execution budget
+                rsort($unseenIds, SORT_NUMERIC);
+                foreach ($unseenIds as $num) {
+                    if (microtime(true) - $syncStart > 50.0 && $syncedCount > 0) {
+                        break;
+                    }
+                    $msg = $client->fetchMessage($num);
+                    $msg = $client->fetchMessage($num);
+                    if ($msg === null) {
+                        continue;
+                    }
+                    $fetchedCount++;
+                    if ($this->ingestExternalMessage($user, $mailbox, $account, $msg)) {
+                        $syncedCount++;
+                    }
+                }
+                $client->disconnect();
+            }
+
+            $this->mailRepo->updateAccountSyncTime((string)$user['id'], $id);
+            $this->audit($request, (string)$user['id'], 'EXTERNAL_MAIL_SYNCED', 'mail_accounts', $id, null, [
+                'account' => $account['name'],
+                'synced_count' => $syncedCount,
+                'fetched_count' => $fetchedCount,
+            ]);
+
+            if ($request->wantsJson()) {
+                return Response::json([
+                    'account_id' => $id,
+                    'synced_count' => $syncedCount,
+                    'fetched_count' => $fetchedCount,
+                ], 200, "Synchronized {$syncedCount} new messages from {$account['name']}.");
+            }
+
+            if ($this->session !== null) {
+                $this->session->flash('mail_success', "Synchronized {$syncedCount} new messages from {$account['name']}.");
+            }
+            return Response::redirect(Request::getAppBase() . '/mail/');
+        } catch (\Throwable $e) {
+            if ($request->wantsJson()) {
+                return Response::error('Mail sync failed: ' . $e->getMessage(), 422, 'SYNC_FAILED');
+            }
+            if ($this->session !== null) {
+                $this->session->flash('mail_error', 'Mail sync failed: ' . $e->getMessage());
+            }
+            return Response::redirect(Request::getAppBase() . '/mail/');
+        }
+    }
+
+    private function ingestExternalMessage(array $user, array $mailbox, array $account, array $msg): bool
+    {
+        $subject = (string)($msg['subject'] ?? '(No Subject)');
+        $fromAddress = (string)($msg['from_address'] ?? '');
+        $createdAt = (string)($msg['created_at'] ?? gmdate('Y-m-d H:i:s'));
+        $messageIdHeader = (string)($msg['message_id'] ?? '');
+        $dedupKey = $messageIdHeader !== ''
+            ? ($account['id'] . '|' . $messageIdHeader)
+            : ($account['id'] . '|' . $fromAddress . '|' . $subject . '|' . $createdAt . '|' . (string)($msg['raw_sequence'] ?? ''));
+        $deterministicId = 'msg_ext_' . md5($dedupKey);
+
+        $existing = $this->mailRepo->getMessage((string)$user['id'], $deterministicId);
+        if ($existing !== null && (int)($existing['ext_v'] ?? 0) >= 4) {
+            return false;
+        }
+
+        // Clean up any legacy pre-v2 ext_imap_ record for the exact same external message
+        $legacyId = 'ext_imap_' . md5($fromAddress . $subject . $createdAt . (string)($msg['raw_sequence'] ?? ''));
+        $legacyRecord = $this->mailRepo->getMessage((string)$user['id'], $legacyId);
+        if ($legacyRecord !== null) {
+            $this->mailRepo->deleteMessageForever((string)$user['id'], $legacyId);
+        }
+
+        $textBody = (string)($msg['body_text'] ?? '');
+        $htmlBody = (string)($msg['body_html'] ?? '');
+        $rawAttachments = is_array($msg['attachments'] ?? null) ? $msg['attachments'] : [];
+
+        // Scan inbound mail through ClamAV and Rspamd
+        $scan = $this->scanner->scan($subject, $textBody, $htmlBody, $rawAttachments);
+
+        $safeAttachments = array_map(static function ($att): array {
+            $a = is_array($att) ? $att : (array)$att;
+            unset($a['content']);
+            return $a;
+        }, $rawAttachments);
+
+        $folder = $existing['folder'] ?? $legacyRecord['folder'] ?? ($scan['status'] === 'infected' ? 'quarantine' : 'inbox');
+        $isRead = $existing['is_read'] ?? $legacyRecord['is_read'] ?? false;
+        $isStarred = $existing['is_starred'] ?? $legacyRecord['is_starred'] ?? false;
+
+        $this->mailRepo->saveMessage([
+            'id' => $deterministicId,
+            'owner_user_id' => (string)$user['id'],
+            'mailbox_address' => $mailbox['address'],
+            'folder' => $folder,
+            'from_name' => (string)($msg['from_name'] ?? ''),
+            'from_address' => $fromAddress,
+            'to_address' => (string)($msg['to_address'] ?: $account['email_address']),
+            'subject' => $subject,
+            'body_text' => $textBody,
+            'body_html' => $scan['sanitized_html'] !== '' ? $scan['sanitized_html'] : $htmlBody,
+            'attachments' => $safeAttachments,
+            'is_read' => (bool)$isRead,
+            'is_starred' => (bool)$isStarred,
+            'account_id' => $account['id'],
+            'is_external' => true,
+            'ext_v' => 4,
+            'auth_results' => $msg['auth_results'] ?? [],
+            'created_at' => $createdAt,
+        ], $scan);
+
+        return true;
+    }
+
+    private function validateExternalHost(string $host, array $user): void
+    {
+        $host = trim($host);
+        if ($host === '') {
+            throw new InvalidArgumentException('Host cannot be empty.');
+        }
+
+        // Allow localhost/private IPs if user holds SuperAdmin role
+        $roles = array_map('strval', (array)($user['roles'] ?? []));
+        $isSuperAdmin = !empty($user['is_superadmin'])
+            || ($user['role'] ?? '') === 'SuperAdmin'
+            || in_array('SuperAdmin', $roles, true);
+        if ($isSuperAdmin) {
+            return;
+        }
+
+        $bareHost = trim($host, '[]');
+        $ipsToCheck = filter_var($bareHost, FILTER_VALIDATE_IP) ? [$bareHost] : [];
+
+        $hostsIps = @gethostbynamel($bareHost);
+        if (is_array($hostsIps)) {
+            foreach ($hostsIps as $ip) {
+                $ipsToCheck[] = $ip;
+            }
+        }
+
+        foreach ([DNS_A, DNS_AAAA] as $recordType) {
+            $resolvedIps = @dns_get_record($bareHost, $recordType);
+            if (is_array($resolvedIps)) {
+                foreach ($resolvedIps as $rec) {
+                    $ip = $rec['ip'] ?? $rec['ipv6'] ?? null;
+                    if (is_string($ip) && $ip !== '') {
+                        $ipsToCheck[] = $ip;
+                    }
+                }
+            }
+        }
+
+        $httpClient = new HttpClient();
+        foreach (array_unique($ipsToCheck) as $ip) {
+            if ($httpClient->isPrivateOrReservedIp($ip)) {
+                throw new InvalidArgumentException("Host '{$host}' resolves to protected internal IP '{$ip}'. Only SuperAdmins may configure private relay endpoints.");
+            }
+        }
     }
 
     private function verifyCsrf(Request $request): ?Response
@@ -722,7 +1515,7 @@ class MailController
 
     private function isValidMessageId(string $id): bool
     {
-        return (bool)preg_match('/^msg_[a-zA-Z0-9_]{4,64}$/', $id);
+        return (bool)preg_match('/^(?:msg|ext_imap|ext_pop3)_[a-zA-Z0-9_]{4,64}$/', $id);
     }
 
     private function audit(
@@ -731,8 +1524,8 @@ class MailController
         string $action,
         string $resource,
         ?string $resourceId,
-        ?array $before,
-        ?array $after
+        ?array $before = null,
+        ?array $after = null
     ): void {
         try {
             (new AuditLogger($this->db))->log(

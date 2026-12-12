@@ -97,8 +97,8 @@ class GoogleProvider implements OAuthProviderInterface
         }
 
         $userData = json_decode($userRes['body'], true);
-        if (isset($userData['email_verified']) && $userData['email_verified'] === false) {
-            throw new RuntimeException('Google account email is not verified.');
+        if (!is_array($userData) || ($userData['email_verified'] ?? false) !== true || trim((string)($userData['email'] ?? '')) === '') {
+            throw new RuntimeException('Google account must expose a verified email address.');
         }
 
         return [
@@ -114,9 +114,9 @@ class GoogleProvider implements OAuthProviderInterface
     {
         return [
             'provider' => 'google',
-            'provider_id' => 'mock_google_sub_' . substr(md5('admin@nexus.local'), 0, 12),
-            'email' => 'admin@nexus.local',
-            'name' => 'Timothy Dunn (Google)',
+            'provider_id' => 'mock_google_sub_' . substr(md5('oauth-mock@example.com'), 0, 12),
+            'email' => 'oauth-mock@example.com',
+            'name' => 'OAuth Mock Member (Google)',
             'avatar_url' => 'https://lh3.googleusercontent.com/a/default-user',
         ];
     }

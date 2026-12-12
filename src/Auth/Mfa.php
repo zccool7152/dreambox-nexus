@@ -43,14 +43,33 @@ class Mfa
 
     public function verifyCode(string $secret, string $code, int $discrepancy = 1): bool
     {
+        return $this->verifyCodeWithTimeStep($secret, $code, $discrepancy, 0) !== null;
+    }
+
+    /**
+     * Verify a TOTP code and return the accepted 30-second time step only if strictly newer
+     * than $lastUsedTimeStep (RFC 6238 §5.2 replay protection).
+     */
+    public function verifyCodeWithTimeStep(string $secret, string $code, int $discrepancy = 1, int $lastUsedTimeStep = 0): ?int
+    {
+        $normalized = trim($code);
+        if (!preg_match('/^\d{6}$/', $normalized)) {
+            return null;
+        }
+
         $currentTime = time();
         for ($i = -$discrepancy; $i <= $discrepancy; $i++) {
-            $calculatedOtp = $this->getOtp($secret, $currentTime + ($i * 30));
-            if (hash_equals($calculatedOtp, trim($code))) {
-                return true;
+            $checkTime = $currentTime + ($i * 30);
+            $timeStep = (int)floor($checkTime / 30);
+            if ($lastUsedTimeStep > 0 && $timeStep <= $lastUsedTimeStep) {
+                continue;
+            }
+            $calculatedOtp = $this->getOtp($secret, $checkTime);
+            if (hash_equals($calculatedOtp, $normalized)) {
+                return $timeStep;
             }
         }
-        return false;
+        return null;
     }
 
     public function generateRecoveryCodes(int $count = 8): array

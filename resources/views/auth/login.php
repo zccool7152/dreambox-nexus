@@ -1,21 +1,23 @@
+<?php
+require_once dirname(__DIR__) . '/partials/svg_icon.php';
+$pageTitle = 'Dreambox Nexus // CIA Authentication Hub';
+?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Dreambox Nexus // CIA Authentication Hub</title>
-    <link rel="icon" type="image/x-icon" href="<?= htmlspecialchars($appBase) ?>/favicon.ico">
-    <link rel="icon" type="image/png" sizes="32x32" href="<?= htmlspecialchars($appBase) ?>/brand/favicon-32x32.png">
-    <link rel="icon" type="image/png" sizes="16x16" href="<?= htmlspecialchars($appBase) ?>/brand/favicon-16x16.png">
-    <link rel="apple-touch-icon" sizes="180x180" href="<?= htmlspecialchars($appBase) ?>/brand/apple-touch-icon.png">
-    <link rel="manifest" href="<?= htmlspecialchars($appBase) ?>/brand/site.webmanifest">
-    <link rel="stylesheet" href="<?= htmlspecialchars($appBase) ?>/css/theme.css">
+    <?php include dirname(__DIR__) . '/partials/head.php'; ?>
+    <link rel="stylesheet" href="<?= $escBase ?>/css/theme.css?v=<?= $nxThemeVer ?>">
 </head>
 <body>
     <?php include dirname(__DIR__) . "/partials/topbar.php"; ?>
     <div class="auth-container">
         <div class="auth-header">
-            <img src="<?= htmlspecialchars($appBase) ?>/brand/logo-128.png" alt="Dreambox Nexus" class="auth-brand-logo">
+            <div class="nx-auth-crest">
+                <svg class="nx-auth-crest-ring" viewBox="0 0 82 82" fill="none" aria-hidden="true">
+                    <polygon points="41,3 74,22 74,60 41,79 8,60 8,22" stroke="currentColor" stroke-width="1.5" stroke-dasharray="6 4"/>
+                </svg>
+                <img src="<?= htmlspecialchars($appBase) ?>/brand/logo-128.png" alt="Dreambox Nexus" class="auth-brand-logo">
+            </div>
             <span class="brand-badge">CIA IAM GATEWAY v0.1 ALPHA</span>
             <h1>Identity Verification</h1>
             <p>Confidentiality // Integrity // Availability</p>
@@ -65,13 +67,14 @@
             </div>
 
             <button type="submit" id="btnSubmit" class="btn-submit">
-                Verify Credentials →
+                <span>Verify Credentials</span>
+                <?= nx_icon('arrow-right', 16) ?>
             </button>
         </form>
 
         <div class="footer-note">
-            <span>🔒 Protected by PCI-DSS Req 8.3 & RFC 6238 TOTP Engine.</span><br>
-            <a href="<?= $appBase ?>/">← Return to Application Gateway</a>
+            <span class="nx-auth-shield-note"><?= nx_icon('shield-check', 15) ?> <span>Protected by PCI-DSS Req 8.3 &amp; RFC 6238 TOTP Engine.</span></span><br>
+            <a href="<?= $appBase ?>/"><?= nx_icon('arrow-left', 14) ?> Return to Application Gateway</a>
         </div>
     </div>
 

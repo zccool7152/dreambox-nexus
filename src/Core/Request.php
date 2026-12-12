@@ -42,34 +42,52 @@ class Request
 
     public static function normalizePath(string $uri, string $scriptName = ''): string
     {
-        // 1. Check if route is specified via $_GET['r'] or query string (?r=/path)
-        if (!empty($_GET['r'])) {
-            $r = '/' . trim((string)$_GET['r'], '/');
+        if (isset($_SERVER['NEXUS_INTERNAL_ROUTE']) && is_string($_SERVER['NEXUS_INTERNAL_ROUTE']) && $_SERVER['NEXUS_INTERNAL_ROUTE'] !== '') {
+            $r = '/' . trim($_SERVER['NEXUS_INTERNAL_ROUTE'], '/');
             return $r === '' ? '/' : $r;
         }
+
+        // Only accept explicit ?r= front-controller dispatch on root/index.php scripts, never on arbitrary bridges
+        $cleanScriptName = str_replace('\\', '/', $scriptName);
+        $isRootController = $cleanScriptName === ''
+            || $cleanScriptName === '/index.php'
+            || str_ends_with($cleanScriptName, '/public/index.php')
+            || $cleanScriptName === rtrim(self::getAppBase(), '/') . '/index.php';
 
         $parsedQuery = [];
         $queryString = parse_url($uri, PHP_URL_QUERY);
         if ($queryString) {
             parse_str($queryString, $parsedQuery);
-            if (!empty($parsedQuery['r'])) {
-                $r = '/' . trim((string)$parsedQuery['r'], '/');
+        }
+
+        if (isset($_GET['r']) && is_string($_GET['r']) && $_GET['r'] !== '') {
+            $fromQueryString = isset($parsedQuery['r']) && is_string($parsedQuery['r']) && $parsedQuery['r'] === $_GET['r'];
+            if (!$fromQueryString || $isRootController) {
+                $r = '/' . trim($_GET['r'], '/');
                 return $r === '' ? '/' : $r;
             }
         }
 
+        if ($isRootController && isset($parsedQuery['r']) && is_string($parsedQuery['r']) && $parsedQuery['r'] !== '') {
+            $r = '/' . trim($parsedQuery['r'], '/');
+            return $r === '' ? '/' : $r;
+        }
+
         // 2. Decode raw path
         $rawPath = rawurldecode(parse_url($uri, PHP_URL_PATH) ?: '/');
-
         // 3. Strip SCRIPT_NAME if matching prefix
-        $cleanScriptName = str_replace('\\', '/', $scriptName);
         if ($cleanScriptName !== '' && str_starts_with($rawPath, $cleanScriptName)) {
             $rawPath = substr($rawPath, strlen($cleanScriptName));
         } else {
-            // 4. Strip script directory if matching prefix
+            // 4. Strip script directory (or parent app base when Nginx try_files targets /public/index.php)
             $scriptDir = rtrim(str_replace('\\', '/', dirname($cleanScriptName)), '/');
-            if ($scriptDir !== '' && $scriptDir !== '/' && str_starts_with($rawPath, $scriptDir)) {
+            if ($scriptDir !== '' && $scriptDir !== '/' && $scriptDir !== '.' && ($rawPath === $scriptDir || str_starts_with($rawPath, $scriptDir . '/'))) {
                 $rawPath = substr($rawPath, strlen($scriptDir));
+            } elseif ($scriptDir !== '' && str_ends_with($scriptDir, '/public')) {
+                $parentAppDir = rtrim(substr($scriptDir, 0, -strlen('/public')), '/');
+                if ($parentAppDir !== '' && ($rawPath === $parentAppDir || str_starts_with($rawPath, $parentAppDir . '/'))) {
+                    $rawPath = substr($rawPath, strlen($parentAppDir));
+                }
             }
         }
 
@@ -133,17 +151,29 @@ class Request
             }
         }
 
-        // Secure Client IP Resolution via Trusted Proxies
+        // Secure Client IP Resolution via Trusted Proxies (right-to-left hop traversal)
         $remoteAddr = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
-        $trustedList = $trustedProxies ?? ['127.0.0.1', '::1'];
+        $trustedList = array_filter(array_map('trim', $trustedProxies ?? ['127.0.0.1', '::1']));
         $clientIp = $remoteAddr;
 
         if (in_array($remoteAddr, $trustedList, true)) {
+            $resolvedFromForwarded = null;
             if (!empty($headers['x-forwarded-for'])) {
-                $ips = array_map('trim', explode(',', $headers['x-forwarded-for']));
-                if (!empty($ips[0]) && filter_var($ips[0], FILTER_VALIDATE_IP)) {
-                    $clientIp = $ips[0];
+                $ips = array_filter(array_map('trim', explode(',', $headers['x-forwarded-for'])));
+                for ($i = count($ips) - 1; $i >= 0; $i--) {
+                    $hop = $ips[$i];
+                    if (!filter_var($hop, FILTER_VALIDATE_IP)) {
+                        continue;
+                    }
+                    if (!in_array($hop, $trustedList, true)) {
+                        $resolvedFromForwarded = $hop;
+                        break;
+                    }
+                    $resolvedFromForwarded = $hop;
                 }
+            }
+            if ($resolvedFromForwarded !== null) {
+                $clientIp = $resolvedFromForwarded;
             } elseif (!empty($headers['x-real-ip']) && filter_var($headers['x-real-ip'], FILTER_VALIDATE_IP)) {
                 $clientIp = $headers['x-real-ip'];
             }

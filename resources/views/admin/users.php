@@ -1,46 +1,34 @@
+<?php
+require_once dirname(__DIR__) . '/partials/svg_icon.php';
+$pageTitle = 'Dreambox Nexus // IAM Administration Console';
+?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Dreambox Nexus // IAM Administration Console</title>
-    <link rel="icon" type="image/x-icon" href="<?= htmlspecialchars($appBase) ?>/favicon.ico">
-    <link rel="icon" type="image/png" sizes="32x32" href="<?= htmlspecialchars($appBase) ?>/brand/favicon-32x32.png">
-    <link rel="icon" type="image/png" sizes="16x16" href="<?= htmlspecialchars($appBase) ?>/brand/favicon-16x16.png">
-    <link rel="apple-touch-icon" sizes="180x180" href="<?= htmlspecialchars($appBase) ?>/brand/apple-touch-icon.png">
-    <link rel="manifest" href="<?= htmlspecialchars($appBase) ?>/brand/site.webmanifest">
-    <link rel="stylesheet" href="<?= htmlspecialchars($appBase) ?>/css/theme.css">
+    <?php include dirname(__DIR__) . '/partials/head.php'; ?>
+    <link rel="stylesheet" href="<?= $escBase ?>/css/theme.css?v=<?= $nxThemeVer ?>">
 </head>
 <body>
     <?php include dirname(__DIR__) . "/partials/topbar.php"; ?>
-    <div class="container">
-        <header class="admin-header">
-            <div class="brand-area">
-                <span class="brand-badge">CORE v0.1 ALPHA</span>
-                <div>
-                    <h1 class="h4 mb-1">CIA Triad // IAM Management Console</h1>
-                    <span class="small text-muted">Confidentiality // Integrity // Availability</span>
-                </div>
-            </div>
+    <div class="nx-admin-shell">
+        <?php include dirname(__DIR__) . '/partials/workspace_nav.php'; ?>
+        <div class="nx-admin-main">
+            <div class="container">
+                <header class="admin-header">
+                    <div class="brand-area">
+                        <span class="brand-badge">CORE v0.1 ALPHA</span>
+                        <div>
+                            <h1 class="h4 mb-1">CIA Triad // IAM Management Console</h1>
+                            <span class="small text-muted">Confidentiality // Integrity // Availability</span>
+                        </div>
+                    </div>
 
-            <div class="user-pill">
-                <div class="user-avatar"><?= strtoupper(substr($currentUser['name'] ?? 'U', 0, 1)) ?></div>
-                <span><?= htmlspecialchars($currentUser['email']) ?></span>
-                <span class="badge badge-role"><?= htmlspecialchars(implode(', ', (array)($currentUser['roles'] ?? ['Member']))) ?></span>
-            </div>
-        </header>
-
-        <nav class="admin-nav">
-            <a href="<?= $appBase ?>/admin/users/" class="nav-link active">👥 Users</a>
-            <a href="<?= $appBase ?>/admin/roles/" class="nav-link">🛡️ Roles & Permissions</a>
-            <a href="<?= $appBase ?>/admin/groups/" class="nav-link">🏛️ Groups</a>
-            <a href="<?= $appBase ?>/admin/audit/" class="nav-link">📜 Cryptographic Audit Trail</a>
-            <a href="<?= $appBase ?>/mail/" class="nav-link">✉️ Webmail</a>
-            <a href="<?= $appBase ?>/compliance/" class="nav-link">⚖️ Compliance Matrix</a>
-            <a href="<?= $appBase ?>/health/" class="nav-link">💖 Health Probe</a>
-            <a href="<?= $appBase ?>/nexus/monitor/" class="nav-link">🔒 SecOps Cockpit</a>
-            <a href="<?= $appBase ?>/auth/logout/" class="nav-link text-danger ms-auto">🚪 Logout</a>
-        </nav>
+                    <div class="user-pill">
+                        <div class="user-avatar" aria-hidden="true"><?= htmlspecialchars(strtoupper(substr((string)($currentUser['name'] ?? 'U'), 0, 1))) ?></div>
+                        <span class="user-pill-email"><?= htmlspecialchars((string)$currentUser['email']) ?></span>
+                        <span class="badge badge-role"><?= htmlspecialchars(implode(', ', (array)($currentUser['roles'] ?? ['Member']))) ?></span>
+                    </div>
+                </header>
 
         <?php if (!empty($error)): ?>
             <div class="alert alert-error"><?= htmlspecialchars($error) ?></div>
@@ -51,11 +39,12 @@
 
         <div class="section-header">
             <div>
-                <h2 class="h5 mb-1">Identity Directory & Governance</h2>
+                <h2 class="h5 mb-1 nx-score-label-row"><?= nx_icon('users', 18) ?> <span>Identity Directory &amp; Governance</span></h2>
                 <span class="small text-muted"><?= count($users) ?> registered identities under active policy governance</span>
             </div>
             <button class="btn-action btn-primary" id="btnOpenModal">
-                + Provision Identity
+                <?= nx_icon('plus', 16) ?>
+                <span>Provision Identity</span>
             </button>
         </div>
 
@@ -87,7 +76,7 @@
                                 <div class="small text-muted"><?= htmlspecialchars($u['email']) ?></div>
                             </td>
                             <td>
-                                <span class="badge badge-provider"><?= strtoupper($u['auth_provider']) ?></span>
+                                <span class="badge badge-provider"><?= htmlspecialchars(strtoupper((string)($u['auth_provider'] ?? 'local'))) ?></span>
                             </td>
                             <td>
                                 <?php foreach ((array)$u['roles'] as $r): ?>
@@ -130,8 +119,8 @@
                                 <?php endif; ?>
                             </td>
                             <td>
-                                <form method="POST" action="<?= $appBase ?>/admin/users/" class="d-inline">
-                                    <input type="hidden" name="csrf_token" value="<?= $csrfToken ?>">
+                                <form method="POST" action="<?= htmlspecialchars($appBase) ?>/admin/users/" class="d-inline">
+                                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken ?? '') ?>">
                                     <input type="hidden" name="_action" value="update">
                                     <input type="hidden" name="user_id" value="<?= htmlspecialchars($u['id']) ?>">
                                     <input type="hidden" name="status" value="<?= $u['status'] === 'active' ? 'suspended' : 'active' ?>">
@@ -140,8 +129,8 @@
                                     </button>
                                 </form>
                                 <?php if (!$uRoleGrantsMail): ?>
-                                    <form method="POST" action="<?= $appBase ?>/admin/users/" class="d-inline">
-                                        <input type="hidden" name="csrf_token" value="<?= $csrfToken ?>">
+                                    <form method="POST" action="<?= htmlspecialchars($appBase) ?>/admin/users/" class="d-inline">
+                                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken ?? '') ?>">
                                         <input type="hidden" name="_action" value="update">
                                         <input type="hidden" name="user_id" value="<?= htmlspecialchars($u['id']) ?>">
                                         <input type="hidden" name="toggle_mail_access" value="<?= $uHasMail ? '0' : '1' ?>">
@@ -151,8 +140,8 @@
                                     </form>
                                 <?php endif; ?>
                                 <?php if ($u['is_2fa_enabled']): ?>
-                                    <form method="POST" action="<?= $appBase ?>/admin/users/" class="d-inline">
-                                        <input type="hidden" name="csrf_token" value="<?= $csrfToken ?>">
+                                    <form method="POST" action="<?= htmlspecialchars($appBase) ?>/admin/users/" class="d-inline">
+                                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken ?? '') ?>">
                                         <input type="hidden" name="_action" value="update">
                                         <input type="hidden" name="user_id" value="<?= htmlspecialchars($u['id']) ?>">
                                         <input type="hidden" name="reset_2fa" value="1">
@@ -162,8 +151,8 @@
                                     </form>
                                 <?php endif; ?>
                                 <?php if ($u['id'] !== $currentUser['id']): ?>
-                                    <form method="POST" action="<?= $appBase ?>/admin/users/" class="d-inline" onsubmit="return confirm('Permanently revoke this identity?');">
-                                        <input type="hidden" name="csrf_token" value="<?= $csrfToken ?>">
+                                    <form method="POST" action="<?= htmlspecialchars($appBase) ?>/admin/users/" class="d-inline" data-nx-confirm="This permanently revokes the identity, its sessions and its mail access. The action is written to the tamper-evident audit trail." data-nx-confirm-title="Revoke identity" data-nx-confirm-label="Revoke identity" data-nx-confirm-phrase="REVOKE" data-nx-confirm-tone="danger">
+                                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken ?? '') ?>">
                                         <input type="hidden" name="_action" value="delete">
                                         <input type="hidden" name="user_id" value="<?= htmlspecialchars($u['id']) ?>">
                                         <button type="submit" class="btn-table text-danger">Delete</button>
@@ -175,14 +164,16 @@
                 </tbody>
             </table>
         </div>
+            </div>
+        </div>
     </div>
 
     <!-- Provision Identity Modal -->
     <div id="provisionModal" class="modal">
         <div class="modal-content">
             <h3 class="h5 mb-3 text-cyan">+ Provision Identity</h3>
-            <form method="POST" action="<?= $appBase ?>/admin/users/">
-                <input type="hidden" name="csrf_token" value="<?= $csrfToken ?>">
+            <form method="POST" action="<?= htmlspecialchars($appBase) ?>/admin/users/">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken ?? '') ?>">
                 <input type="hidden" name="_action" value="create">
                 <label for="name">Full Name</label>
                 <input type="text" id="name" name="name" class="form-input" placeholder="Alex Vance" required>
@@ -213,7 +204,7 @@
         </div>
     </div>
 
-    <script nonce="<?= $nonce ?? '' ?>">
+    <script nonce="<?= htmlspecialchars($nonce ?? '') ?>">
         const modal = document.getElementById('provisionModal');
         document.getElementById('btnOpenModal').addEventListener('click', () => modal.classList.add('show'));
         document.getElementById('btnCloseModal').addEventListener('click', () => modal.classList.remove('show'));

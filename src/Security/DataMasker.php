@@ -73,8 +73,26 @@ class DataMasker
         foreach ($data as $key => $value) {
             $lowerKey = strtolower((string)$key);
 
+            $isSensitiveKey = $lowerKey === 'key'
+                || $lowerKey === 'cvv'
+                || $lowerKey === 'cvc'
+                || $lowerKey === 'pin'
+                || str_contains($lowerKey, 'password')
+                || str_contains($lowerKey, 'secret')
+                || str_contains($lowerKey, 'token')
+                || str_contains($lowerKey, 'recovery_code')
+                || str_contains($lowerKey, 'private_key')
+                || str_contains($lowerKey, 'api_key')
+                || str_contains($lowerKey, 'app_key')
+                || str_ends_with($lowerKey, '_hash');
+
             if (is_array($value)) {
-                $masked[$key] = self::maskArray($value);
+                $masked[$key] = $isSensitiveKey ? ['[REDACTED]'] : self::maskArray($value);
+                continue;
+            }
+
+            if ($isSensitiveKey) {
+                $masked[$key] = '[REDACTED]';
                 continue;
             }
 
@@ -89,8 +107,6 @@ class DataMasker
                 $masked[$key] = self::maskSsn($value);
             } elseif (str_contains($lowerKey, 'email')) {
                 $masked[$key] = self::maskEmail($value);
-            } elseif (in_array($lowerKey, ['password', 'secret', 'token', 'cvv', 'cvc', 'pin', 'key'], true)) {
-                $masked[$key] = '[REDACTED]';
             } else {
                 $masked[$key] = $value;
             }

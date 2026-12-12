@@ -44,12 +44,25 @@ return [
                 return $appUrl . $defaultCallback;
             }
 
-            // 3. Dynamic scheme and host fallback from request context
+            // 3. Dynamic scheme and host fallback from request context (allowlist-guarded)
+            $trustedRaw = (string)Env::get('TRUSTED_PROXIES', '127.0.0.1,::1');
+            $trustedProxies = array_filter(array_map('trim', explode(',', $trustedRaw)));
+            $remoteAddr = $_SERVER['REMOTE_ADDR'] ?? '';
+            $fromTrustedProxy = $remoteAddr !== '' && in_array($remoteAddr, $trustedProxies, true);
+
             $isHttps = (!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off')
                 || (isset($_SERVER['SERVER_PORT']) && (int)$_SERVER['SERVER_PORT'] === 443)
-                || (!empty($_SERVER['HTTP_X_FORWARDED_PROTO']) && strtolower((string)$_SERVER['HTTP_X_FORWARDED_PROTO']) === 'https');
+                || ($fromTrustedProxy && !empty($_SERVER['HTTP_X_FORWARDED_PROTO']) && strtolower((string)$_SERVER['HTTP_X_FORWARDED_PROTO']) === 'https');
             $scheme = $isHttps ? 'https' : 'http';
-            $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
+
+            $allowedHostsRaw = trim((string)Env::get('APP_ALLOWED_HOSTS', 'localhost,127.0.0.1,[::1]'));
+            $allowedHosts = array_filter(array_map('strtolower', array_map('trim', explode(',', $allowedHostsRaw))));
+            $rawHost = strtolower(trim((string)($_SERVER['HTTP_HOST'] ?? 'localhost')));
+            $hostNameOnly = preg_replace('/:\d+$/', '', $rawHost) ?? $rawHost;
+            $host = (preg_match('/^[a-z0-9.\-:\[\]]+$/', $rawHost) && in_array($hostNameOnly, $allowedHosts, true))
+                ? $rawHost
+                : 'localhost';
+
             $appBase = \Nexus\Core\Request::getAppBase();
 
             return "{$scheme}://{$host}" . str_replace(' ', '%20', $appBase) . $defaultCallback;

@@ -45,12 +45,17 @@ class Session implements SessionHandlerInterface, \SessionUpdateTimestampHandler
             return true;
         }
 
-        // 4. Reverse Proxy TLS headers
-        if (!empty($_SERVER['HTTP_X_FORWARDED_PROTO']) && strtolower((string)$_SERVER['HTTP_X_FORWARDED_PROTO']) === 'https') {
-            return true;
-        }
-        if (!empty($_SERVER['HTTP_X_FORWARDED_SSL']) && strtolower((string)$_SERVER['HTTP_X_FORWARDED_SSL']) === 'on') {
-            return true;
+        // 4. Reverse Proxy TLS headers (trusted proxy only)
+        $trustedRaw = (string)\Nexus\Core\Env::get('TRUSTED_PROXIES', '127.0.0.1,::1');
+        $trustedProxies = array_filter(array_map('trim', explode(',', $trustedRaw)));
+        $remoteAddr = $_SERVER['REMOTE_ADDR'] ?? '';
+        if ($remoteAddr !== '' && in_array($remoteAddr, $trustedProxies, true)) {
+            if (!empty($_SERVER['HTTP_X_FORWARDED_PROTO']) && strtolower((string)$_SERVER['HTTP_X_FORWARDED_PROTO']) === 'https') {
+                return true;
+            }
+            if (!empty($_SERVER['HTTP_X_FORWARDED_SSL']) && strtolower((string)$_SERVER['HTTP_X_FORWARDED_SSL']) === 'on') {
+                return true;
+            }
         }
 
         // 5. Production environment enforcement
@@ -85,14 +90,18 @@ class Session implements SessionHandlerInterface, \SessionUpdateTimestampHandler
         if (!is_dir($primary)) {
             @mkdir($primary, 0700, true);
         }
-        if (is_dir($primary) && is_writable($primary)) {
+        if (is_dir($primary) && !is_link($primary) && is_writable($primary)) {
             return $primary;
         }
         $uid = function_exists('posix_geteuid') ? (string)posix_geteuid() : (string)getmyuid();
         $fallback = rtrim(sys_get_temp_dir(), '/\\') . '/nexus_sessions_' . $uid;
+        if (is_link($fallback)) {
+            throw new \RuntimeException('Insecure symlink detected in fallback session directory.');
+        }
         if (!is_dir($fallback)) {
             @mkdir($fallback, 0700, true);
         }
+        @chmod($fallback, 0700);
         return $fallback;
     }
 
@@ -141,11 +150,13 @@ class Session implements SessionHandlerInterface, \SessionUpdateTimestampHandler
             self::$cliSessionId = bin2hex(random_bytes(16));
         }
 
-        // Enforce HIPAA Inactivity Timeout
+        // Enforce HIPAA Inactivity Timeout & Absolute Session Max Lifetime
         $now = time();
         $lastActivity = $_SESSION['__last_activity'] ?? $now;
+        $createdAt = $_SESSION['__created_at'] ?? $now;
+        $maxLifetime = max($this->idleTimeoutSeconds, (int)\Nexus\Core\Env::get('SESSION_MAX_LIFETIME', 28800));
 
-        if (($now - $lastActivity) > $this->idleTimeoutSeconds) {
+        if (($now - $lastActivity) > $this->idleTimeoutSeconds || ($now - $createdAt) > $maxLifetime) {
             $this->destroy();
             if (!headers_sent()) {
                 @session_start();
@@ -155,8 +166,10 @@ class Session implements SessionHandlerInterface, \SessionUpdateTimestampHandler
             }
             self::$cliSessionId = session_id() ?: bin2hex(random_bytes(16));
             $_SESSION['__timeout_expired'] = true;
+            $_SESSION['__created_at'] = $now;
         }
 
+        $_SESSION['__created_at'] ??= $now;
         $_SESSION['__last_activity'] = $now;
     }
 
@@ -180,7 +193,15 @@ class Session implements SessionHandlerInterface, \SessionUpdateTimestampHandler
 
         if ($this->isDbActive() && $this->db->getDriver() === 'mongodb') {
             try {
-                return $this->db->mongoFindOne('sessions', ['session_id' => $id]) !== null;
+                $doc = $this->db->mongoFindOne('sessions', ['session_id' => $id]);
+                if ($doc === null) {
+                    return false;
+                }
+                if (isset($doc['expires_at']) && (int)$doc['expires_at'] <= time()) {
+                    $this->db->mongoDelete('sessions', ['session_id' => $id]);
+                    return false;
+                }
+                return true;
             } catch (\Throwable $e) {
                 (new \Nexus\Core\Logger())->error('Session validateId MongoDB failure: ' . $e->getMessage(), ['session_id_prefix' => substr($id, 0, 8)]);
                 return false;
@@ -204,6 +225,10 @@ class Session implements SessionHandlerInterface, \SessionUpdateTimestampHandler
                 if (!$doc) {
                     return '';
                 }
+                if (isset($doc['expires_at']) && (int)$doc['expires_at'] <= time()) {
+                    $this->db->mongoDelete('sessions', ['session_id' => $id]);
+                    return '';
+                }
                 return (string)($doc['data'] ?? '');
             } catch (\Throwable $e) {
                 (new \Nexus\Core\Logger())->error('Session read MongoDB failure: ' . $e->getMessage(), ['session_id_prefix' => substr($id, 0, 8)]);
@@ -217,6 +242,7 @@ class Session implements SessionHandlerInterface, \SessionUpdateTimestampHandler
 
     public function write(string $id, string $data): bool
     {
+        $userId = $_SESSION['user_id'] ?? null;
         if ($this->isDbActive() && $this->db->getDriver() === 'mongodb') {
             try {
                 $this->db->mongoUpdate(
@@ -224,6 +250,7 @@ class Session implements SessionHandlerInterface, \SessionUpdateTimestampHandler
                     ['session_id' => $id],
                     ['$set' => [
                         'session_id' => $id,
+                        'user_id' => is_string($userId) ? $userId : null,
                         'data' => $data,
                         'last_activity' => time(),
                         'expires_at' => time() + $this->idleTimeoutSeconds,
@@ -238,8 +265,10 @@ class Session implements SessionHandlerInterface, \SessionUpdateTimestampHandler
 
         $sessionPath = $this->resolveSessionDir();
         $file = $sessionPath . '/sess_' . $id;
-        $ok = (bool)@file_put_contents($file, $data);
-        if (!$ok) {
+        $ok = (bool)@file_put_contents($file, $data, LOCK_EX);
+        if ($ok) {
+            @chmod($file, 0600);
+        } else {
             (new \Nexus\Core\Logger())->error('Session write file failure', ['file' => basename($file), 'dir' => $sessionPath]);
         }
         return $ok;
@@ -253,7 +282,7 @@ class Session implements SessionHandlerInterface, \SessionUpdateTimestampHandler
                     $this->db->mongoDelete('sessions', ['session_id' => $id]);
                 } catch (\Throwable) {}
             }
-            $file = dirname(__DIR__, 2) . '/storage/sessions/sess_' . $id;
+            $file = $this->resolveSessionDir() . '/sess_' . basename($id);
             if (file_exists($file)) {
                 @unlink($file);
             }
@@ -269,15 +298,15 @@ class Session implements SessionHandlerInterface, \SessionUpdateTimestampHandler
             $_SESSION = [];
             if (ini_get("session.use_cookies") && !headers_sent()) {
                 $params = session_get_cookie_params();
-                setcookie(
-                    session_name(),
-                    '',
-                    time() - 42000,
-                    $params["path"] ?: '/',
-                    $params["domain"],
-                    $params["secure"],
-                    $params["httponly"]
-                );
+                $sameSite = (string)($params['samesite'] ?? \Nexus\Core\Env::get('SESSION_SAME_SITE', 'Lax'));
+                setcookie(session_name(), '', [
+                    'expires' => time() - 42000,
+                    'path' => $params["path"] ?: '/',
+                    'domain' => $params["domain"],
+                    'secure' => (bool)$params["secure"],
+                    'httponly' => (bool)$params["httponly"],
+                    'samesite' => $sameSite,
+                ]);
             }
             @session_unset();
             @session_destroy();
@@ -292,6 +321,28 @@ class Session implements SessionHandlerInterface, \SessionUpdateTimestampHandler
         return true;
     }
 
+    public function destroyUserSessions(string $userId, ?string $exceptSessionId = null): void
+    {
+        if ($userId === '' || !$this->isDbActive()) {
+            return;
+        }
+        try {
+            if ($this->db->getDriver() === 'mongodb') {
+                $filter = ['user_id' => $userId];
+                if ($exceptSessionId !== null && $exceptSessionId !== '') {
+                    $filter['session_id'] = ['$ne' => $exceptSessionId];
+                }
+                $this->db->mongoDelete('sessions', $filter);
+            } elseif ($this->db->isSql()) {
+                if ($exceptSessionId !== null && $exceptSessionId !== '') {
+                    $this->db->execute("DELETE FROM sessions WHERE user_id = ? AND id <> ?", [$userId, $exceptSessionId]);
+                } else {
+                    $this->db->execute("DELETE FROM sessions WHERE user_id = ?", [$userId]);
+                }
+            }
+        } catch (\Throwable) {}
+    }
+
     public function gc(int $max_lifetime): int|false
     {
         if ($this->isDbActive() && $this->db->getDriver() === 'mongodb') {
@@ -303,7 +354,7 @@ class Session implements SessionHandlerInterface, \SessionUpdateTimestampHandler
             }
         }
 
-        $sessionPath = dirname(__DIR__, 2) . '/storage/sessions';
+        $sessionPath = $this->resolveSessionDir();
         $count = 0;
         foreach (glob($sessionPath . '/sess_*') ?: [] as $file) {
             if (filemtime($file) + $max_lifetime < time()) {

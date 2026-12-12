@@ -1,6 +1,11 @@
 <?php
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli') {
+    http_response_code(403);
+    exit("Forbidden: CLI execution only.\n");
+}
+
 require_once __DIR__ . '/../src/Core/Autoloader.php';
 $autoloader = new \Nexus\Core\Autoloader(dirname(__DIR__));
 $autoloader->addNamespace('Nexus', dirname(__DIR__) . '/src');
@@ -32,6 +37,28 @@ $it = function (string $desc, bool $cond) use (&$passCount, &$failCount) {
     }
 };
 
+// 0. Provision isolated disposable user so we never rely on hardcoded credentials or mutate live accounts
+$userRepo = new \Nexus\Auth\UserRepository($db, new \Nexus\Crypto\Hasher());
+$testEmail = 'lifecycle_' . bin2hex(random_bytes(5)) . '@example.com';
+$tempPassword = 'TmpLifecycle!' . bin2hex(random_bytes(4));
+$rotatedPassword = 'CyberNoir2026#' . bin2hex(random_bytes(4));
+$lifecycleUser = $userRepo->create([
+    'email' => $testEmail,
+    'name' => 'Lifecycle QA User',
+    'username' => 'lifecycle_qa_' . bin2hex(random_bytes(3)),
+    'password' => $tempPassword,
+    'status' => 'active',
+    'roles' => ['Member'],
+    'is_2fa_enabled' => false,
+    'must_change_password' => true,
+]);
+$lifecycleUserId = (string)$lifecycleUser['id'];
+register_shutdown_function(static function () use ($userRepo, $lifecycleUserId): void {
+    try {
+        $userRepo->delete($lifecycleUserId);
+    } catch (\Throwable) {}
+});
+
 // 1. GET /auth/login
 $req1 = new \Nexus\Core\Request('GET', '/auth/login', ['accept' => 'text/html'], [], [], '', '127.0.0.1', null, '/auth/login');
 $res1 = $app->handle($req1);
@@ -40,7 +67,7 @@ $body1 = $res1->getBody();
 $it("Login view contains script with CSP nonce", str_contains($body1, '<script nonce="') && !str_contains($body1, '<script>'));
 $it("Login form contains method=POST", str_contains($body1, 'method="POST"'));
 $it("Login form contains name=email and name=password", str_contains($body1, 'name="email"') && str_contains($body1, 'name="password"'));
-$it("Zero credential leaks in HTML markup", !str_contains($body1, '[REDACTED_HISTORICAL_PASSWORD]') && !str_contains($body1, '[REDACTED_HISTORICAL_PASSWORD]'));
+$it("Zero credential leaks in HTML markup", !str_contains($body1, $tempPassword) && !str_contains($body1, '[REDACTED_HISTORICAL_PASSWORD]'));
 
 // 2. POST /auth/login (Simulate browser form POST)
 $session->start();
@@ -50,8 +77,8 @@ $req2 = new \Nexus\Core\Request(
     '/auth/login',
     ['accept' => 'text/html', 'content-type' => 'application/x-www-form-urlencoded'],
     [],
-    ['email' => 'admin@nexus.local', 'password' => '[REDACTED_HISTORICAL_PASSWORD]', 'csrf_token' => $csrfToken2],
-    'email=admin%40nexus.local&password=[REDACTED_HISTORICAL_PASSWORD]&csrf_token=' . urlencode($csrfToken2),
+    ['email' => $testEmail, 'password' => $tempPassword, 'csrf_token' => $csrfToken2],
+    'email=' . urlencode($testEmail) . '&password=' . urlencode($tempPassword) . '&csrf_token=' . urlencode($csrfToken2),
     '127.0.0.1',
     null,
     '/auth/login'
@@ -67,8 +94,8 @@ $req3 = new \Nexus\Core\Request(
     '/auth/login',
     ['accept' => 'application/json', 'content-type' => 'application/json', 'x-csrf-token' => $csrfToken3],
     [],
-    ['email' => 'admin@nexus.local', 'password' => '[REDACTED_HISTORICAL_PASSWORD]'],
-    json_encode(['email' => 'admin@nexus.local', 'password' => '[REDACTED_HISTORICAL_PASSWORD]']),
+    ['email' => $testEmail, 'password' => $tempPassword],
+    json_encode(['email' => $testEmail, 'password' => $tempPassword]),
     '127.0.0.1',
     null,
     '/auth/login'
@@ -127,8 +154,8 @@ $req7a = new \Nexus\Core\Request(
     '/auth/password/change',
     ['accept' => 'application/json', 'content-type' => 'application/json', 'x-csrf-token' => $csrfToken7a],
     [],
-    ['current_password' => '[REDACTED_HISTORICAL_PASSWORD]', 'new_password' => 'Pass12345!', 'confirm_password' => 'PassMismatch!'],
-    json_encode(['current_password' => '[REDACTED_HISTORICAL_PASSWORD]', 'new_password' => 'Pass12345!', 'confirm_password' => 'PassMismatch!']),
+    ['current_password' => $tempPassword, 'new_password' => 'Pass12345!', 'confirm_password' => 'PassMismatch!'],
+    json_encode(['current_password' => $tempPassword, 'new_password' => 'Pass12345!', 'confirm_password' => 'PassMismatch!']),
     '127.0.0.1',
     null,
     '/auth/password/change'
@@ -143,8 +170,8 @@ $req7b = new \Nexus\Core\Request(
     '/auth/password/change',
     ['accept' => 'application/json', 'content-type' => 'application/json', 'x-csrf-token' => $csrfToken7b],
     [],
-    ['current_password' => '[REDACTED_HISTORICAL_PASSWORD]', 'new_password' => '[REDACTED_HISTORICAL_PASSWORD]', 'confirm_password' => '[REDACTED_HISTORICAL_PASSWORD]'],
-    json_encode(['current_password' => '[REDACTED_HISTORICAL_PASSWORD]', 'new_password' => '[REDACTED_HISTORICAL_PASSWORD]', 'confirm_password' => '[REDACTED_HISTORICAL_PASSWORD]']),
+    ['current_password' => $tempPassword, 'new_password' => $tempPassword, 'confirm_password' => $tempPassword],
+    json_encode(['current_password' => $tempPassword, 'new_password' => $tempPassword, 'confirm_password' => $tempPassword]),
     '127.0.0.1',
     null,
     '/auth/password/change'
@@ -159,8 +186,8 @@ $req8 = new \Nexus\Core\Request(
     '/auth/password/change',
     ['accept' => 'application/json', 'content-type' => 'application/json', 'x-csrf-token' => $csrfToken8],
     [],
-    ['current_password' => '[REDACTED_HISTORICAL_PASSWORD]', 'new_password' => 'CyberNoir2026#Secure', 'confirm_password' => 'CyberNoir2026#Secure'],
-    json_encode(['current_password' => '[REDACTED_HISTORICAL_PASSWORD]', 'new_password' => 'CyberNoir2026#Secure', 'confirm_password' => 'CyberNoir2026#Secure']),
+    ['current_password' => $tempPassword, 'new_password' => $rotatedPassword, 'confirm_password' => $rotatedPassword],
+    json_encode(['current_password' => $tempPassword, 'new_password' => $rotatedPassword, 'confirm_password' => $rotatedPassword]),
     '127.0.0.1',
     null,
     '/auth/password/change'
@@ -168,15 +195,8 @@ $req8 = new \Nexus\Core\Request(
 $res8 = $app->handle($req8);
 $it("Valid password change returns HTTP 200", $res8->getStatusCode() === 200);
 
-// Reset user back to temporary password [REDACTED_HISTORICAL_PASSWORD] for user testing
-$userRepo = new \Nexus\Auth\UserRepository($db, new \Nexus\Crypto\Hasher());
-$userRepo->update('usr_admin_tim', [
-    'password_hash' => (new \Nexus\Crypto\Hasher())->hash('[REDACTED_HISTORICAL_PASSWORD]'),
-    'must_change_password' => 1,
-    'is_2fa_enabled' => 0,
-    'totp_secret' => null,
-    'recovery_codes' => [],
-]);
+// Clean up disposable lifecycle user and temporary session/rate artifacts
+$userRepo->delete($lifecycleUserId);
 $session->destroy();
 foreach (glob(dirname(__DIR__) . '/storage/sessions/sess_*') ?: [] as $sf) {
     @unlink($sf);
@@ -184,7 +204,7 @@ foreach (glob(dirname(__DIR__) . '/storage/sessions/sess_*') ?: [] as $sf) {
 foreach (glob(dirname(__DIR__) . '/storage/cache/rate:*.rate') ?: [] as $rf) {
     @unlink($rf);
 }
-echo "  ℹ Reset admin@nexus.local back to temporary password ([REDACTED_HISTORICAL_PASSWORD], must_change_password=true, is_2fa_enabled=0) for user browser testing\n";
+echo "  ℹ Cleaned up disposable lifecycle test user without modifying live accounts\n";
 
 echo "════════════════════════════════════════════════════════════════\n";
 echo "  RESULT: {$passCount} Passed | {$failCount} Failed\n";

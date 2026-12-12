@@ -50,7 +50,18 @@ class AccountController
             return Response::redirect(Request::getAppBase() . '/auth/login/');
         }
 
-        $user = $this->userRepo->findById($sessionUser['id']) ?? $sessionUser;
+        $user = $this->userRepo->findById($sessionUser['id']);
+        if ($user === null || ($user['status'] ?? '') !== 'active') {
+            $this->auth->logout();
+            return $request->wantsJson()
+                ? Response::error('Authentication required.', [], 401, [], $request->getTraceId())
+                : Response::redirect(Request::getAppBase() . '/auth/login/');
+        }
+        if (!empty($user['must_change_password'])) {
+            return $request->wantsJson()
+                ? Response::error('Password rotation required before accessing account profile.', [], 403, [], $request->getTraceId())
+                : Response::redirect(Request::getAppBase() . '/auth/password/change/');
+        }
         $appBase = Request::getAppBase();
 
         if ($request->wantsJson()) {
@@ -90,8 +101,17 @@ class AccountController
             return Response::error('Authentication required.', [], 401, [], $request->getTraceId());
         }
 
+        $freshUser = $this->userRepo->findById($sessionUser['id']);
+        if ($freshUser === null || ($freshUser['status'] ?? '') !== 'active') {
+            $this->auth->logout();
+            return Response::error('Authentication required.', [], 401, [], $request->getTraceId());
+        }
+        if (!empty($freshUser['must_change_password'])) {
+            return Response::error('Password rotation required.', [], 403, [], $request->getTraceId());
+        }
+
         $this->session->start();
-        if (!$this->csrf->verifyRequest($request, $this->session->getId())) {
+        if (!$this->csrf->verifyRequest($request, $this->session->getId(), ($sessionUser['guard'] ?? '') === 'bearer')) {
             if ($request->wantsJson()) {
                 return Response::error('CSRF token validation failed.', ['csrf' => ['Invalid or missing CSRF token.']], 419, [], $request->getTraceId());
             }
@@ -103,6 +123,21 @@ class AccountController
         $username = strtolower(trim($request->getString('username')));
         $displayPreference = trim($request->getString('display_preference', 'name'));
         $avatarUrl = trim($request->getString('avatar_url', ''));
+
+        if ($avatarUrl !== '') {
+            $parsedAvatar = parse_url($avatarUrl);
+            $scheme = strtolower((string)($parsedAvatar['scheme'] ?? ''));
+            $isSafeRel = str_starts_with($avatarUrl, '/') && !str_starts_with($avatarUrl, '//') && !preg_match('/[\x00-\x1F\x7F"\'<>]/', $avatarUrl);
+            $isSafeHttp = in_array($scheme, ['http', 'https'], true) && filter_var($avatarUrl, FILTER_VALIDATE_URL) !== false;
+            if (!$isSafeRel && !$isSafeHttp) {
+                $msg = 'Avatar URL must use http://, https://, or a safe relative path.';
+                if ($request->wantsJson()) {
+                    return Response::error('Validation failure.', ['avatar_url' => $msg], 422, [], $request->getTraceId());
+                }
+                $this->session->flash('account_error', $msg);
+                return Response::redirect(Request::getAppBase() . '/account/');
+            }
+        }
 
         if ($name === '') {
             if ($request->wantsJson()) {
@@ -167,9 +202,10 @@ class AccountController
         }
 
         if ($request->wantsJson()) {
+            $updated = $this->userRepo->findById($sessionUser['id']);
             return Response::json([
                 'updated' => true,
-                'user' => $this->userRepo->findById($sessionUser['id']),
+                'user' => $updated !== null ? UserRepository::toPublicArray($updated) : null,
             ], 'Profile updated successfully.', 200, [], $request->getTraceId());
         }
 
@@ -185,7 +221,7 @@ class AccountController
         }
 
         $this->session->start();
-        if (!$this->csrf->verifyRequest($request, $this->session->getId())) {
+        if (!$this->csrf->verifyRequest($request, $this->session->getId(), ($sessionUser['guard'] ?? '') === 'bearer')) {
             if ($request->wantsJson()) {
                 return Response::error('CSRF token validation failed.', ['csrf' => ['Invalid or missing CSRF token.']], 419, [], $request->getTraceId());
             }
@@ -198,8 +234,19 @@ class AccountController
         $confirmPassword = $request->getString('new_password_confirmation', $request->getString('confirm_password'));
 
         $fullUser = $this->userRepo->findById($sessionUser['id']);
-        if ($fullUser === null) {
+        if ($fullUser === null || ($fullUser['status'] ?? '') !== 'active') {
             return Response::error('User identity not found.', [], 404, [], $request->getTraceId());
+        }
+
+        $lockout = new AccountLockout($this->db);
+        $pwdLockKey = 'pwd:' . $sessionUser['id'];
+        if ($lockout->isLocked($pwdLockKey)) {
+            $msg = 'Too many incorrect current password attempts. Try again later.';
+            if ($request->wantsJson()) {
+                return Response::error($msg, ['current_password' => $msg], 423, [], $request->getTraceId());
+            }
+            $this->session->flash('account_error', $msg);
+            return Response::redirect(Request::getAppBase() . '/account/');
         }
 
         // Verify current password
@@ -208,6 +255,7 @@ class AccountController
             $currentValid = $this->hasher->verify($currentPassword, $fullUser['password_hash']);
         }
         if (!$currentValid) {
+            $lockout->recordFailedAttempt($pwdLockKey, $request->getClientIp());
             $msg = 'Current password does not match our records.';
             if ($request->wantsJson()) {
                 return Response::error('Validation failure.', ['current_password' => $msg], 401, [], $request->getTraceId());
@@ -215,10 +263,20 @@ class AccountController
             $this->session->flash('account_error', $msg);
             return Response::redirect(Request::getAppBase() . '/account/');
         }
+        $lockout->resetAttempts($pwdLockKey);
 
         // Validate new password
         if (strlen($newPassword) < 8) {
             $msg = 'New password must be at least 8 characters long.';
+            if ($request->wantsJson()) {
+                return Response::error('Validation failure.', ['new_password' => $msg], 422, [], $request->getTraceId());
+            }
+            $this->session->flash('account_error', $msg);
+            return Response::redirect(Request::getAppBase() . '/account/');
+        }
+
+        if ($newPassword === $currentPassword) {
+            $msg = 'New password must be different from your current password.';
             if ($request->wantsJson()) {
                 return Response::error('Validation failure.', ['new_password' => $msg], 422, [], $request->getTraceId());
             }
@@ -235,12 +293,19 @@ class AccountController
             return Response::redirect(Request::getAppBase() . '/account/');
         }
 
-        // Update password with Argon2id hash
+        // Update password with Argon2id hash and invalidate older sessions
         $newHash = $this->hasher->hash($newPassword);
+        $nextVersion = max(1, (int)($fullUser['session_version'] ?? 1)) + 1;
         $this->userRepo->update($sessionUser['id'], [
             'password_hash' => $newHash,
             'must_change_password' => 0,
+            'session_version' => $nextVersion,
         ]);
+
+        $this->session->regenerate();
+        $this->session->set('session_version', $nextVersion);
+        $this->session->set('must_change_password', false);
+        $this->session->destroyUserSessions($sessionUser['id'], $this->session->getId());
 
         if ($this->db !== null) {
             $auditLogger = new AuditLogger($this->db);

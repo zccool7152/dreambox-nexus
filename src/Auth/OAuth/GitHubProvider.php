@@ -102,36 +102,39 @@ class GitHubProvider implements OAuthProviderInterface
         }
 
         $userData = json_decode($userRes['body'], true);
-        $email = $userData['email'] ?? null;
+        $email = null;
 
-        // If email is private on GitHub profile, fetch from /user/emails
-        if (empty($email)) {
-            $emailRes = $this->http->get(
-                $this->config['emails_url'] ?? 'https://api.github.com/user/emails',
-                [
-                    "Authorization: Bearer {$accessToken}",
-                    'User-Agent: Dreambox-Nexus-Core-OAuth-Client',
-                    'Accept: application/vnd.github.v3+json',
-                ]
-            );
+        // Always verify primary verified email ownership via /user/emails
+        $emailRes = $this->http->get(
+            $this->config['emails_url'] ?? 'https://api.github.com/user/emails',
+            [
+                "Authorization: Bearer {$accessToken}",
+                'User-Agent: Dreambox-Nexus-Core-OAuth-Client',
+                'Accept: application/vnd.github.v3+json',
+            ]
+        );
 
-            if ($emailRes['status'] === 200) {
-                $emails = json_decode($emailRes['body'], true);
-                if (is_array($emails)) {
-                    foreach ($emails as $item) {
-                        if (!empty($item['primary']) && !empty($item['verified'])) {
-                            $email = $item['email'];
-                            break;
-                        }
+        if ($emailRes['status'] === 200) {
+            $emails = json_decode($emailRes['body'], true);
+            if (is_array($emails)) {
+                foreach ($emails as $item) {
+                    if (!empty($item['primary']) && !empty($item['verified']) && !empty($item['email'])) {
+                        $email = (string)$item['email'];
+                        break;
                     }
                 }
             }
         }
 
+        $normalizedEmail = strtolower(trim((string)($email ?? '')));
+        if ($normalizedEmail === '') {
+            throw new RuntimeException('GitHub account does not have a verified primary email address.');
+        }
+
         return [
             'provider' => 'github',
             'provider_id' => (string)($userData['id'] ?? ''),
-            'email' => strtolower(trim((string)($email ?? ''))),
+            'email' => $normalizedEmail,
             'name' => (string)($userData['name'] ?? $userData['login'] ?? 'GitHub User'),
             'avatar_url' => (string)($userData['avatar_url'] ?? ''),
         ];

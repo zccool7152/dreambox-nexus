@@ -68,10 +68,17 @@ class ComplianceVerifier
         ];
 
         // 4. Database Charset UTF8MB4 & Strict Injection Immunity
+        $dbConfig = $this->db->getConfig();
+        $driver = $this->db->getDriver();
+        $charsetOk = $driver === 'mongodb'
+            ? extension_loaded('mongodb')
+            : (strtolower((string)($dbConfig['charset'] ?? 'utf8mb4')) === 'utf8mb4' || $driver === 'sqlite');
         $results['database_charset'] = [
             'name' => 'Database UTF-8 MB4 Charset & Injection Immunity',
-            'passed' => true,
-            'details' => 'Enforced zero-emulation prepared statements with utf8mb4 collation.',
+            'passed' => $charsetOk,
+            'details' => $driver === 'mongodb'
+                ? 'MongoDB native filter sanitization & driver parameter binding active.'
+                : 'Enforced zero-emulation prepared statements with utf8mb4 collation.',
             'frameworks' => ['OWASP A03', 'PCI-DSS Req 6.4'],
         ];
 
@@ -87,18 +94,23 @@ class ComplianceVerifier
         ];
 
         // 6. Account Lockout Rules Configured
+        $maxAttempts = (int)\Nexus\Core\Env::get('PCI_ACCOUNT_LOCKOUT_ATTEMPTS', 5);
+        $lockoutMinutes = (int)\Nexus\Core\Env::get('PCI_ACCOUNT_LOCKOUT_MINUTES', 30);
+        $lockoutValid = $maxAttempts > 0 && $maxAttempts <= 10 && $lockoutMinutes >= 15;
         $results['pci_lockout_rules'] = [
             'name' => 'PCI-DSS Req 8.3.4 Account Lockout (5 strikes / 30m)',
-            'passed' => true,
-            'details' => 'Configured: 5 attempts threshold, 30-minute cooling window.',
+            'passed' => $lockoutValid,
+            'details' => "Configured: {$maxAttempts} attempts threshold, {$lockoutMinutes}-minute cooling window.",
             'frameworks' => ['PCI-DSS Req 8.3.4', 'NIST DE.AE-1', 'OWASP A07'],
         ];
 
         // 7. HIPAA 15-Minute Session Timeout
+        $sessionLifetime = (int)\Nexus\Core\Env::get('SESSION_LIFETIME', 15);
+        $sessionTimeoutOk = $sessionLifetime > 0 && $sessionLifetime <= 15;
         $results['hipaa_session_timeout'] = [
             'name' => 'HIPAA §164.312 Inactivity Auto-Logoff (15 mins)',
-            'passed' => true,
-            'details' => 'Session manager idle timeout configured to 900 seconds.',
+            'passed' => $sessionTimeoutOk,
+            'details' => 'Session manager idle timeout configured to ' . ($sessionLifetime * 60) . ' seconds.',
             'frameworks' => ['HIPAA §164.312(a)(2)(iii)', 'PCI-DSS Req 8.2.8'],
         ];
 
@@ -113,10 +125,14 @@ class ComplianceVerifier
         ];
 
         // 9. Zero External Framework Dependencies
+        $projectRoot = dirname(__DIR__, 2);
+        $zeroDeps = !file_exists($projectRoot . '/vendor/autoload.php') && !file_exists($projectRoot . '/composer.lock');
         $results['zero_external_dependencies'] = [
             'name' => 'Zero External Third-Party Composer Dependencies',
-            'passed' => true,
-            'details' => '100% custom lightweight architecture eliminating third-party supply-chain risks.',
+            'passed' => $zeroDeps,
+            'details' => $zeroDeps
+                ? '100% custom lightweight architecture eliminating third-party supply-chain risks.'
+                : 'External vendor packages detected in repository.',
             'frameworks' => ['NIST PR.DS-1', 'GDPR Art. 32', 'OWASP A06'],
         ];
 

@@ -115,8 +115,11 @@ class Database
                 $this->pdo->exec("SET NAMES {$charset} COLLATE {$collation}");
             }
         } catch (PDOException $e) {
-            // Mask raw connection credentials from exception trace
-            throw new RuntimeException("Database connection failure: " . $e->getMessage(), (int)$e->getCode(), $e);
+            // Mask raw connection credentials from exception trace and omit raw PDOException previous link
+            throw new RuntimeException(
+                "Database connection failure: " . \Nexus\Core\ErrorHandler::redactSensitiveData($e->getMessage()),
+                is_int($e->getCode()) ? $e->getCode() : 0
+            );
         }
     }
 
@@ -125,11 +128,10 @@ class Database
      */
     public function query(string $sql, array $params = []): PDOStatement
     {
-        $upper = strtoupper(trim($sql));
-        if (str_contains($upper, 'AUDIT_LOGS')) {
-            $tokens = preg_split('/\s+/', $upper);
-            $action = $tokens[0] ?? '';
-            if (in_array($action, ['UPDATE', 'DELETE', 'DROP', 'TRUNCATE', 'ALTER'], true)) {
+        $strippedSql = preg_replace('/\/\*[\s\S]*?\*\/|--[^\r\n]*|#[^\r\n]*/', ' ', $sql) ?? $sql;
+        $upper = strtoupper(trim($strippedSql));
+        if (preg_match('/\bAUDIT_LOGS\b/', $upper)) {
+            if (preg_match('/^\s*(UPDATE|DELETE|DROP|TRUNCATE|ALTER|REPLACE)\b|\b(?:DELETE|UPDATE)\s+[^;]*\bAUDIT_LOGS\b/', $upper)) {
                 throw new \RuntimeException("Compliance Violation: Table 'audit_logs' is strictly append-only (PCI-DSS Req 10.2 & HIPAA §164.312 immutable). Modifications and deletions are prohibited.");
             }
         }
@@ -326,7 +328,10 @@ class Database
                 'connectTimeoutMS' => 3000,
             ]);
         } catch (\Throwable $e) {
-            throw new RuntimeException("MongoDB connection failure: " . $e->getMessage(), (int)$e->getCode(), $e);
+            throw new RuntimeException(
+                "MongoDB connection failure: " . \Nexus\Core\ErrorHandler::redactSensitiveData($e->getMessage()),
+                is_int($e->getCode()) ? $e->getCode() : 0
+            );
         }
     }
 
@@ -370,13 +375,23 @@ class Database
     }
 
     /**
-     * Sanitize and validate MongoDB query filter criteria.
+     * Sanitize and validate MongoDB query filter or update payload.
      * Prevents NoSQL operator injection and unauthorized selector mutation.
      */
-    public static function sanitizeMongoFilter(array $filter): array
+    public static function sanitizeMongoFilter(array $filter, bool $allowUpdateOperators = false): array
     {
         $sanitized = [];
-        $allowedOperators = ['$gt', '$gte', '$lt', '$lte', '$in', '$nin', '$ne', '$eq', '$exists', '$regex', '$set', '$unset', '$inc', '$sort', '$and', '$or', '$nor'];
+        $allowedOperators = ['$gt', '$gte', '$lt', '$lte', '$in', '$nin', '$ne', '$eq', '$exists', '$not', '$and', '$or', '$nor'];
+        if ($allowUpdateOperators) {
+            $allowedOperators = array_merge($allowedOperators, ['$set', '$unset', '$inc', '$setOnInsert']);
+        }
+
+        $isAllowedObject = static function (object $obj): bool {
+            return $obj instanceof \MongoDB\BSON\Type
+                || is_a($obj, 'MongoDB\\BSON\\ObjectId')
+                || is_a($obj, 'MongoDB\\BSON\\UTCDateTime')
+                || is_a($obj, 'MongoDB\\BSON\\Regex');
+        };
 
         foreach ($filter as $key => $value) {
             if (is_string($key) && str_starts_with($key, '$')) {
@@ -394,15 +409,15 @@ class Database
                         }
                     }
                     if (is_array($v)) {
-                        $sub[$k] = self::sanitizeMongoFilter($v);
-                    } elseif (is_scalar($v) || $v === null || is_object($v)) {
+                        $sub[$k] = self::sanitizeMongoFilter($v, $allowUpdateOperators);
+                    } elseif (is_scalar($v) || $v === null || (is_object($v) && $isAllowedObject($v))) {
                         $sub[$k] = $v;
                     } else {
                         throw new \InvalidArgumentException("Invalid criterion type for key '{$key}.{$k}'.");
                     }
                 }
                 $sanitized[$key] = $sub;
-            } elseif (is_scalar($value) || $value === null || is_object($value)) {
+            } elseif (is_scalar($value) || $value === null || (is_object($value) && $isAllowedObject($value))) {
                 $sanitized[$key] = $value;
             } else {
                 throw new \InvalidArgumentException("Invalid criterion type for key '{$key}'.");
@@ -447,7 +462,7 @@ class Database
             throw new \RuntimeException("Compliance Violation: Collection 'audit_logs' is strictly append-only (PCI-DSS & HIPAA immutable). Modifications are prohibited.");
         }
         $filter = self::sanitizeMongoFilter($filter);
-        $newObj = self::sanitizeMongoFilter($newObj);
+        $newObj = self::sanitizeMongoFilter($newObj, true);
         $manager = $this->getMongoManager();
         $db = $this->config['database'] ?? 'dreambox_nexus';
         $bulkClass = '\\MongoDB\\Driver\\BulkWrite';

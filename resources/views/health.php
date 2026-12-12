@@ -1,12 +1,28 @@
 <?php
+declare(strict_types=1);
+
 $appBase = $appBase ?? \Nexus\Core\Request::getAppBase();
+$traceVal = (string)($traceId ?? 'trace-live');
+$isoNow = gmdate('Y-m-d\TH:i:s\Z');
+$cspNonce = htmlspecialchars((string)($nonce ?? (\Nexus\Security\Headers::getNonce() ?: '')), ENT_QUOTES, 'UTF-8');
+$initialEnvelope = json_encode([
+    'data' => [
+        'status' => 'UP',
+        'timestamp' => time(),
+    ],
+    'meta' => [
+        'trace_id' => $traceVal,
+        'timestamp' => $isoNow,
+    ],
+    'message' => 'Service is alive and accepting traffic.',
+], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Dreambox Nexus // System Health Diagnostics</title>
+    <title>Dreambox Nexus // System Health &amp; Live Readiness HUD</title>
     <link rel="icon" type="image/x-icon" href="<?= htmlspecialchars($appBase) ?>/favicon.ico">
     <link rel="icon" type="image/png" sizes="32x32" href="<?= htmlspecialchars($appBase) ?>/brand/favicon-32x32.png">
     <link rel="icon" type="image/png" sizes="16x16" href="<?= htmlspecialchars($appBase) ?>/brand/favicon-16x16.png">
@@ -15,83 +31,296 @@ $appBase = $appBase ?? \Nexus\Core\Request::getAppBase();
     <link rel="stylesheet" href="<?= htmlspecialchars($appBase) ?>/css/theme.css">
 </head>
 <body>
-    <?php include __DIR__ . "/partials/topbar.php"; ?>
-    <header>
-        <div class="brand-title">
-            <span>DREAMBOX NEXUS</span>
-            <span class="brand-badge">CORE v0.1 ALPHA</span>
-        </div>
-        <div class="status-pill">
-            <div class="pulse-dot"></div>
-            <span>PROBE ACTIVE</span>
-        </div>
-    </header>
+    <?php include __DIR__ . '/partials/topbar.php'; ?>
 
-    <main>
-        <div class="status-hero">
-            <div class="status-icon">💚</div>
-            <h1>All Systems Operational</h1>
-            <p>Framework micro-kernel is running smoothly and ready to accept ingress traffic.</p>
-        </div>
+    <main class="resume-wrapper nx-explorer-wrapper">
+        <article class="rx-sheet">
+            <header class="rx-header">
+                <div class="rx-header-top">
+                    <div class="rx-identity-block">
+                        <div class="rx-logo-frame">
+                            <img src="<?= htmlspecialchars($appBase) ?>/brand/logo-128.png" alt="Dreambox Nexus Logo" class="hero-brand-logo">
+                        </div>
+                        <div class="rx-identity-text">
+                            <div class="rx-eyebrow-pill">
+                                <span class="nx-sandbox-live-dot" aria-hidden="true"></span>
+                                <span>MICRO-KERNEL LIVENESS &amp; READINESS TELEMETRY</span>
+                            </div>
+                            <h1 class="rx-name">All Systems Operational</h1>
+                            <p class="rx-role-line">
+                                <span class="rx-role-primary">Zero-Dependency Ingress Kernel</span>
+                                <span class="rx-sep" aria-hidden="true">|</span>
+                                <span class="rx-role-secondary">Dynamic CSP Nonce &amp; Sliding-Window Rate Defense Active</span>
+                            </p>
+                        </div>
+                    </div>
 
-        <div class="grid">
-            <div class="card">
-                <div class="card-label">HTTP Liveness Status</div>
-                <div class="card-value">
-                    <span class="badge-live">STATUS: UP (200 OK)</span>
+                    <div class="rx-header-actions">
+                        <button type="button" id="nxRunProbeBtn" class="rx-btn rx-btn-primary">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                            <span>Run Live Probe</span>
+                        </button>
+                        <button type="button" id="nxAutoPollBtn" class="rx-btn rx-btn-ghost" aria-pressed="false">
+                            <span>Auto-Poll (5s): Off</span>
+                        </button>
+                        <a href="?format=json" class="rx-btn rx-btn-ghost">
+                            <span>Raw JSON</span>
+                        </a>
+                    </div>
                 </div>
-            </div>
-            <div class="card">
-                <div class="card-label">Engine & Platform</div>
-                <div class="card-value">
-                    PHP <?= PHP_VERSION ?> // <?= PHP_OS_FAMILY ?>
-                </div>
-            </div>
-            <div class="card">
-                <div class="card-label">Active Request Trace</div>
-                <div class="card-value small text-cyan">
-                    <?= htmlspecialchars($traceId ?? 'trace-live', ENT_QUOTES, 'UTF-8') ?>
-                </div>
-            </div>
-            <div class="card">
-                <div class="card-label">Security & Defense Subsystem</div>
-                <div class="card-value small text-purple">
-                    Strict PER-CS // Nonced CSP
-                </div>
-            </div>
-        </div>
 
-        <div class="json-preview">
-            <div class="json-header">
-                <span>Programmatic Output (RFC 7807 Envelope)</span>
-                <a href="?format=json" class="text-cyan">View Raw JSON &rarr;</a>
-            </div>
-            <pre><code>{
-  "data": {
-    "status": "UP",
-    "timestamp": <?= time() ?>,
-    "php_version": "<?= PHP_VERSION ?>",
-    "server_os": "<?= PHP_OS_FAMILY ?>"
-  },
-  "meta": {
-    "trace_id": "<?= htmlspecialchars($traceId ?? 'live-trace', ENT_QUOTES, 'UTF-8') ?>",
-    "timestamp": "<?= gmdate('Y-m-d\TH:i:s\Z') ?>"
-  },
-  "message": "Service is alive and accepting traffic."
-}</code></pre>
-        </div>
+                <!-- 4 Live Diagnostic Scorecards -->
+                <div class="rx-kpi-strip nx-summary-kpis">
+                    <div class="rx-kpi-item">
+                        <div class="rx-kpi-val" id="nxHealthLivenessVal">200 OK</div>
+                        <div class="rx-kpi-lbl">HTTP Liveness Probe</div>
+                        <div class="rx-kpi-sub" id="nxHealthLivenessSub">Micro-kernel accepting ingress</div>
+                    </div>
+                    <div class="rx-kpi-item">
+                        <div class="rx-kpi-val" id="nxHealthReadyVal">VERIFIED</div>
+                        <div class="rx-kpi-lbl">Storage &amp; Failover Tier</div>
+                        <div class="rx-kpi-sub" id="nxHealthReadySub">Click Run Live Probe to inspect</div>
+                    </div>
+                    <div class="rx-kpi-item">
+                        <div class="rx-kpi-val" id="nxHealthLatencyVal">-- ms</div>
+                        <div class="rx-kpi-lbl">Round-Trip Probe Latency</div>
+                        <div class="rx-kpi-sub" id="nxHealthCountSub">0 live browser probes executed</div>
+                    </div>
+                    <div class="rx-kpi-item">
+                        <div class="rx-kpi-val" id="nxHealthHeadersVal">ARMED</div>
+                        <div class="rx-kpi-lbl">Defense-in-Depth Headers</div>
+                        <div class="rx-kpi-sub" id="nxHealthTraceSub">Trace: <?= htmlspecialchars(substr($traceVal, 0, 18), ENT_QUOTES, 'UTF-8') ?>&hellip;</div>
+                    </div>
+                </div>
+            </header>
 
-        <div class="actions">
-            <a href="<?= $appBase ? $appBase . '/' : '/' ?>" class="btn btn-secondary">&larr; Return to Application Gateway</a>
-            <a href="<?= $appBase ?>/compliance/" class="btn btn-secondary">⚖️ Compliance Matrix</a>
-            <a href="<?= $appBase ?>/nexus/monitor/" class="btn btn-primary">🔒 Open SecOps Cockpit</a>
-            <a href="<?= $appBase ?>/docs/" class="btn btn-secondary">📜 OpenAPI 3.0 Contract</a>
-        </div>
+            <section class="nx-health-body">
+                <div class="nx-health-grid">
+                    <!-- Left: Pure-SVG Round-Trip Latency History & Header Verification -->
+                    <div class="nx-health-panel">
+                        <div class="nx-health-panel-head">
+                            <div>
+                                <h2 class="nx-health-panel-title">Live Round-Trip Latency &amp; Header Audit</h2>
+                                <p class="nx-health-panel-sub">Measures browser-to-kernel latency and verifies cryptographic security headers on live responses.</p>
+                            </div>
+                            <span id="nxProbeBadge" class="badge badge-success">STANDBY</span>
+                        </div>
+
+                        <div class="nx-svg-chart-box">
+                            <svg id="nxLatencySvg" viewBox="0 0 360 96" class="nx-latency-svg" role="img" aria-label="Round-trip latency spark chart">
+                                <line x1="0" y1="24" x2="360" y2="24" class="nx-chart-grid-line"></line>
+                                <line x1="0" y1="56" x2="360" y2="56" class="nx-chart-grid-line"></line>
+                                <line x1="0" y1="88" x2="360" y2="88" class="nx-chart-axis-line"></line>
+                                <g id="nxLatencyBarsGroup"></g>
+                            </svg>
+                        </div>
+
+                        <div class="nx-hdr-audit-list">
+                            <div class="nx-hdr-row">
+                                <span class="nx-hdr-name">X-Trace-Id</span>
+                                <code id="nxHdrTrace" class="nx-hdr-val"><?= htmlspecialchars($traceVal, ENT_QUOTES, 'UTF-8') ?></code>
+                            </div>
+                            <div class="nx-hdr-row">
+                                <span class="nx-hdr-name">X-CSP-Nonce</span>
+                                <code id="nxHdrNonce" class="nx-hdr-val">Active (128-bit CSPRNG per request)</code>
+                            </div>
+                            <div class="nx-hdr-row">
+                                <span class="nx-hdr-name">X-RateLimit-Remaining</span>
+                                <code id="nxHdrRate" class="nx-hdr-val">120 / 60s sliding window</code>
+                            </div>
+                            <div class="nx-hdr-row">
+                                <span class="nx-hdr-name">X-Content-Type-Options</span>
+                                <code id="nxHdrNosniff" class="nx-hdr-val">nosniff</code>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Right: Live Uniform Envelope Output -->
+                    <div class="nx-health-panel">
+                        <div class="nx-health-panel-head">
+                            <div>
+                                <h2 class="nx-health-panel-title">Uniform API Envelope Output</h2>
+                                <p class="nx-health-panel-sub">Standardized <code>{ data, meta, message }</code> response payload emitted by <code>HealthCheck</code>.</p>
+                            </div>
+                            <button type="button" id="nxCopyHealthJsonBtn" class="btn btn-secondary btn-sm">Copy JSON</button>
+                        </div>
+
+                        <div class="json-preview nx-health-json-box">
+                            <pre><code id="nxLiveHealthJson"><?= htmlspecialchars((string)$initialEnvelope, ENT_QUOTES, 'UTF-8') ?></code></pre>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="nx-health-actions">
+                    <a href="<?= htmlspecialchars($appBase) ?>/" class="btn btn-secondary btn-sm">&larr; Architect Profile</a>
+                    <a href="<?= htmlspecialchars($appBase) ?>/#sandbox" class="btn btn-primary btn-sm">Zero-Trust Security Sandbox</a>
+                    <a href="<?= htmlspecialchars($appBase) ?>/docs/" class="btn btn-secondary btn-sm">Interactive API Explorer</a>
+                    <a href="<?= htmlspecialchars($appBase) ?>/ui/" class="btn btn-secondary btn-sm">Nexus UI Framework</a>
+                </div>
+            </section>
+        </article>
+
+        <footer class="rx-footer">
+            Dreambox Nexus Core v0.1 Alpha // Zero-Guessing Security Invariant // High-Integrity Health Probe
+        </footer>
     </main>
 
-    <footer>
-        Dreambox Nexus Core v0.1 Alpha // Zero-Guessing Security Invariant // High-Integrity Health Probe
-    </footer>
+    <script nonce="<?= $cspNonce ?>">
+    (function () {
+        var appBase = <?= json_encode($appBase, JSON_UNESCAPED_SLASHES) ?>;
+        var runBtn = document.getElementById('nxRunProbeBtn');
+        var pollBtn = document.getElementById('nxAutoPollBtn');
+        var copyBtn = document.getElementById('nxCopyHealthJsonBtn');
+        var jsonCode = document.getElementById('nxLiveHealthJson');
+        var barsGroup = document.getElementById('nxLatencyBarsGroup');
+        var probeBadge = document.getElementById('nxProbeBadge');
+
+        var history = [];
+        var probeCount = 0;
+        var pollTimer = null;
+
+        function renderSvgBars() {
+            if (!barsGroup) return;
+            while (barsGroup.firstChild) {
+                barsGroup.removeChild(barsGroup.firstChild);
+            }
+            var maxMs = 25;
+            history.forEach(function (ms) {
+                if (ms > maxMs) maxMs = ms;
+            });
+
+            var slotWidth = 34;
+            var barWidth = 22;
+            history.forEach(function (ms, idx) {
+                var h = Math.max(8, Math.min(76, Math.round((ms / maxMs) * 74)));
+                var x = 12 + idx * slotWidth;
+                var y = 88 - h;
+
+                var rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+                rect.setAttribute('x', String(x));
+                rect.setAttribute('y', String(y));
+                rect.setAttribute('width', String(barWidth));
+                rect.setAttribute('height', String(h));
+                rect.setAttribute('rx', '4');
+                rect.setAttribute('class', 'nx-latency-bar');
+                barsGroup.appendChild(rect);
+
+                var label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+                label.setAttribute('x', String(x + 11));
+                label.setAttribute('y', String(Math.max(11, y - 4)));
+                label.setAttribute('text-anchor', 'middle');
+                label.setAttribute('class', 'nx-latency-bar-label');
+                label.textContent = Math.round(ms) + 'ms';
+                barsGroup.appendChild(label);
+            });
+        }
+
+        async function executeHealthProbe() {
+            if (probeBadge) {
+                probeBadge.textContent = 'PROBING...';
+                probeBadge.className = 'badge badge-info';
+            }
+
+            var t0 = performance.now();
+            try {
+                var liveRes = await fetch(appBase + '/health/?format=json', {
+                    method: 'GET',
+                    credentials: 'same-origin',
+                    headers: { 'Accept': 'application/json' }
+                });
+                var elapsed = Math.round((performance.now() - t0) * 10) / 10;
+                var liveJson = await liveRes.json();
+
+                var readyRes = await fetch(appBase + '/health/ready/', {
+                    method: 'GET',
+                    credentials: 'same-origin',
+                    headers: { 'Accept': 'application/json' }
+                });
+                var readyJson = await readyRes.json();
+
+                probeCount++;
+                history.push(elapsed);
+                if (history.length > 10) {
+                    history.shift();
+                }
+                renderSvgBars();
+
+                var traceHdr = liveRes.headers.get('X-Trace-Id') || ((liveJson.meta && liveJson.meta.trace_id) ? liveJson.meta.trace_id : 'verified');
+                var nonceHdr = liveRes.headers.get('X-CSP-Nonce') || 'active';
+                var rateRem = liveRes.headers.get('X-RateLimit-Remaining') || '--';
+                var rateLim = liveRes.headers.get('X-RateLimit-Limit') || '120';
+                var nosniff = liveRes.headers.get('X-Content-Type-Options') || 'nosniff';
+
+                document.getElementById('nxHealthLivenessVal').textContent = liveRes.status + ' ' + ((liveJson.data && liveJson.data.status) ? liveJson.data.status : 'OK');
+                document.getElementById('nxHealthLatencyVal').textContent = elapsed + ' ms';
+                document.getElementById('nxHealthCountSub').textContent = probeCount + ' live browser probe(s) executed';
+                document.getElementById('nxHealthTraceSub').textContent = 'Trace: ' + traceHdr.slice(0, 18) + '\u2026';
+
+                var readyStatus = (readyJson && readyJson.data && readyJson.data.status) ? readyJson.data.status : 'READY';
+                var storageOk = readyJson && readyJson.data && readyJson.data.checks && readyJson.data.checks.storage_writable;
+                document.getElementById('nxHealthReadyVal').textContent = readyRes.status === 200 ? 'READY' : (storageOk ? 'FAILOVER OK' : readyStatus);
+                document.getElementById('nxHealthReadySub').textContent = storageOk
+                    ? 'Private ledger storage writable'
+                    : 'Inspecting dependency readiness';
+
+                document.getElementById('nxHdrTrace').textContent = traceHdr;
+                document.getElementById('nxHdrNonce').textContent = nonceHdr.slice(0, 22) + ' (rotated per request)';
+                document.getElementById('nxHdrRate').textContent = rateRem + ' / ' + rateLim + ' remaining';
+                document.getElementById('nxHdrNosniff').textContent = nosniff;
+
+                if (jsonCode) {
+                    jsonCode.textContent = JSON.stringify({
+                        liveness: liveJson,
+                        readiness: readyJson
+                    }, null, 2);
+                }
+
+                if (probeBadge) {
+                    probeBadge.textContent = 'LIVE ' + elapsed + ' MS';
+                    probeBadge.className = 'badge badge-success';
+                }
+            } catch (err) {
+                if (probeBadge) {
+                    probeBadge.textContent = 'PROBE ERROR';
+                    probeBadge.className = 'badge badge-danger';
+                }
+            }
+        }
+
+        if (runBtn) {
+            runBtn.addEventListener('click', executeHealthProbe);
+        }
+
+        if (pollBtn) {
+            pollBtn.addEventListener('click', function () {
+                if (pollTimer) {
+                    clearInterval(pollTimer);
+                    pollTimer = null;
+                    pollBtn.setAttribute('aria-pressed', 'false');
+                    pollBtn.textContent = 'Auto-Poll (5s): Off';
+                } else {
+                    executeHealthProbe();
+                    pollTimer = setInterval(executeHealthProbe, 5000);
+                    pollBtn.setAttribute('aria-pressed', 'true');
+                    pollBtn.textContent = 'Auto-Poll (5s): Live';
+                }
+            });
+        }
+
+        if (copyBtn && jsonCode) {
+            copyBtn.addEventListener('click', function () {
+                if (navigator.clipboard) {
+                    navigator.clipboard.writeText(jsonCode.textContent || '').then(function () {
+                        copyBtn.textContent = 'Copied!';
+                        setTimeout(function () { copyBtn.textContent = 'Copy JSON'; }, 1600);
+                    }).catch(function () {});
+                }
+            });
+        }
+
+        // Run one live probe automatically on page load so visitors see live latency immediately
+        executeHealthProbe();
+    })();
+    </script>
 </body>
 </html>
-

@@ -44,8 +44,13 @@ class Validator
     private function validate(): void
     {
         foreach ($this->rules as $field => $ruleSet) {
-            $rules = is_string($ruleSet) ? explode('|', $ruleSet) : (array)$ruleSet;
+            $rules = is_string($ruleSet) ? $this->parseRuleString($ruleSet) : (array)$ruleSet;
             $value = $this->data[$field] ?? null;
+            $ruleNames = array_map(
+                static fn(string $r): string => str_contains($r, ':') ? explode(':', $r, 2)[0] : $r,
+                $rules
+            );
+            $isNumericRule = in_array('int', $ruleNames, true) || in_array('integer', $ruleNames, true);
 
             foreach ($rules as $rule) {
                 [$ruleName, $param] = str_contains($rule, ':') ? explode(':', $rule, 2) : [$rule, null];
@@ -56,14 +61,61 @@ class Validator
                     'uuid' => $this->validateUuid($field, $value),
                     'string' => $this->validateString($field, $value),
                     'int', 'integer' => $this->validateInteger($field, $value),
-                    'min' => $this->validateMin($field, $value, (int)$param),
-                    'max' => $this->validateMax($field, $value, (int)$param),
+                    'min' => $this->validateMin($field, $value, (int)$param, $isNumericRule),
+                    'max' => $this->validateMax($field, $value, (int)$param, $isNumericRule),
                     'in' => $this->validateIn($field, $value, explode(',', (string)$param)),
                     'regex' => $this->validateRegex($field, $value, (string)$param),
                     default => null,
                 };
             }
         }
+    }
+
+    /**
+     * Split pipe-delimited validation rules without breaking alternation pipes inside regex:/.../ patterns.
+     */
+    private function parseRuleString(string $ruleSet): array
+    {
+        $rules = [];
+        $len = strlen($ruleSet);
+        $i = 0;
+
+        while ($i < $len) {
+            if (substr($ruleSet, $i, 6) === 'regex:') {
+                $delim = $ruleSet[$i + 6] ?? '';
+                if ($delim !== '') {
+                    $searchFrom = $i + 7;
+                    $endPos = false;
+                    while (($pos = strpos($ruleSet, $delim, $searchFrom)) !== false) {
+                        if ($ruleSet[$pos - 1] !== '\\') {
+                            $endPos = $pos;
+                            break;
+                        }
+                        $searchFrom = $pos + 1;
+                    }
+                    if ($endPos !== false) {
+                        $nextPipe = strpos($ruleSet, '|', $endPos + 1);
+                        if ($nextPipe === false) {
+                            $rules[] = substr($ruleSet, $i);
+                            break;
+                        }
+                        $rules[] = substr($ruleSet, $i, $nextPipe - $i);
+                        $i = $nextPipe + 1;
+                        continue;
+                    }
+                }
+            }
+
+            $nextPipe = strpos($ruleSet, '|', $i);
+            if ($nextPipe === false) {
+                $rules[] = substr($ruleSet, $i);
+                break;
+            }
+            $rules[] = substr($ruleSet, $i, $nextPipe - $i);
+            $i = $nextPipe + 1;
+        }
+
+        return array_values(array_filter($rules, static fn(string $r): bool => $r !== ''));
     }
 
     private function addError(string $field, string $message): void
@@ -104,25 +156,33 @@ class Validator
 
     private function validateInteger(string $field, mixed $value): void
     {
-        if ($value !== null && !filter_var($value, FILTER_VALIDATE_INT)) {
+        if ($value !== null && filter_var($value, FILTER_VALIDATE_INT) === false) {
             $this->addError($field, "The {$field} field must be an integer.");
         }
     }
 
-    private function validateMin(string $field, mixed $value, int $min): void
+    private function validateMin(string $field, mixed $value, int $min, bool $isNumericRule = false): void
     {
         if ($value !== null) {
-            $length = is_string($value) ? mb_strlen($value) : (is_numeric($value) ? (int)$value : count((array)$value));
+            if ($isNumericRule && is_numeric($value)) {
+                $length = (int)$value;
+            } else {
+                $length = is_string($value) ? mb_strlen($value) : (is_numeric($value) ? (int)$value : count((array)$value));
+            }
             if ($length < $min) {
                 $this->addError($field, "The {$field} field must be at least {$min}.");
             }
         }
     }
 
-    private function validateMax(string $field, mixed $value, int $max): void
+    private function validateMax(string $field, mixed $value, int $max, bool $isNumericRule = false): void
     {
         if ($value !== null) {
-            $length = is_string($value) ? mb_strlen($value) : (is_numeric($value) ? (int)$value : count((array)$value));
+            if ($isNumericRule && is_numeric($value)) {
+                $length = (int)$value;
+            } else {
+                $length = is_string($value) ? mb_strlen($value) : (is_numeric($value) ? (int)$value : count((array)$value));
+            }
             if ($length > $max) {
                 $this->addError($field, "The {$field} field may not be greater than {$max}.");
             }

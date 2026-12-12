@@ -44,10 +44,23 @@ class Translator
 
     private function getLine(string $locale, string $file, string $item): ?string
     {
+        if (!preg_match('/^[a-zA-Z0-9_-]{1,16}$/', $locale) || !preg_match('/^[a-zA-Z0-9_-]+$/', $file)) {
+            throw new \InvalidArgumentException('Invalid localization namespace or locale.');
+        }
+
         if (!isset($this->loaded[$locale][$file])) {
+            $baseReal = realpath($this->langPath);
             $path = "{$this->langPath}/{$locale}/{$file}.php";
-            if (file_exists($path)) {
-                $this->loaded[$locale][$file] = require $path;
+            $realPath = realpath($path);
+            if (
+                $baseReal !== false
+                && $realPath !== false
+                && !is_link($path)
+                && str_starts_with($realPath, $baseReal . DIRECTORY_SEPARATOR)
+                && is_file($realPath)
+            ) {
+                $loaded = require $realPath;
+                $this->loaded[$locale][$file] = is_array($loaded) ? $loaded : [];
             } else {
                 $this->loaded[$locale][$file] = [];
             }

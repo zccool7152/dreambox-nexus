@@ -16,19 +16,19 @@ class RoleManager
         ],
         'SecurityOfficer' => [
             'description' => 'SecOps administration, MFA resets, account lockouts, and audit monitoring.',
-            'permissions' => ['users.manage', 'users.view', 'roles.view', 'groups.view', 'audit.view', 'compliance.view', 'mail.access'],
+            'permissions' => ['users.manage', 'users.view', 'roles.view', 'groups.view', 'audit.view', 'compliance.view', 'server.security.view', 'mail.access', 'inquiries.manage', 'pm.projects.view', 'pm.tasks.view', 'pm.agents.manage'],
         ],
         'ComplianceAuditor' => [
             'description' => 'Read-only access to regulatory compliance matrices, audit logs, and reports.',
-            'permissions' => ['users.view', 'audit.view', 'compliance.view', 'compliance.export'],
+            'permissions' => ['users.view', 'audit.view', 'compliance.view', 'compliance.export', 'server.security.view', 'pm.projects.view', 'pm.tasks.view'],
         ],
         'Developer' => [
             'description' => 'API contract explorer, telemetry monitoring, and queue job management.',
-            'permissions' => ['routes.view', 'telemetry.view', 'jobs.manage'],
+            'permissions' => ['routes.view', 'telemetry.view', 'jobs.manage', 'pm.projects.view', 'pm.projects.create', 'pm.projects.update', 'pm.tasks.view', 'pm.tasks.manage', 'pm.agents.manage'],
         ],
         'Member' => [
             'description' => 'Standard authenticated identity.',
-            'permissions' => ['profile.manage'],
+            'permissions' => ['profile.manage', 'pm.projects.view', 'pm.tasks.view', 'pm.tasks.manage'],
         ],
     ];
 
@@ -43,10 +43,19 @@ class RoleManager
         'audit.export' => 'Export signed audit compliance packages.',
         'compliance.manage' => 'Execute compliance verification runs.',
         'compliance.view' => 'View regulatory framework breakdown HUD.',
+        'server.security.view' => 'Inspect host server security posture, hardening audits, and listening network ports.',
         'routes.view' => 'Inspect active route registry.',
         'telemetry.view' => 'View SecOps vital telemetry.',
         'jobs.manage' => 'Dispatch and retry asynchronous jobs.',
         'mail.access' => 'Provision and access Dreambox Nexus Webmail client and ephemeral reader jail.',
+        'inquiries.manage' => 'Inspect, decrypt, and triage encrypted executive briefing inquiries.',
+        'pm.projects.view' => 'View accessible Nexus PM project workspaces.',
+        'pm.projects.create' => 'Create new Nexus PM project workspaces.',
+        'pm.projects.update' => 'Modify Nexus PM project settings, workflow columns, and members.',
+        'pm.projects.delete' => 'Archive or soft-delete Nexus PM project workspaces.',
+        'pm.tasks.view' => 'View Nexus PM tasks, boards, and backlogs.',
+        'pm.tasks.manage' => 'Create, update, transition, and assign Nexus PM tasks.',
+        'pm.agents.manage' => 'Provision scoped AI agent tokens, policies, and task leases.',
         'profile.manage' => 'Update personal credentials and MFA tokens.',
     ];
 

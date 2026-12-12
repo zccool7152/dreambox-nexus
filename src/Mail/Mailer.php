@@ -21,6 +21,7 @@ class Mailer
     private ?string $encryption;
     private string $fromAddress;
     private string $fromName;
+    private bool $allowSelfSigned;
 
     public function __construct(
         string $host = '127.0.0.1',
@@ -29,7 +30,8 @@ class Mailer
         ?string $password = null,
         ?string $encryption = null,
         string $fromAddress = 'nexus@nexus.local',
-        string $fromName = 'Dreambox Nexus'
+        string $fromName = 'Dreambox Nexus',
+        bool $allowSelfSigned = false
     ) {
         $this->host = $host;
         $this->port = $port;
@@ -37,10 +39,11 @@ class Mailer
         $this->password = $password;
         $this->encryption = $encryption;
         $this->fromAddress = $this->sanitizeHeader($fromAddress);
-        if (!filter_var($this->fromAddress, FILTER_VALIDATE_EMAIL)) {
+        if (!$this->isStrictEmail($this->fromAddress)) {
             throw new InvalidArgumentException("Invalid sender email address: '{$this->fromAddress}'");
         }
-        $this->fromName = $this->sanitizeHeader($fromName);
+        $this->fromName = $this->sanitizeDisplayName($fromName);
+        $this->allowSelfSigned = $allowSelfSigned;
     }
 
     public function send(string $to, string $subject, string $htmlBody, string $textBody = ''): bool
@@ -50,7 +53,7 @@ class Mailer
         $safeHtmlBody = str_replace("\0", '', $htmlBody);
         $safeTextBody = str_replace("\0", '', $textBody);
 
-        if (!filter_var($safeTo, FILTER_VALIDATE_EMAIL)) {
+        if (!$this->isStrictEmail($safeTo)) {
             throw new InvalidArgumentException("Invalid recipient email address: '{$safeTo}'");
         }
 
@@ -58,9 +61,10 @@ class Mailer
             throw new RuntimeException('SMTP host and port must be configured.');
         }
 
+        $encodedFromName = '=?UTF-8?B?' . base64_encode($this->fromName) . '?=';
         $headers = [
             'MIME-Version: 1.0',
-            "From: {$this->fromName} <{$this->fromAddress}>",
+            "From: {$encodedFromName} <{$this->fromAddress}>",
             "Reply-To: {$this->fromAddress}",
             'X-Mailer: Dreambox Nexus Core',
         ];
@@ -91,19 +95,23 @@ class Mailer
     private function sendSmtp(string $to, string $subject, string $htmlBody, array $headers): bool
     {
         $remote = ($this->encryption === 'ssl' ? 'ssl://' : 'tcp://') . $this->host . ':' . $this->port;
-        $context = stream_context_create([
-            'ssl' => [
-                'verify_peer' => true,
-                'verify_peer_name' => true,
-                'allow_self_signed' => false,
-            ],
-        ]);
-        $socket = @stream_socket_client($remote, $errno, $errstr, 3, STREAM_CLIENT_CONNECT, $context);
+        $sslContext = [
+            'verify_peer' => true,
+            'verify_peer_name' => true,
+            'allow_self_signed' => false,
+        ];
+        if ($this->allowSelfSigned) {
+            $sslContext['verify_peer'] = false;
+            $sslContext['verify_peer_name'] = false;
+            $sslContext['allow_self_signed'] = true;
+        }
+        $context = stream_context_create(['ssl' => $sslContext]);
+        $socket = @stream_socket_client($remote, $errno, $errstr, 4, STREAM_CLIENT_CONNECT, $context);
         if ($socket === false) {
             return false;
         }
 
-        stream_set_timeout($socket, 3);
+        stream_set_timeout($socket, 4);
 
         try {
             if (!$this->expectSmtpCode($socket, 220)) {
@@ -129,14 +137,21 @@ class Mailer
             }
 
             if ($this->username !== null && $this->username !== '' && strtolower($this->username) !== 'null') {
-                if (!$this->smtpCommand($socket, 'AUTH LOGIN', 334)) {
-                    return false;
+                if (!in_array($enc, ['ssl', 'tls', 'starttls'], true)) {
+                    throw new RuntimeException('SMTP authentication requires TLS or STARTTLS encryption.');
                 }
-                if (!$this->smtpCommand($socket, base64_encode($this->username), 334)) {
-                    return false;
-                }
-                if (!$this->smtpCommand($socket, base64_encode((string)$this->password), 235)) {
-                    return false;
+                if ($this->smtpCommand($socket, 'AUTH LOGIN', 334)) {
+                    if (!$this->smtpCommand($socket, base64_encode($this->username), 334)) {
+                        return false;
+                    }
+                    if (!$this->smtpCommand($socket, base64_encode((string)$this->password), 235)) {
+                        return false;
+                    }
+                } else {
+                    $plainPayload = base64_encode("\0" . $this->username . "\0" . (string)$this->password);
+                    if (!$this->smtpCommand($socket, "AUTH PLAIN {$plainPayload}", 235)) {
+                        return false;
+                    }
                 }
             }
 
@@ -180,17 +195,191 @@ class Mailer
 
     private function expectSmtpCode(mixed $socket, int $expectedCode): bool
     {
-        $response = '';
+        $lastLine = '';
         while (($line = fgets($socket, 515)) !== false) {
-            $response .= $line;
+            $lastLine = $line;
             if (strlen($line) < 4 || $line[3] === ' ') {
                 break;
             }
         }
-        if ($response === '') {
+        if ($lastLine === '') {
             return false;
         }
-        return (int)substr($response, 0, 3) === $expectedCode;
+        return (int)substr($lastLine, 0, 3) === $expectedCode;
+    }
+
+    /**
+     * Send email using a configured external mail account's SMTP credentials.
+     *
+     * @param array<string, mixed> $account
+     * @param string $to
+     * @param string $subject
+     * @param string $htmlBody
+     * @param string $textBody
+     * @return bool
+     */
+    public static function sendViaAccount(
+        array $account,
+        string $to,
+        string $subject,
+        string $htmlBody,
+        string $textBody = ''
+    ): bool {
+        $host = (string)($account['smtp_host'] ?? '');
+        $port = (int)($account['smtp_port'] ?? 587);
+        $enc = (string)($account['smtp_encryption'] ?? 'tls');
+        $user = (string)($account['smtp_username'] ?? '');
+        $pass = (string)($account['smtp_password'] ?? '');
+        $fromEmail = (string)($account['email_address'] ?? '');
+        $fromName = (string)($account['from_name'] ?? ($account['name'] ?? 'Dreambox Nexus'));
+        $allowSelfSigned = !empty($account['allow_self_signed']);
+
+        $customMailer = new self(
+            $host,
+            $port,
+            $user !== '' ? $user : null,
+            $pass !== '' ? $pass : null,
+            $enc,
+            $fromEmail,
+            $fromName,
+            $allowSelfSigned
+        );
+
+        return $customMailer->send($to, $subject, $htmlBody, $textBody);
+    }
+
+    /**
+     * Test SMTP socket connection and authentication handshake for an external account.
+     *
+     * @param array<string, mixed> $account
+     * @return array{success: bool, message: string}
+     */
+    public static function testSmtpConnection(array $account): array
+    {
+        $host = (string)($account['smtp_host'] ?? '');
+        $port = (int)($account['smtp_port'] ?? 587);
+        $enc = strtolower((string)($account['smtp_encryption'] ?? 'tls'));
+        $user = (string)($account['smtp_username'] ?? '');
+        $pass = (string)($account['smtp_password'] ?? '');
+        $allowSelfSigned = !empty($account['allow_self_signed']);
+
+        if ($host === '' || $port <= 0) {
+            return ['success' => false, 'message' => 'SMTP host and port must be specified.'];
+        }
+
+        if ($user !== '' && !in_array($enc, ['ssl', 'tls', 'starttls'], true)) {
+            return ['success' => false, 'message' => 'SMTP authentication requires TLS (STARTTLS) or SSL encryption.'];
+        }
+
+        $remote = ($enc === 'ssl' ? 'ssl://' : 'tcp://') . $host . ':' . $port;
+        $context = stream_context_create([
+            'ssl' => [
+                'verify_peer' => !$allowSelfSigned,
+                'verify_peer_name' => !$allowSelfSigned,
+                'allow_self_signed' => $allowSelfSigned,
+            ],
+        ]);
+
+        $errno = 0;
+        $errstr = '';
+        $socket = @stream_socket_client($remote, $errno, $errstr, 4, STREAM_CLIENT_CONNECT, $context);
+        if ($socket === false) {
+            return ['success' => false, 'message' => "Connection failed: {$errstr} ({$errno})"];
+        }
+
+        stream_set_timeout($socket, 4);
+
+        try {
+            $lastLine = '';
+            while (($line = fgets($socket, 515)) !== false) {
+                $lastLine = $line;
+                if (strlen($line) < 4 || $line[3] === ' ') {
+                    break;
+                }
+            }
+            if ((int)substr($lastLine, 0, 3) !== 220) {
+                return ['success' => false, 'message' => "Unexpected greeting: {$lastLine}"];
+            }
+
+            fwrite($socket, "EHLO localhost\r\n");
+            $ehloResp = '';
+            while (($line = fgets($socket, 515)) !== false) {
+                $ehloResp = $line;
+                if (strlen($line) < 4 || $line[3] === ' ') {
+                    break;
+                }
+            }
+            if ((int)substr($ehloResp, 0, 3) !== 250) {
+                return ['success' => false, 'message' => "EHLO rejected: {$ehloResp}"];
+            }
+
+            if (in_array($enc, ['tls', 'starttls'], true)) {
+                fwrite($socket, "STARTTLS\r\n");
+                $stlsResp = fgets($socket, 515);
+                if ((int)substr((string)$stlsResp, 0, 3) !== 220) {
+                    return ['success' => false, 'message' => "STARTTLS rejected: {$stlsResp}"];
+                }
+                $crypto = @stream_socket_enable_crypto(
+                    $socket,
+                    true,
+                    STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT | STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT
+                );
+                if (!$crypto) {
+                    return ['success' => false, 'message' => 'TLS crypto handshake failed after STARTTLS.'];
+                }
+                fwrite($socket, "EHLO localhost\r\n");
+                while (($line = fgets($socket, 515)) !== false) {
+                    if (strlen($line) < 4 || $line[3] === ' ') {
+                        break;
+                    }
+                }
+            }
+
+            if ($user !== '') {
+                fwrite($socket, "AUTH LOGIN\r\n");
+                $authPrompt = fgets($socket, 515);
+                if ((int)substr((string)$authPrompt, 0, 3) === 334) {
+                    fwrite($socket, base64_encode($user) . "\r\n");
+                    $userPrompt = fgets($socket, 515);
+                    if ((int)substr((string)$userPrompt, 0, 3) !== 334) {
+                        return ['success' => false, 'message' => "Username rejected: {$userPrompt}"];
+                    }
+                    fwrite($socket, base64_encode($pass) . "\r\n");
+                    $passPrompt = fgets($socket, 515);
+                    if ((int)substr((string)$passPrompt, 0, 3) !== 235) {
+                        return ['success' => false, 'message' => "Authentication failed: {$passPrompt}"];
+                    }
+                } else {
+                    $plainPayload = base64_encode("\0" . $user . "\0" . $pass);
+                    fwrite($socket, "AUTH PLAIN {$plainPayload}\r\n");
+                    $plainPrompt = fgets($socket, 515);
+                    if ((int)substr((string)$plainPrompt, 0, 3) !== 235) {
+                        return ['success' => false, 'message' => "SMTP authentication failed: {$authPrompt} / {$plainPrompt}"];
+                    }
+                }
+            }
+
+            fwrite($socket, "QUIT\r\n");
+            return ['success' => true, 'message' => 'SMTP connection and authentication successful.'];
+        } catch (\Throwable $e) {
+            return ['success' => false, 'message' => $e->getMessage()];
+        } finally {
+            @fclose($socket);
+        }
+    }
+
+    private function isStrictEmail(string $email): bool
+    {
+        if (preg_match('/[<>"\\\\,\s]/', $email)) {
+            return false;
+        }
+        return filter_var($email, FILTER_VALIDATE_EMAIL) !== false;
+    }
+
+    private function sanitizeDisplayName(string $name): string
+    {
+        $clean = str_replace(['<', '>', '"', '\\', ',', ';'], '', $this->sanitizeHeader($name));
+        return $clean !== '' ? $clean : 'Dreambox Nexus';
     }
 
     private function sanitizeHeader(string $value): string

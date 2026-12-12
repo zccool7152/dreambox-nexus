@@ -46,8 +46,17 @@ class MailRepository
     {
         $uid = function_exists('posix_geteuid') ? (string)posix_geteuid() : 'default';
         $fallbackDir = rtrim(sys_get_temp_dir(), '/') . '/nexus_mail_' . $uid;
+        if (is_link($fallbackDir)) {
+            throw new RuntimeException('Insecure symlink detected in fallback mail store directory.');
+        }
         if (!is_dir($fallbackDir)) {
             @mkdir($fallbackDir, 0700, true);
+        }
+        if (function_exists('posix_geteuid')) {
+            $owner = @fileowner($fallbackDir);
+            if ($owner !== false && $owner !== posix_geteuid()) {
+                throw new RuntimeException('Fallback mail store directory is not owned by the current process user.');
+            }
         }
         @chmod($fallbackDir, 0700);
         return $fallbackDir;
@@ -119,15 +128,12 @@ class MailRepository
     {
         if ($this->isMongo()) {
             $doc = $this->db->mongoFindOne('mailboxes', ['user_id' => $userId]);
-            if ($doc) {
-                return $this->normalizeMailbox($doc);
-            }
-        } elseif ($this->isSqlAlive()) {
+            return $doc ? $this->normalizeMailbox($doc) : null;
+        }
+        if ($this->isSqlAlive()) {
             try {
                 $row = $this->db->fetch('SELECT * FROM mailboxes WHERE user_id = ? LIMIT 1', [$userId]);
-                if ($row) {
-                    return $this->normalizeMailbox($row);
-                }
+                return $row ? $this->normalizeMailbox($row) : null;
             } catch (\Throwable) {}
         }
 
@@ -149,15 +155,12 @@ class MailRepository
 
         if ($this->isMongo()) {
             $doc = $this->db->mongoFindOne('mailboxes', ['address' => $address]);
-            if ($doc) {
-                return $this->normalizeMailbox($doc);
-            }
-        } elseif ($this->isSqlAlive()) {
+            return $doc ? $this->normalizeMailbox($doc) : null;
+        }
+        if ($this->isSqlAlive()) {
             try {
                 $row = $this->db->fetch('SELECT * FROM mailboxes WHERE address = ? LIMIT 1', [$address]);
-                if ($row) {
-                    return $this->normalizeMailbox($row);
-                }
+                return $row ? $this->normalizeMailbox($row) : null;
             } catch (\Throwable) {}
         }
 
@@ -331,15 +334,22 @@ class MailRepository
         return null;
     }
 
-    public function saveMessage(array $message): array
+    public function saveMessage(array $message, ?array $precomputedScan = null): array
     {
-        $scanner = new MailScanner();
-        $scan = $scanner->scan(
-            (string)($message['subject'] ?? ''),
-            (string)($message['body_text'] ?? ''),
-            (string)($message['body_html'] ?? ''),
-            (array)($message['attachments'] ?? [])
-        );
+        if (
+            is_array($precomputedScan)
+            && isset($precomputedScan['status'], $precomputedScan['sanitized_html'], $precomputedScan['threats'], $precomputedScan['scanned_at'])
+        ) {
+            $scan = $precomputedScan;
+        } else {
+            $scanner = new MailScanner();
+            $scan = $scanner->scan(
+                (string)($message['subject'] ?? ''),
+                (string)($message['body_text'] ?? ''),
+                (string)($message['body_html'] ?? ''),
+                (array)($message['attachments'] ?? [])
+            );
+        }
 
         $messageId = (string)($message['id'] ?? ('msg_' . bin2hex(random_bytes(8))));
         $ownerUserId = (string)($message['owner_user_id'] ?? '');
@@ -367,6 +377,14 @@ class MailRepository
             'scan_threats' => $scan['threats'],
             'spam_score' => (float)($scan['spam_score'] ?? 0.0),
             'spam_action' => (string)($scan['spam_action'] ?? 'no action'),
+            'account_id' => !empty($message['account_id']) ? (string)$message['account_id'] : null,
+            'is_external' => !empty($message['is_external']),
+            'ext_v' => (int)($message['ext_v'] ?? 0),
+            'auth_results' => self::normalizeAuthResults(
+                $message['auth_results'] ?? [],
+                empty($message['is_external']),
+                strtolower(trim((string)($message['from_address'] ?? '')))
+            ),
             'scanned_at' => $scan['scanned_at'],
             'created_at' => (string)($message['created_at'] ?? gmdate('Y-m-d H:i:s')),
         ];
@@ -374,7 +392,10 @@ class MailRepository
         $this->withStoreLock('messages.json', function (array $messages) use ($record): array {
             $replaced = false;
             foreach ($messages as $i => $existing) {
-                if (($existing['id'] ?? '') === $record['id']) {
+                if (
+                    ($existing['id'] ?? '') === $record['id']
+                    && ($existing['owner_user_id'] ?? '') === $record['owner_user_id']
+                ) {
                     $messages[$i] = $record;
                     $replaced = true;
                     break;
@@ -418,7 +439,9 @@ class MailRepository
                         $record['created_at'],
                     ]
                 );
-            } catch (\Throwable) {}
+            } catch (\Throwable $e) {
+                (new \Nexus\Core\Logger())->error('SQL mail_messages save failed: ' . $e->getMessage(), ['id' => $record['id']]);
+            }
         }
 
         return $this->normalizeMessage($record);
@@ -577,15 +600,12 @@ class MailRepository
     {
         if ($this->isMongo()) {
             $docs = $this->db->mongoFind('mail_messages', ['owner_user_id' => $userId], ['sort' => ['created_at' => -1]]);
-            if (!empty($docs)) {
-                return array_map([$this, 'normalizeMessage'], $docs);
-            }
-        } elseif ($this->isSqlAlive()) {
+            return array_map([$this, 'normalizeMessage'], $docs);
+        }
+        if ($this->isSqlAlive()) {
             try {
                 $rows = $this->db->fetchAll('SELECT * FROM mail_messages WHERE owner_user_id = ? ORDER BY created_at DESC', [$userId]);
-                if (!empty($rows)) {
-                    return array_map([$this, 'normalizeMessage'], $rows);
-                }
+                return array_map([$this, 'normalizeMessage'], $rows);
             } catch (\Throwable) {}
         }
 
@@ -650,9 +670,61 @@ class MailRepository
             'scan_threats' => $threats,
             'spam_score' => (float)($m['spam_score'] ?? 0.0),
             'spam_action' => (string)($m['spam_action'] ?? 'no action'),
+            'account_id' => !empty($m['account_id']) ? (string)$m['account_id'] : null,
+            'is_external' => !empty($m['is_external']),
+            'ext_v' => (int)($m['ext_v'] ?? 0),
+            'auth_results' => self::normalizeAuthResults(
+                $m['auth_results'] ?? [],
+                empty($m['is_external']),
+                strtolower(trim((string)($m['from_address'] ?? '')))
+            ),
             'scanned_at' => (string)($m['scanned_at'] ?? ''),
             'created_at' => (string)($m['created_at'] ?? ''),
         ];
+    }
+
+    /**
+     * Normalize SPF/DKIM/DMARC authentication results on a message record.
+     *
+     * @return array{spf: string, dkim: string, dmarc: string, sender_verified: bool, internal: bool}
+     */
+    public static function normalizeAuthResults(mixed $rawAuth, bool $isInternalMessage = false, string $fromAddress = ''): array
+    {
+        $arr = is_string($rawAuth) ? (json_decode($rawAuth, true) ?: []) : self::toArrayRecursive($rawAuth);
+        if (!is_array($arr)) {
+            $arr = [];
+        }
+
+        $spf = strtolower(trim((string)($arr['spf'] ?? 'none')));
+        $dkim = strtolower(trim((string)($arr['dkim'] ?? 'none')));
+        $dmarc = strtolower(trim((string)($arr['dmarc'] ?? 'none')));
+        $localDomain = '@' . strtolower(self::getMailDomain());
+        $isNativeInternal = $isInternalMessage && $fromAddress !== '' && str_ends_with(strtolower($fromAddress), $localDomain);
+        $cryptoVerified = ($dmarc === 'pass') || ($spf === 'pass' && $dkim === 'pass');
+
+        return [
+            'spf' => $spf !== '' ? $spf : 'none',
+            'dkim' => $dkim !== '' ? $dkim : 'none',
+            'dmarc' => $dmarc !== '' ? $dmarc : 'none',
+            'sender_verified' => $isNativeInternal || $cryptoVerified,
+            'internal' => $isNativeInternal,
+        ];
+    }
+
+    /**
+     * Enforce cryptographic sender authentication: only treat external senders as verified if they pass
+     * DMARC (dmarc=pass) OR both SPF+DKIM (spf=pass && dkim=pass), or native internal @MAIL_DOMAIN delivery.
+     */
+    public function isMessageSenderVerified(array $message): bool
+    {
+        $fromAddress = strtolower(trim((string)($message['from_address'] ?? '')));
+        if (empty($message['is_external'])) {
+            $localDomain = '@' . strtolower(self::getMailDomain());
+            return $fromAddress !== '' && str_ends_with($fromAddress, $localDomain);
+        }
+
+        $auth = self::normalizeAuthResults($message['auth_results'] ?? [], false, $fromAddress);
+        return ($auth['dmarc'] === 'pass') || ($auth['spf'] === 'pass' && $auth['dkim'] === 'pass');
     }
 
     private static function toArrayRecursive(mixed $value): mixed
@@ -674,16 +746,30 @@ class MailRepository
     private function getCrypto(): Crypto
     {
         $raw = (string)Env::get('APP_KEY', '');
-        if (str_starts_with($raw, 'base64:')) {
-            $decoded = base64_decode(substr($raw, 7), true);
-            if ($decoded !== false && strlen($decoded) >= 32) {
-                return new Crypto($raw);
-            }
+        if (trim($raw) === '') {
+            throw new RuntimeException('APP_KEY must be configured for Webmail encryption.');
         }
-        $derived = strlen($raw) >= 32
-            ? $raw
-            : hash('sha256', $raw !== '' ? $raw : 'dreambox_nexus_mail_dev_fallback_key', true);
-        return new Crypto('base64:' . base64_encode($derived));
+        return Crypto::fromMasterKey($raw, 'nexus-mail-v1');
+    }
+
+    private function getLegacyCrypto(): ?Crypto
+    {
+        $raw = (string)Env::get('APP_KEY', '');
+        if (trim($raw) === '') {
+            return null;
+        }
+        try {
+            if (str_starts_with($raw, 'base64:')) {
+                $decoded = base64_decode(substr($raw, 7), true);
+                if ($decoded !== false && strlen($decoded) >= 32) {
+                    return new Crypto($raw);
+                }
+            }
+            $derived = strlen($raw) >= 32 ? $raw : hash('sha256', $raw, true);
+            return new Crypto('base64:' . base64_encode($derived));
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     private function encryptField(string $plaintext, string $aad): string
@@ -696,9 +782,17 @@ class MailRepository
         if (!str_starts_with($value, 'enc:v1:')) {
             return $value;
         }
+        $payload = substr($value, 7);
         try {
-            return $this->getCrypto()->decrypt(substr($value, 7), $aad);
+            return $this->getCrypto()->decrypt($payload, $aad);
         } catch (\Throwable) {
+            $legacy = $this->getLegacyCrypto();
+            if ($legacy !== null) {
+                try {
+                    return $legacy->decrypt($payload, $aad);
+                } catch (\Throwable) {}
+            }
+            (new \Nexus\Core\Logger())->warning('MailRepository AEAD decryption failed for message field.', ['aad' => $aad]);
             return '';
         }
     }
@@ -718,6 +812,543 @@ class MailRepository
                 ],
             ]);
         } catch (\Throwable) {}
+    }
+
+    /**
+     * Save or update an external mail account (SMTP / IMAP / POP3) for a user.
+     * All credentials are encrypted at rest with AES-256-GCM authenticated data.
+     *
+     * @param string $userId
+     * @param array<string, mixed> $data
+     * @return array<string, mixed>
+     */
+    public function saveAccount(string $userId, array $data): array
+    {
+        $id = !empty($data['id']) ? (string)$data['id'] : 'acc_' . bin2hex(random_bytes(8));
+        $name = trim((string)($data['name'] ?? 'External Account'));
+        $email = strtolower(trim((string)($data['email_address'] ?? '')));
+        $fromName = trim((string)($data['from_name'] ?? $name));
+
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            throw new InvalidArgumentException("Invalid external email address: '{$email}'");
+        }
+
+        $smtpHost = trim((string)($data['smtp_host'] ?? ''));
+        $smtpPort = (int)($data['smtp_port'] ?? 587);
+        $smtpEnc = strtolower(trim((string)($data['smtp_encryption'] ?? 'tls')));
+        $smtpUser = trim((string)($data['smtp_username'] ?? ''));
+        $smtpPass = (string)($data['smtp_password'] ?? '');
+
+        $incomingProto = strtolower(trim((string)($data['incoming_protocol'] ?? 'imap')));
+        if (!in_array($incomingProto, ['imap', 'pop3'], true)) {
+            $incomingProto = 'imap';
+        }
+        $incomingHost = trim((string)($data['incoming_host'] ?? ''));
+        $incomingPort = (int)($data['incoming_port'] ?? ($incomingProto === 'imap' ? 993 : 995));
+        $incomingEnc = strtolower(trim((string)($data['incoming_encryption'] ?? 'ssl')));
+        $incomingUser = trim((string)($data['incoming_username'] ?? ''));
+        $incomingPass = (string)($data['incoming_password'] ?? '');
+
+        if ($smtpHost === '') {
+            throw new InvalidArgumentException('SMTP host is required.');
+        }
+        if ($incomingHost === '') {
+            throw new InvalidArgumentException('Incoming mail host is required.');
+        }
+
+        // Fetch existing account if editing to preserve passwords when not provided
+        $existing = $this->getAccountById($userId, $id, true);
+
+        $aadSmtp = $id . '|' . $userId . '|smtp';
+        $aadIncoming = $id . '|' . $userId . '|incoming';
+
+        $encSmtpPass = $smtpPass !== ''
+            ? $this->encryptField($smtpPass, $aadSmtp)
+            : ($existing['smtp_password_encrypted'] ?? $this->encryptField('', $aadSmtp));
+
+        $encIncomingPass = $incomingPass !== ''
+            ? $this->encryptField($incomingPass, $aadIncoming)
+            : ($existing['incoming_password_encrypted'] ?? $this->encryptField('', $aadIncoming));
+
+        $now = gmdate('Y-m-d H:i:s');
+        $record = [
+            'id' => $id,
+            'user_id' => $userId,
+            'name' => $name !== '' ? $name : 'External Mail',
+            'email_address' => $email,
+            'from_name' => $fromName !== '' ? $fromName : $name,
+            'smtp_host' => $smtpHost,
+            'smtp_port' => $smtpPort > 0 ? $smtpPort : 587,
+            'smtp_encryption' => in_array($smtpEnc, ['none', 'ssl', 'tls'], true) ? $smtpEnc : 'tls',
+            'smtp_username' => $smtpUser,
+            'smtp_password_encrypted' => $encSmtpPass,
+            'incoming_protocol' => $incomingProto,
+            'incoming_host' => $incomingHost,
+            'incoming_port' => $incomingPort > 0 ? $incomingPort : 993,
+            'incoming_encryption' => in_array($incomingEnc, ['none', 'ssl', 'tls'], true) ? $incomingEnc : 'ssl',
+            'incoming_username' => $incomingUser,
+            'incoming_password_encrypted' => $encIncomingPass,
+            'allow_self_signed' => !empty($data['allow_self_signed']) ? 1 : 0,
+            'is_default' => !empty($data['is_default']) ? 1 : 0,
+            'last_synced_at' => $existing['last_synced_at'] ?? null,
+            'created_at' => $existing['created_at'] ?? $now,
+            'updated_at' => $now,
+        ];
+
+        // Store in JSON ledger
+        $this->withStoreLock('accounts.json', function (array $accounts) use ($userId, $record): array {
+            $updated = false;
+            foreach ($accounts as $i => $acc) {
+                if (($acc['id'] ?? '') === $record['id'] && ($acc['user_id'] ?? '') === $userId) {
+                    $accounts[$i] = $record;
+                    $updated = true;
+                    break;
+                }
+            }
+            if (!$updated) {
+                $accounts[] = $record;
+            }
+            return $accounts;
+        });
+
+        if ($this->isMongo()) {
+            $found = $this->db->mongoFindOne('mail_accounts', ['id' => $id, 'user_id' => $userId]);
+            if ($found !== null) {
+                $this->db->mongoUpdate('mail_accounts', ['id' => $id, 'user_id' => $userId], ['$set' => $record]);
+            } else {
+                $this->db->mongoInsert('mail_accounts', $record);
+            }
+        } elseif ($this->isSqlAlive()) {
+            try {
+                $exists = $this->db->fetch('SELECT id FROM mail_accounts WHERE id = ? AND user_id = ? LIMIT 1', [$id, $userId]);
+                if ($exists) {
+                    $this->db->execute(
+                        'UPDATE mail_accounts SET name = ?, email_address = ?, from_name = ?, smtp_host = ?, smtp_port = ?, smtp_encryption = ?, smtp_username = ?, smtp_password_encrypted = ?, incoming_protocol = ?, incoming_host = ?, incoming_port = ?, incoming_encryption = ?, incoming_username = ?, incoming_password_encrypted = ?, allow_self_signed = ?, is_default = ?, updated_at = ? WHERE id = ? AND user_id = ?',
+                        [
+                            $record['name'], $record['email_address'], $record['from_name'],
+                            $record['smtp_host'], $record['smtp_port'], $record['smtp_encryption'], $record['smtp_username'], $record['smtp_password_encrypted'],
+                            $record['incoming_protocol'], $record['incoming_host'], $record['incoming_port'], $record['incoming_encryption'], $record['incoming_username'], $record['incoming_password_encrypted'],
+                            $record['allow_self_signed'], $record['is_default'], $record['updated_at'], $id, $userId,
+                        ]
+                    );
+                } else {
+                    $this->db->execute(
+                        'INSERT INTO mail_accounts (id, user_id, name, email_address, from_name, smtp_host, smtp_port, smtp_encryption, smtp_username, smtp_password_encrypted, incoming_protocol, incoming_host, incoming_port, incoming_encryption, incoming_username, incoming_password_encrypted, allow_self_signed, is_default, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                        [
+                            $record['id'], $record['user_id'], $record['name'], $record['email_address'], $record['from_name'],
+                            $record['smtp_host'], $record['smtp_port'], $record['smtp_encryption'], $record['smtp_username'], $record['smtp_password_encrypted'],
+                            $record['incoming_protocol'], $record['incoming_host'], $record['incoming_port'], $record['incoming_encryption'], $record['incoming_username'], $record['incoming_password_encrypted'],
+                            $record['allow_self_signed'], $record['is_default'], $record['created_at'], $record['updated_at'],
+                        ]
+                    );
+                }
+            } catch (\Throwable) {}
+        }
+
+        return $this->normalizeAccount($record, false);
+    }
+
+    /**
+     * Retrieve all external mail accounts configured for a given user.
+     * Passwords remain masked unless explicitly queried via getAccountById.
+     *
+     * @param string $userId
+     * @return list<array<string, mixed>>
+     */
+    public function getAccounts(string $userId): array
+    {
+        $byId = [];
+        if ($this->isMongo()) {
+            $docs = $this->db->mongoFind('mail_accounts', ['user_id' => $userId]);
+            foreach ($docs as $doc) {
+                $norm = $this->normalizeAccount(self::toArrayRecursive($doc), false);
+                if ($norm['id'] !== '') {
+                    $byId[$norm['id']] = $norm;
+                }
+            }
+        } elseif ($this->isSqlAlive()) {
+            try {
+                $rows = $this->db->fetchAll('SELECT * FROM mail_accounts WHERE user_id = ? ORDER BY created_at ASC', [$userId]);
+                foreach ($rows as $row) {
+                    $norm = $this->normalizeAccount($row, false);
+                    if ($norm['id'] !== '') {
+                        $byId[$norm['id']] = $norm;
+                    }
+                }
+            } catch (\Throwable) {}
+        }
+
+        if ($byId === []) {
+            foreach ($this->readJsonStore('accounts.json') as $acc) {
+                if (($acc['user_id'] ?? '') === $userId) {
+                    $norm = $this->normalizeAccount($acc, false);
+                    if ($norm['id'] !== '') {
+                        $byId[$norm['id']] = $norm;
+                    }
+                }
+            }
+        }
+
+        return array_values($byId);
+    }
+
+    /**
+     * Retrieve a specific external mail account by ID for a user.
+     *
+     * @param string $userId
+     * @param string $id
+     * @param bool $includeDecryptedPasswords
+     * @return array<string, mixed>|null
+     */
+    public function getAccountById(string $userId, string $id, bool $includeDecryptedPasswords = false): ?array
+    {
+        $raw = null;
+        if ($this->isMongo()) {
+            $doc = $this->db->mongoFindOne('mail_accounts', ['id' => $id, 'user_id' => $userId]);
+            if ($doc !== null) {
+                $raw = self::toArrayRecursive($doc);
+            }
+        } elseif ($this->isSqlAlive()) {
+            try {
+                $row = $this->db->fetch('SELECT * FROM mail_accounts WHERE id = ? AND user_id = ? LIMIT 1', [$id, $userId]);
+                if ($row) {
+                    $raw = $row;
+                }
+            } catch (\Throwable) {}
+        }
+
+        if ($raw === null) {
+            foreach ($this->readJsonStore('accounts.json') as $acc) {
+                if (($acc['id'] ?? '') === $id && ($acc['user_id'] ?? '') === $userId) {
+                    $raw = $acc;
+                    break;
+                }
+            }
+        }
+
+        return $raw !== null ? $this->normalizeAccount($raw, $includeDecryptedPasswords) : null;
+    }
+
+    /**
+     * Delete an external mail account for a user.
+     */
+    public function deleteAccount(string $userId, string $id): bool
+    {
+        $this->withStoreLock('accounts.json', function (array $accounts) use ($userId, $id): array {
+            return array_values(array_filter($accounts, function (array $acc) use ($userId, $id): bool {
+                return !(($acc['id'] ?? '') === $id && ($acc['user_id'] ?? '') === $userId);
+            }));
+        });
+
+        if ($this->isMongo()) {
+            $this->db->mongoDelete('mail_accounts', ['id' => $id, 'user_id' => $userId]);
+        } elseif ($this->isSqlAlive()) {
+            try {
+                $this->db->execute('DELETE FROM mail_accounts WHERE id = ? AND user_id = ?', [$id, $userId]);
+            } catch (\Throwable) {}
+        }
+
+        return true;
+    }
+
+    /**
+     * Update last synchronization timestamp for an account.
+     */
+    public function updateAccountSyncTime(string $userId, string $id, ?string $syncTime = null): bool
+    {
+        $now = $syncTime ?? gmdate('Y-m-d H:i:s');
+        $this->withStoreLock('accounts.json', function (array $accounts) use ($userId, $id, $now): array {
+            foreach ($accounts as $i => $acc) {
+                if (($acc['id'] ?? '') === $id && ($acc['user_id'] ?? '') === $userId) {
+                    $accounts[$i]['last_synced_at'] = $now;
+                    break;
+                }
+            }
+            return $accounts;
+        });
+
+        if ($this->isMongo()) {
+            $this->db->mongoUpdate('mail_accounts', ['id' => $id, 'user_id' => $userId], ['$set' => ['last_synced_at' => $now]]);
+        } elseif ($this->isSqlAlive()) {
+            try {
+                $this->db->execute('UPDATE mail_accounts SET last_synced_at = ? WHERE id = ? AND user_id = ?', [$now, $id, $userId]);
+            } catch (\Throwable) {}
+        }
+
+        return true;
+    }
+
+    /**
+     * Normalize an account array, stripping raw ciphertexts and decrypting on demand.
+     */
+    private function normalizeAccount(array $record, bool $includeDecrypted = false): array
+    {
+        $id = (string)($record['id'] ?? '');
+        $userId = (string)($record['user_id'] ?? '');
+        $aadSmtp = $id . '|' . $userId . '|smtp';
+        $aadIncoming = $id . '|' . $userId . '|incoming';
+
+        $encSmtp = (string)($record['smtp_password_encrypted'] ?? '');
+        $encIncoming = (string)($record['incoming_password_encrypted'] ?? '');
+
+        $result = [
+            'id' => $id,
+            'user_id' => $userId,
+            'name' => (string)($record['name'] ?? ''),
+            'email_address' => (string)($record['email_address'] ?? ''),
+            'from_name' => (string)($record['from_name'] ?? ($record['name'] ?? '')),
+            'smtp_host' => (string)($record['smtp_host'] ?? ''),
+            'smtp_port' => (int)($record['smtp_port'] ?? 587),
+            'smtp_encryption' => (string)($record['smtp_encryption'] ?? 'tls'),
+            'smtp_username' => (string)($record['smtp_username'] ?? ''),
+            'smtp_password_configured' => $encSmtp !== '',
+            'incoming_protocol' => (string)($record['incoming_protocol'] ?? 'imap'),
+            'incoming_host' => (string)($record['incoming_host'] ?? ''),
+            'incoming_port' => (int)($record['incoming_port'] ?? 993),
+            'incoming_encryption' => (string)($record['incoming_encryption'] ?? 'ssl'),
+            'incoming_username' => (string)($record['incoming_username'] ?? ''),
+            'incoming_password_configured' => $encIncoming !== '',
+            'allow_self_signed' => !empty($record['allow_self_signed']),
+            'is_default' => !empty($record['is_default']),
+            'last_synced_at' => $record['last_synced_at'] ?? null,
+            'created_at' => (string)($record['created_at'] ?? ''),
+            'updated_at' => (string)($record['updated_at'] ?? ''),
+        ];
+
+        if ($includeDecrypted) {
+            $result['smtp_password_encrypted'] = $encSmtp;
+            $result['incoming_password_encrypted'] = $encIncoming;
+            $result['smtp_password'] = $encSmtp !== '' ? $this->decryptField($encSmtp, $aadSmtp) : '';
+            $result['incoming_password'] = $encIncoming !== '' ? $this->decryptField($encIncoming, $aadIncoming) : '';
+        }
+
+        return $result;
+    }
+
+    /**
+     * Normalize and strictly validate a trusted sender pattern (exact email or *@domain.tld wildcard).
+     */
+    public static function normalizeTrustedPattern(string $rawPattern): string
+    {
+        $p = strtolower(trim($rawPattern, " \t\n\r\0\x0B<>"));
+        if ($p === '' || strlen($p) > 254 || str_contains($p, '..')) {
+            return '';
+        }
+
+        if (filter_var($p, FILTER_VALIDATE_EMAIL)) {
+            $domain = substr(strrchr($p, '@') ?: '', 1);
+            if ($domain !== '' && !filter_var($domain, FILTER_VALIDATE_IP)) {
+                return $p;
+            }
+            return '';
+        }
+
+        $domain = '';
+        if (str_starts_with($p, '*@')) {
+            $domain = substr($p, 2);
+        } elseif (str_starts_with($p, '@')) {
+            $domain = substr($p, 1);
+        } elseif (!str_contains($p, '@') && !str_contains($p, '*')) {
+            $domain = $p;
+        }
+
+        if (
+            $domain === ''
+            || !str_contains($domain, '.')
+            || filter_var($domain, FILTER_VALIDATE_IP) !== false
+            || !preg_match('/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/', $domain)
+        ) {
+            return '';
+        }
+
+        return '*@' . $domain;
+    }
+
+    /**
+     * List all trusted sender patterns configured for a given user.
+     *
+     * @return list<array{id: string, user_id: string, pattern: string, created_at: string}>
+     */
+    public function getTrustedSenders(string $userId): array
+    {
+        $byId = [];
+        if ($this->isMongo()) {
+            $docs = $this->db->mongoFind('mail_trusted_senders', ['user_id' => $userId], ['sort' => ['pattern' => 1]]);
+            foreach ($docs as $doc) {
+                $r = self::toArrayRecursive($doc);
+                $id = (string)($r['id'] ?? '');
+                $pat = (string)($r['pattern'] ?? '');
+                if ($id !== '' && $pat !== '') {
+                    $byId[$id] = [
+                        'id' => $id,
+                        'user_id' => $userId,
+                        'pattern' => $pat,
+                        'created_at' => (string)($r['created_at'] ?? ''),
+                    ];
+                }
+            }
+        } elseif ($this->isSqlAlive()) {
+            try {
+                $rows = $this->db->fetchAll('SELECT * FROM mail_trusted_senders WHERE user_id = ? ORDER BY pattern ASC', [$userId]);
+                foreach ($rows as $row) {
+                    $id = (string)($row['id'] ?? '');
+                    $pat = (string)($row['pattern'] ?? '');
+                    if ($id !== '' && $pat !== '') {
+                        $byId[$id] = [
+                            'id' => $id,
+                            'user_id' => $userId,
+                            'pattern' => $pat,
+                            'created_at' => (string)($row['created_at'] ?? ''),
+                        ];
+                    }
+                }
+            } catch (\Throwable) {}
+        }
+
+        if ($byId === []) {
+            foreach ($this->readJsonStore('trusted_senders.json') as $row) {
+                if (($row['user_id'] ?? '') === $userId) {
+                    $id = (string)($row['id'] ?? '');
+                    $pat = (string)($row['pattern'] ?? '');
+                    if ($id !== '' && $pat !== '') {
+                        $byId[$id] = [
+                            'id' => $id,
+                            'user_id' => $userId,
+                            'pattern' => $pat,
+                            'created_at' => (string)($row['created_at'] ?? ''),
+                        ];
+                    }
+                }
+            }
+        }
+
+        $items = array_values($byId);
+        usort($items, static fn(array $a, array $b): int => strcmp($a['pattern'], $b['pattern']));
+        return $items;
+    }
+
+    /**
+     * Add an exact email or *@domain.tld wildcard rule to a user's trusted sender whitelist.
+     *
+     * @return array{id: string, user_id: string, pattern: string, created_at: string}
+     */
+    public function addTrustedSender(string $userId, string $rawPattern): array
+    {
+        $pattern = self::normalizeTrustedPattern($rawPattern);
+        if ($pattern === '') {
+            throw new InvalidArgumentException('Invalid trusted sender rule. Enter an email (orders@domain.com) or domain wildcard (*@domain.com).');
+        }
+
+        foreach ($this->getTrustedSenders($userId) as $existing) {
+            if (strtolower($existing['pattern']) === $pattern) {
+                return $existing;
+            }
+        }
+
+        $record = [
+            'id' => 'trs_' . bin2hex(random_bytes(8)),
+            'user_id' => $userId,
+            'pattern' => $pattern,
+            'created_at' => gmdate('Y-m-d H:i:s'),
+        ];
+
+        $this->withStoreLock('trusted_senders.json', function (array $entries) use ($userId, $pattern, $record): array {
+            foreach ($entries as $e) {
+                if (($e['user_id'] ?? '') === $userId && strtolower((string)($e['pattern'] ?? '')) === $pattern) {
+                    return $entries;
+                }
+            }
+            $entries[] = $record;
+            return $entries;
+        });
+
+        if ($this->isMongo()) {
+            $found = $this->db->mongoFindOne('mail_trusted_senders', ['user_id' => $userId, 'pattern' => $pattern]);
+            if ($found === null) {
+                $this->db->mongoInsert('mail_trusted_senders', $record);
+            } else {
+                $foundArr = self::toArrayRecursive($found);
+                $record['id'] = (string)($foundArr['id'] ?? $record['id']);
+            }
+        } elseif ($this->isSqlAlive()) {
+            try {
+                $exists = $this->db->fetch('SELECT * FROM mail_trusted_senders WHERE user_id = ? AND pattern = ? LIMIT 1', [$userId, $pattern]);
+                if (!$exists) {
+                    $this->db->execute(
+                        'INSERT INTO mail_trusted_senders (id, user_id, pattern, created_at) VALUES (?, ?, ?, ?)',
+                        [$record['id'], $userId, $pattern, $record['created_at']]
+                    );
+                } else {
+                    $record['id'] = (string)$exists['id'];
+                }
+            } catch (\Throwable) {}
+        }
+
+        return $record;
+    }
+
+    /**
+     * Remove a trusted sender rule owned by the user.
+     */
+    public function removeTrustedSender(string $userId, string $id): bool
+    {
+        $removed = false;
+        $this->withStoreLock('trusted_senders.json', function (array $entries) use ($userId, $id, &$removed): array {
+            return array_values(array_filter($entries, function (array $e) use ($userId, $id, &$removed): bool {
+                if (($e['user_id'] ?? '') === $userId && ($e['id'] ?? '') === $id) {
+                    $removed = true;
+                    return false;
+                }
+                return true;
+            }));
+        });
+
+        if ($this->isMongo()) {
+            $deletedCount = $this->db->mongoDelete('mail_trusted_senders', ['id' => $id, 'user_id' => $userId]);
+            if ($deletedCount > 0) {
+                $removed = true;
+            }
+        } elseif ($this->isSqlAlive()) {
+            try {
+                $affected = $this->db->execute('DELETE FROM mail_trusted_senders WHERE id = ? AND user_id = ?', [$id, $userId]);
+                if ($affected > 0) {
+                    $removed = true;
+                }
+            } catch (\Throwable) {}
+        }
+
+        return $removed;
+    }
+
+    /**
+     * Return the matching whitelist pattern if $fromAddress matches an exact email or *@domain rule, or null.
+     */
+    public function isSenderTrusted(string $userId, string $fromAddress): ?string
+    {
+        $raw = strtolower(trim($fromAddress));
+        if ($raw === '') {
+            return null;
+        }
+        if (preg_match('/<([^>]+)>/', $raw, $m)) {
+            $raw = trim($m[1]);
+        }
+        if (!filter_var($raw, FILTER_VALIDATE_EMAIL)) {
+            return null;
+        }
+
+        $domain = substr(strrchr($raw, '@') ?: '', 1);
+        $wildcardRule = null;
+        foreach ($this->getTrustedSenders($userId) as $rule) {
+            $pat = strtolower((string)($rule['pattern'] ?? ''));
+            if ($pat === $raw) {
+                return $pat;
+            }
+            if ($domain !== '' && $pat === '*@' . $domain) {
+                $wildcardRule = $pat;
+            }
+        }
+
+        return $wildcardRule;
     }
 
     /**
@@ -749,12 +1380,12 @@ class MailRepository
                     }
                 }
             } catch (\Throwable) {}
-        }
-
-        foreach ($this->readJsonStore('messages.json') as $rawMsg) {
-            $norm = $this->normalizeMessage($rawMsg);
-            if ($norm['id'] !== '' && !isset($byId[$norm['id']])) {
-                $byId[$norm['id']] = $norm;
+        } else {
+            foreach ($this->readJsonStore('messages.json') as $rawMsg) {
+                $norm = $this->normalizeMessage($rawMsg);
+                if ($norm['id'] !== '' && !isset($byId[$norm['id']])) {
+                    $byId[$norm['id']] = $norm;
+                }
             }
         }
 

@@ -184,13 +184,21 @@ class AuthController
             return Response::error('This account has been administratively suspended.', 403, 'ACCOUNT_SUSPENDED');
         }
 
-        $this->lockout->resetAttempts($email);
-
-        // 2FA Enforcement for Email logins
+        // Defer lockout reset until full MFA verification completes, and isolate pre-auth session state
         $this->session->start();
-        $this->session->set('pending_auth_user_id', $user['id']);
+        $this->session->regenerate();
+        $this->session->remove('pending_auth_user_id');
+        $this->session->remove('pending_2fa_setup_user_id');
+        $this->session->remove('pending_2fa_challenge_user_id');
+        $this->session->remove('pending_totp_secret');
+        $this->session->set('pending_mfa_failures', 0);
 
         $needsSetup = empty($user['is_2fa_enabled']) || empty($user['totp_secret']);
+        $this->session->set(
+            $needsSetup ? 'pending_2fa_setup_user_id' : 'pending_2fa_challenge_user_id',
+            $user['id']
+        );
+
         $this->logEvent(Logger::INFO, 'auth.login.verified', [
             'user_id' => $user['id'],
             'email' => $email,
@@ -222,14 +230,25 @@ class AuthController
     public function showSetup2fa(Request $request): Response
     {
         $this->session->start();
-        $userId = $this->session->get('pending_auth_user_id');
+        $userId = $this->session->get('pending_2fa_setup_user_id');
         if (empty($userId)) {
-            return Response::redirect(Request::getAppBase() . '/auth/login');
+            if (!empty($this->session->get('pending_2fa_challenge_user_id'))) {
+                return Response::redirect(Request::getAppBase() . '/auth/2fa/');
+            }
+            return Response::redirect(Request::getAppBase() . '/auth/login/');
         }
 
-        $user = $this->userRepo->findById($userId);
-        if ($user === null) {
-            return Response::redirect(Request::getAppBase() . '/auth/login');
+        $user = $this->userRepo->findById((string)$userId);
+        if ($user === null || ($user['status'] ?? '') !== 'active') {
+            $this->session->remove('pending_2fa_setup_user_id');
+            return Response::redirect(Request::getAppBase() . '/auth/login/');
+        }
+
+        if (!empty($user['is_2fa_enabled']) && !empty($user['totp_secret'])) {
+            $this->session->remove('pending_2fa_setup_user_id');
+            $this->session->remove('pending_totp_secret');
+            $this->session->set('pending_2fa_challenge_user_id', $user['id']);
+            return Response::redirect(Request::getAppBase() . '/auth/2fa/');
         }
 
         $secret = $this->session->get('pending_totp_secret');
@@ -244,7 +263,7 @@ class AuthController
 
         $html = $this->view->render('auth.setup_2fa', [
             'appBase' => Request::getAppBase(),
-            'user' => $user,
+            'user' => UserRepository::toPublicArray($user),
             'secret' => $secret,
             'qrSvg' => $qrSvg,
             'csrfToken' => $this->csrf->generate($this->session->getId()),
@@ -261,7 +280,7 @@ class AuthController
             return $csrfErr;
         }
 
-        $userId = $this->session->get('pending_auth_user_id');
+        $userId = $this->session->get('pending_2fa_setup_user_id');
         $secret = $this->session->get('pending_totp_secret');
         $code = trim($request->getString('code', ''));
         $appBase = Request::getAppBase();
@@ -269,19 +288,31 @@ class AuthController
         if (empty($userId) || empty($secret)) {
             $this->logEvent(Logger::WARNING, 'auth.2fa.setup_session_expired', ['has_user' => !empty($userId)], $request);
             if (!$request->wantsJson()) {
-                $this->session->flash('mfa_error', 'Session expired. Please log in again.');
+                $this->session->flash('mfa_error', 'Session expired or 2FA setup is not permitted. Please log in again.');
                 return Response::redirect($appBase . '/auth/login/');
             }
-            return Response::error('Session expired. Please log in again.', 401);
+            return Response::error('Session expired or 2FA setup is not permitted.', 401);
         }
 
-        $user = $this->userRepo->findById($userId);
-        if ($user === null) {
+        $user = $this->userRepo->findById((string)$userId);
+        if ($user === null || ($user['status'] ?? '') !== 'active') {
+            $this->session->remove('pending_2fa_setup_user_id');
             if (!$request->wantsJson()) {
-                $this->session->flash('auth_error', 'User identity not found.');
+                $this->session->flash('auth_error', 'User identity not found or suspended.');
                 return Response::redirect($appBase . '/auth/login/');
             }
-            return Response::error('User identity not found.', 404);
+            return Response::error('User identity not found or suspended.', 404);
+        }
+
+        if (!empty($user['is_2fa_enabled']) && !empty($user['totp_secret'])) {
+            $this->session->remove('pending_2fa_setup_user_id');
+            $this->session->remove('pending_totp_secret');
+            $this->session->set('pending_2fa_challenge_user_id', $user['id']);
+            if (!$request->wantsJson()) {
+                $this->session->flash('mfa_error', 'Two-factor authentication is already configured.');
+                return Response::redirect($appBase . '/auth/2fa/');
+            }
+            return Response::error('Two-factor authentication is already enrolled.', 403, 'MFA_ALREADY_ENROLLED');
         }
 
         if ($this->lockout->isLocked($user['email'])) {
@@ -295,11 +326,11 @@ class AuthController
             return Response::error($msg, 423, 'ACCOUNT_LOCKED');
         }
 
-        $isReplay = $this->session->get('last_verified_totp_code') === $code;
-        if (empty($code) || $isReplay || !$this->mfa->verifyCode($secret, $code)) {
+        $acceptedStep = $this->mfa->verifyCodeWithTimeStep((string)$secret, $code, 1, 0);
+        if (empty($code) || $acceptedStep === null) {
             $this->lockout->recordFailedAttempt($user['email'], $request->getClientIp());
-            $this->logEvent(Logger::WARNING, 'auth.2fa.setup_failed', ['user_id' => $userId, 'replay' => $isReplay], $request);
-            $this->audit($request, $userId, 'auth.2fa.setup_failed', $userId);
+            $this->logEvent(Logger::WARNING, 'auth.2fa.setup_failed', ['user_id' => $userId], $request);
+            $this->audit($request, (string)$userId, 'auth.2fa.setup_failed', (string)$userId);
             if (!$request->wantsJson()) {
                 $this->session->flash('mfa_error', 'Invalid verification code from Google Authenticator.');
                 return Response::redirect($appBase . '/auth/2fa/setup/');
@@ -308,18 +339,19 @@ class AuthController
         }
 
         $this->lockout->resetAttempts($user['email']);
-        $this->session->set('last_verified_totp_code', $code);
 
         $recoveryCodes = $this->mfa->generateRecoveryCodes(8);
-        $this->userRepo->update($userId, [
+        $this->userRepo->update((string)$userId, [
             'is_2fa_enabled' => 1,
             'totp_secret' => $secret,
             'recovery_codes' => $recoveryCodes,
+            'last_used_timestep' => $acceptedStep,
         ]);
 
-        $user = $this->userRepo->findById($userId);
-        $this->session->remove('pending_auth_user_id');
+        $user = $this->userRepo->findById((string)$userId);
+        $this->session->remove('pending_2fa_setup_user_id');
         $this->session->remove('pending_totp_secret');
+        $this->session->remove('pending_mfa_failures');
 
         $mustChange = !empty($user['must_change_password']);
         $this->auth->loginWithSession(
@@ -334,7 +366,8 @@ class AuthController
             $user['display_preference'] ?? 'name',
             $user['groups'] ?? [],
             !empty($user['mail_access']),
-            $user['mailbox_address'] ?? null
+            $user['mailbox_address'] ?? null,
+            (int)($user['session_version'] ?? 1)
         );
         $this->logEvent(Logger::INFO, 'auth.2fa.setup_succeeded', ['user_id' => $user['id'], 'must_change_password' => $mustChange], $request);
         $this->audit($request, $user['id'], 'auth.2fa.setup_succeeded', $user['id']);
@@ -356,19 +389,20 @@ class AuthController
     public function showTotp(Request $request): Response
     {
         $this->session->start();
-        $userId = $this->session->get('pending_auth_user_id');
+        $userId = $this->session->get('pending_2fa_challenge_user_id');
         if (empty($userId)) {
             return Response::redirect(Request::getAppBase() . '/auth/login/');
         }
 
-        $user = $this->userRepo->findById($userId);
-        if ($user === null) {
+        $user = $this->userRepo->findById((string)$userId);
+        if ($user === null || ($user['status'] ?? '') !== 'active') {
+            $this->session->remove('pending_2fa_challenge_user_id');
             return Response::redirect(Request::getAppBase() . '/auth/login/');
         }
 
         $html = $this->view->render('auth.totp', [
             'appBase' => Request::getAppBase(),
-            'user' => $user,
+            'user' => UserRepository::toPublicArray($user),
             'csrfToken' => $this->csrf->generate($this->session->getId()),
             'error' => $this->session->getFlash('mfa_error'),
         ]);
@@ -383,7 +417,7 @@ class AuthController
             return $csrfErr;
         }
 
-        $userId = $this->session->get('pending_auth_user_id');
+        $userId = $this->session->get('pending_2fa_challenge_user_id');
         $code = trim($request->getString('code', ''));
         $appBase = Request::getAppBase();
 
@@ -395,13 +429,14 @@ class AuthController
             return Response::error('Authentication challenge session expired.', 401);
         }
 
-        $user = $this->userRepo->findById($userId);
-        if ($user === null) {
+        $user = $this->userRepo->findById((string)$userId);
+        if ($user === null || ($user['status'] ?? '') !== 'active') {
+            $this->session->remove('pending_2fa_challenge_user_id');
             if (!$request->wantsJson()) {
-                $this->session->flash('auth_error', 'User identity not found.');
+                $this->session->flash('auth_error', 'User identity not found or suspended.');
                 return Response::redirect($appBase . '/auth/login/');
             }
-            return Response::error('User identity not found.', 404);
+            return Response::error('User identity not found or suspended.', 404);
         }
 
         if ($this->lockout->isLocked($user['email'])) {
@@ -415,28 +450,45 @@ class AuthController
             return Response::error($msg, 423, 'ACCOUNT_LOCKED');
         }
 
-        $secret = $user['totp_secret'] ?? '';
+        $secret = (string)($user['totp_secret'] ?? '');
+        $lastUsedStep = (int)($user['last_used_timestep'] ?? 0);
         $verified = false;
-        $isReplay = $this->session->get('last_verified_totp_code') === $code;
+        $acceptedStep = null;
 
-        if (!empty($secret) && !$isReplay && $this->mfa->verifyCode($secret, $code)) {
-            $verified = true;
-            $this->session->set('last_verified_totp_code', $code);
-        } else {
-            // Check emergency recovery codes
-            $recCodes = $user['recovery_codes'] ?? [];
-            if (in_array($code, $recCodes, true)) {
+        if ($secret !== '') {
+            $acceptedStep = $this->mfa->verifyCodeWithTimeStep($secret, $code, 1, $lastUsedStep);
+            if ($acceptedStep !== null) {
                 $verified = true;
-                // Invalidate the used recovery code
-                $recCodes = array_values(array_diff($recCodes, [$code]));
-                $this->userRepo->update($user['id'], ['recovery_codes' => $recCodes]);
+                $this->userRepo->update($user['id'], ['last_used_timestep' => $acceptedStep]);
+            }
+        }
+
+        if (!$verified) {
+            $remainingCodes = $this->userRepo->verifyRecoveryCode($user['id'], $code, (array)($user['recovery_codes'] ?? []));
+            if ($remainingCodes !== null) {
+                $verified = true;
+                $this->userRepo->update($user['id'], ['recovery_codes' => $remainingCodes]);
             }
         }
 
         if (!$verified) {
             $this->lockout->recordFailedAttempt($user['email'], $request->getClientIp());
+            $mfaFailures = (int)$this->session->get('pending_mfa_failures', 0) + 1;
+            $this->session->set('pending_mfa_failures', $mfaFailures);
             $this->logEvent(Logger::WARNING, 'auth.2fa.failed', ['user_id' => $user['id']], $request);
             $this->audit($request, $user['id'], 'auth.2fa.failed', $user['id']);
+
+            if ($mfaFailures >= 5) {
+                $this->session->remove('pending_2fa_challenge_user_id');
+                $this->session->remove('pending_mfa_failures');
+                $msg = 'Too many failed MFA attempts. Please sign in again.';
+                if (!$request->wantsJson()) {
+                    $this->session->flash('auth_error', $msg);
+                    return Response::redirect($appBase . '/auth/login/');
+                }
+                return Response::error($msg, 401, 'MFA_CHALLENGE_EXPIRED');
+            }
+
             if (!$request->wantsJson()) {
                 $this->session->flash('mfa_error', 'Invalid Google Authenticator verification code.');
                 return Response::redirect($appBase . '/auth/2fa/');
@@ -446,7 +498,8 @@ class AuthController
 
         $this->lockout->resetAttempts($user['email']);
 
-        $this->session->remove('pending_auth_user_id');
+        $this->session->remove('pending_2fa_challenge_user_id');
+        $this->session->remove('pending_mfa_failures');
         $mustChange = !empty($user['must_change_password']);
         $this->auth->loginWithSession(
             $user['id'],
@@ -460,7 +513,8 @@ class AuthController
             $user['display_preference'] ?? 'name',
             $user['groups'] ?? [],
             !empty($user['mail_access']),
-            $user['mailbox_address'] ?? null
+            $user['mailbox_address'] ?? null,
+            (int)($user['session_version'] ?? 1)
         );
         $this->logEvent(Logger::INFO, 'auth.2fa.verified', ['user_id' => $user['id'], 'email' => $user['email']], $request);
         $this->audit($request, $user['id'], 'auth.2fa.verified', $user['id']);
@@ -537,9 +591,20 @@ class AuthController
             return Response::error($err, 422);
         }
 
+        $pwdLockKey = 'pwd:' . $user['id'];
+        if ($this->lockout->isLocked($pwdLockKey)) {
+            $err = 'Too many incorrect current password attempts. Try again later.';
+            if (!$request->wantsJson()) {
+                $this->session->flash('pwd_error', $err);
+                return Response::redirect($appBase . '/auth/password/change/');
+            }
+            return Response::error($err, 423, 'ACCOUNT_LOCKED');
+        }
+
         $fullUser = $this->userRepo->findById($user['id']);
         $hasher = new Hasher();
         if ($fullUser === null || empty($fullUser['password_hash']) || !$hasher->verify($currentPassword, $fullUser['password_hash'])) {
+            $this->lockout->recordFailedAttempt($pwdLockKey, $request->getClientIp());
             $err = 'Current password verification failed.';
             $this->logEvent(Logger::WARNING, 'auth.password.failed', ['user_id' => $user['id']], $request);
             $this->audit($request, $user['id'], 'auth.password.failed', $user['id']);
@@ -550,12 +615,18 @@ class AuthController
             return Response::error($err, 401);
         }
 
+        $this->lockout->resetAttempts($pwdLockKey);
+        $nextVersion = max(1, (int)($fullUser['session_version'] ?? 1)) + 1;
         $this->userRepo->update($user['id'], [
             'password_hash' => $hasher->hash($newPassword),
             'must_change_password' => 0,
+            'session_version' => $nextVersion,
         ]);
 
+        $this->session->regenerate();
+        $this->session->set('session_version', $nextVersion);
         $this->session->set('must_change_password', false);
+        $this->session->destroyUserSessions($user['id'], $this->session->getId());
         $this->logEvent(Logger::INFO, 'auth.password.changed', ['user_id' => $user['id']], $request);
         $this->audit($request, $user['id'], 'auth.password.changed', $user['id']);
 
@@ -621,23 +692,31 @@ class AuthController
             $oauthProvider = $this->oauth->getProvider($provider);
             $profile = $oauthProvider->handleCallback($code);
 
-            // Find or provision user
+            $email = strtolower(trim((string)($profile['email'] ?? '')));
+            if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                throw new \RuntimeException('OAuth provider did not return a verified email address.');
+            }
+
+            // Find or provision user without silently hijacking existing password/other-provider accounts
             $user = $this->userRepo->findByOAuth($profile['provider'], $profile['provider_id']);
             if ($user === null) {
-                // Check if account with same email already exists
-                $user = $this->userRepo->findByEmail($profile['email']);
-                if ($user !== null) {
-                    $this->userRepo->update($user['id'], [
-                        'auth_provider' => $profile['provider'],
+                $existingByEmail = $this->userRepo->findByEmail($email);
+                if ($existingByEmail !== null) {
+                    if (($existingByEmail['auth_provider'] ?? 'email') !== $profile['provider']) {
+                        throw new \RuntimeException(
+                            'An account with this email already exists using another sign-in method. Authenticate with your primary method first.'
+                        );
+                    }
+                    $this->userRepo->update($existingByEmail['id'], [
                         'provider_id' => $profile['provider_id'],
                         'avatar_url' => $profile['avatar_url'],
                     ]);
-                    $user = $this->userRepo->findById($user['id']);
+                    $user = $this->userRepo->findById($existingByEmail['id']);
                 } else {
-                    $emailParts = explode('@', $profile['email']);
+                    $emailParts = explode('@', $email);
                     $baseUsername = strtolower(preg_replace('/[^a-zA-Z0-9_]/', '', $emailParts[0] ?? 'user'));
                     $user = $this->userRepo->create([
-                        'email' => $profile['email'],
+                        'email' => $email,
                         'name' => $profile['name'],
                         'username' => $baseUsername !== '' ? $baseUsername : 'oauth_user',
                         'display_preference' => 'name',
@@ -656,9 +735,12 @@ class AuthController
                 return Response::redirect(Request::getAppBase() . '/auth/login/');
             }
 
-            if (!empty($user['is_2fa_enabled'])) {
+            if (!empty($user['is_2fa_enabled']) && !empty($user['totp_secret'])) {
                 $this->session->start();
-                $this->session->set('pending_auth_user_id', $user['id']);
+                $this->session->regenerate();
+                $this->session->remove('pending_2fa_setup_user_id');
+                $this->session->set('pending_2fa_challenge_user_id', $user['id']);
+                $this->session->set('pending_mfa_failures', 0);
                 return Response::redirect(Request::getAppBase() . '/auth/2fa/');
             }
 
@@ -675,7 +757,8 @@ class AuthController
                 $user['display_preference'] ?? 'name',
                 $user['groups'] ?? [],
                 !empty($user['mail_access']),
-                $user['mailbox_address'] ?? null
+                $user['mailbox_address'] ?? null,
+                (int)($user['session_version'] ?? 1)
             );
             $this->logEvent(Logger::INFO, 'auth.oauth.succeeded', [
                 'provider' => $provider,
@@ -703,6 +786,16 @@ class AuthController
     public function logout(Request $request): Response
     {
         $user = $this->auth->user($request);
+        $this->session->start();
+        $isBearer = $user !== null && ($user['guard'] ?? '') === 'bearer';
+        if (!$this->csrf->verifyRequest($request, $this->session->getId(), $isBearer)) {
+            if ($request->wantsJson()) {
+                return Response::error('CSRF token validation failed.', 419, 'CSRF_INVALID');
+            }
+            $this->session->flash('auth_error', 'Invalid security token (CSRF). Please retry logout.');
+            return Response::redirect(Request::getAppBase() . '/');
+        }
+
         $this->logEvent(Logger::INFO, 'auth.logout', ['user_id' => $user['id'] ?? null], $request);
         if ($user !== null) {
             $this->audit($request, $user['id'], 'auth.logout', $user['id']);
