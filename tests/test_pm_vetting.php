@@ -207,6 +207,25 @@ $assert(
         && ($declinedMatch[0]['public_status'] ?? '') === 'Declined'
 );
 
+// 9b. Admin submitting an issue via Issue Intake also enters the locked Vetting Queue by default (NEXUS-28)
+$fakeAuth->stubUser = $adminUser;
+$adminReport = $controller->reportIssue($makeReq('POST', '/api/v1/pm/issues', [
+    'project_id' => $project['id'],
+    'title' => 'Admin-submitted intake issue',
+    'item_type' => 'bug',
+    'priority' => 'medium',
+]));
+$adminReportData = json_decode($adminReport->getBody(), true)['data']['issue'] ?? [];
+$adminIssueId = (string)($adminReportData['id'] ?? '');
+$adminStored = $taskRepo->findById($adminIssueId);
+$assert(
+    'Admin issue intake submission lands in locked Vetting Queue by default (NEXUS-28)',
+    $adminReport->getStatusCode() === 201
+        && ($adminReportData['public_stage'] ?? '') === 'vetting'
+        && ($adminStored['status_slug'] ?? '') === 'vetting'
+        && ($adminStored['metadata']['vetting_status'] ?? '') === 'pending'
+);
+
 // 10. View & JS CSP / XSS invariants
 $issuesView = (string)file_get_contents($baseDir . '/resources/views/pm/issues.php');
 $issuesJs = (string)file_get_contents($baseDir . '/js/pm-issues.js');

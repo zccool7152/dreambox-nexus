@@ -210,6 +210,10 @@ components:
           type: string
           enum: [private, internal, public]
           default: private
+        git_repo_id:
+          type: string
+          nullable: true
+          description: Optional Git Workspace repository ID tied to this project.
         agent_policy:
           type: object
           properties:
@@ -235,6 +239,10 @@ components:
         visibility:
           type: string
           enum: [private, internal, public]
+        git_repo_id:
+          type: string
+          nullable: true
+          description: Optional Git Workspace repository ID tied to this project (empty string or null unlinks).
         agent_policy:
           type: object
         version:
@@ -2007,6 +2015,9 @@ components:
         slug:
           type: string
           example: octocat-hello-world
+        sort_order:
+          type: integer
+          example: 0
         remote_url:
           type: string
           format: uri
@@ -4748,7 +4759,7 @@ paths:
   /api/v1/pm/issues:
     post:
       summary: Submit Authenticated Issue Report to Vetting Queue
-      description: Allows any authenticated human user to report an issue for an active project. Non-admin submissions are locked in the Vetting Queue until approved by an Admin or Project Owner.
+      description: Allows any authenticated human user to report an issue for an active project. All submissions enter the locked Vetting Queue by default until approved by an Admin or Project Owner.
       security:
         - SessionCookie: []
       responses:
@@ -5200,6 +5211,83 @@ paths:
                 $ref: '#/components/schemas/StandardErrorResponse'
         '404':
           description: Work item not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/pm/tasks/{id}/branch:
+    post:
+      summary: Generate or Link Git Branch for Work Item
+      description: Creates a Git branch (defaulting to the ticket's task_key, e.g., NEXUS-12) in the project's linked Git repository via GitHub REST API v3 or native Git CLI mirror, and attaches the branch metadata to the ticket.
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                branch_name:
+                  type: string
+                  description: Optional branch name override (defaults to the ticket's task_key, e.g. NEXUS-12).
+                  example: NEXUS-12
+                base_branch:
+                  type: string
+                  description: Optional base branch to branch from (defaults to the linked repository's default branch).
+                  example: main
+                link_only:
+                  type: boolean
+                  default: false
+                  description: When true, records the branch name on the ticket without pushing to the remote host.
+      responses:
+        '200':
+          description: Branch already exists on remote and was linked to the ticket.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '201':
+          description: Branch created on remote repository and linked to the ticket.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '403':
+          description: Forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '404':
+          description: Work item or linked Git repository not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '422':
+          description: Validation error or project has no linked Git repository.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '500':
+          description: Remote Git operation failed.
           content:
             application/json:
               schema:
@@ -8846,6 +8934,81 @@ paths:
                 $ref: '#/components/schemas/StandardErrorResponse'
         '422':
           description: Validation error (data.errors) or SSRF-prohibited remote_url.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/git/repositories/reorder:
+    put:
+      summary: Reorder Git Workspace Repositories
+      description: Persists a custom display order (sort_order) for accessible Git repositories owned by the user (or all workspace repositories for admins).
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - repository_ids
+              properties:
+                repository_ids:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: string
+                  example:
+                    - grep_7c9d1e3f5a2b4c6d8e0f
+                    - grep_1a2b3c4d5e6f7a8b9c0d
+      responses:
+        '200':
+          description: Repository order updated.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      repositories:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/GitRepository'
+                  meta:
+                    $ref: '#/components/schemas/MetaEnvelope'
+                  message:
+                    type: string
+        '401':
+          description: Unauthorized.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '403':
+          description: Forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '419':
+          description: Invalid or missing CSRF token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '422':
+          description: Validation error (data.errors).
           content:
             application/json:
               schema:

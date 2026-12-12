@@ -72,6 +72,43 @@ if ($initials === '') $initials = 'U';
             </div>
         </section>
 
+        <!-- Security Posture Health Strip -->
+        <?php $has2fa = !empty($user['is_2fa_enabled']); ?>
+        <section class="nx-security-posture-strip" aria-label="Account Security Posture">
+            <div class="nx-sec-posture-head">
+                <div>
+                    <span class="nx-sec-posture-kicker">SECURITY POSTURE</span>
+                    <h2 class="nx-sec-posture-title"><?= $has2fa ? 'Account Hardened &amp; MFA Protected' : 'Action Recommended: Enable TOTP 2FA' ?></h2>
+                </div>
+                <span class="nx-sec-score-pill <?= $has2fa ? 'nx-sec-score-pill--ok' : 'nx-sec-score-pill--warn' ?>">
+                    <?= $has2fa ? '100% Protected' : '67% — Enable 2FA' ?>
+                </span>
+            </div>
+            <div class="nx-sec-checks-row">
+                <div class="nx-sec-check-item <?= $has2fa ? 'nx-sec-check--ok' : 'nx-sec-check--warn' ?>">
+                    <span class="nx-sec-check-dot" aria-hidden="true"><?= $has2fa ? '&#10003;' : '!' ?></span>
+                    <div>
+                        <div class="nx-sec-check-label">TOTP Multi-Factor Auth</div>
+                        <div class="nx-sec-check-sub"><?= $has2fa ? 'Active &amp; recovery codes stored' : 'Not yet configured' ?></div>
+                    </div>
+                </div>
+                <div class="nx-sec-check-item nx-sec-check--ok">
+                    <span class="nx-sec-check-dot" aria-hidden="true">&#10003;</span>
+                    <div>
+                        <div class="nx-sec-check-label">Password Policy</div>
+                        <div class="nx-sec-check-sub">Argon2id memory-hard hashing</div>
+                    </div>
+                </div>
+                <div class="nx-sec-check-item nx-sec-check--ok">
+                    <span class="nx-sec-check-dot" aria-hidden="true">&#10003;</span>
+                    <div>
+                        <div class="nx-sec-check-label">Session Guard</div>
+                        <div class="nx-sec-check-sub">HttpOnly + SameSite=Strict + CSRF</div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
         <!-- Account Grid: Profile Details & Password Rotation -->
         <div class="account-grid">
             <!-- 1. Profile Information -->

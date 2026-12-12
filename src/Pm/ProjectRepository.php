@@ -79,6 +79,17 @@ class ProjectRepository
 
         $agentPolicy = $this->normalizeAgentPolicy(is_array($input['agent_policy'] ?? null) ? $input['agent_policy'] : []);
         $settings = is_array($input['settings'] ?? null) ? $input['settings'] : [];
+        if (array_key_exists('git_repo_id', $input)) {
+            $gitRepoId = trim((string)($input['git_repo_id'] ?? ''));
+            if ($gitRepoId !== '') {
+                $settings['git_repo_id'] = $gitRepoId;
+            } else {
+                unset($settings['git_repo_id']);
+            }
+        }
+        $resolvedGitRepoId = isset($settings['git_repo_id']) && trim((string)$settings['git_repo_id']) !== ''
+            ? trim((string)$settings['git_repo_id'])
+            : null;
 
         $now = gmdate('Y-m-d H:i:s');
         $projectId = 'prj_' . bin2hex(random_bytes(10));
@@ -91,6 +102,7 @@ class ProjectRepository
             'status' => 'active',
             'visibility' => $visibility,
             'owner_id' => $ownerId,
+            'git_repo_id' => $resolvedGitRepoId,
             'agent_policy' => $agentPolicy,
             'settings' => $settings,
             'version' => 1,
@@ -303,6 +315,17 @@ class ProjectRepository
         $settings = array_key_exists('settings', $changes) && is_array($changes['settings'])
             ? $changes['settings']
             : (array)($existing['settings'] ?? []);
+        if (array_key_exists('git_repo_id', $changes)) {
+            $gitRepoId = trim((string)($changes['git_repo_id'] ?? ''));
+            if ($gitRepoId !== '') {
+                $settings['git_repo_id'] = $gitRepoId;
+            } else {
+                unset($settings['git_repo_id']);
+            }
+        }
+        $resolvedGitRepoId = isset($settings['git_repo_id']) && trim((string)$settings['git_repo_id']) !== ''
+            ? trim((string)$settings['git_repo_id'])
+            : null;
 
         $nextVersion = $currentVersion + 1;
         $now = gmdate('Y-m-d H:i:s');
@@ -312,6 +335,7 @@ class ProjectRepository
             'description' => $description,
             'status' => $status,
             'visibility' => $visibility,
+            'git_repo_id' => $resolvedGitRepoId,
             'agent_policy' => $agentPolicy,
             'settings' => $settings,
             'version' => $nextVersion,
@@ -1146,6 +1170,9 @@ class ProjectRepository
             'status' => (string)($raw['status'] ?? 'active'),
             'visibility' => (string)($raw['visibility'] ?? 'private'),
             'owner_id' => (string)($raw['owner_id'] ?? ''),
+            'git_repo_id' => isset($settings['git_repo_id']) && trim((string)$settings['git_repo_id']) !== ''
+                ? trim((string)$settings['git_repo_id'])
+                : (isset($raw['git_repo_id']) && trim((string)$raw['git_repo_id']) !== '' ? trim((string)$raw['git_repo_id']) : null),
             'agent_policy' => $agentPolicy,
             'settings' => $settings,
             'version' => (int)($raw['version'] ?? 1),

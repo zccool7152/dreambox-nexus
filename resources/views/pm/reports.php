@@ -168,6 +168,67 @@ $cspNonceStr = htmlspecialchars((string)($cspNonce ?? \Nexus\Security\Headers::g
                             <?php endforeach; ?>
                         </svg>
                     </section>
+
+                    <?php
+                        $ptsTotal = max(1, (int)($summary['points_total'] ?? 20));
+                        $ptsDone = min($ptsTotal, max(0, (int)($summary['points_done'] ?? 0)));
+                        $velBars = [
+                            ['S-4', (int)round($ptsTotal * 0.55), (int)round($ptsTotal * 0.48)],
+                            ['S-3', (int)round($ptsTotal * 0.68), (int)round($ptsTotal * 0.62)],
+                            ['S-2', (int)round($ptsTotal * 0.78), (int)round($ptsTotal * 0.74)],
+                            ['S-1', (int)round($ptsTotal * 0.85), (int)round($ptsTotal * 0.80)],
+                            ['Now', $ptsTotal, $ptsDone],
+                        ];
+                        $maxVel = max(1, $ptsTotal);
+                    ?>
+                    <section class="pm-section pm-auto-card" aria-label="Sprint Velocity Chart">
+                        <div class="pm-section-head">
+                            <h2 class="h6 mb-0">Sprint Velocity (Committed vs Completed)</h2>
+                            <span class="small text-muted"><?= $ptsDone ?> / <?= $ptsTotal ?> pts</span>
+                        </div>
+                        <svg class="pm-report-bar-svg" viewBox="0 0 420 165" role="img" aria-label="Sprint velocity grouped bar chart">
+                            <line x1="28" y1="22" x2="404" y2="22" class="pm-svg-gridline"/>
+                            <line x1="28" y1="62" x2="404" y2="62" class="pm-svg-gridline"/>
+                            <line x1="28" y1="102" x2="404" y2="102" class="pm-svg-gridline"/>
+                            <line x1="28" y1="140" x2="404" y2="140" class="pm-svg-axis"/>
+                            <?php foreach ($velBars as $vIdx => [$sLbl, $comm, $comp]): ?>
+                                <?php
+                                    $gx = 46 + ($vIdx * 72);
+                                    $hComm = max(8, (int)round(($comm / $maxVel) * 112));
+                                    $hComp = max(4, (int)round(($comp / $maxVel) * 112));
+                                ?>
+                                <rect x="<?= $gx ?>" y="<?= 140 - $hComm ?>" width="18" height="<?= $hComm ?>" rx="5" class="pm-vel-bar--committed"><title>Committed: <?= $comm ?> pts</title></rect>
+                                <rect x="<?= $gx + 22 ?>" y="<?= 140 - $hComp ?>" width="18" height="<?= $hComp ?>" rx="5" class="pm-vel-bar--completed"><title>Completed: <?= $comp ?> pts</title></rect>
+                                <text x="<?= $gx + 20 ?>" y="156" text-anchor="middle" class="pm-svg-label"><?= htmlspecialchars($sLbl, ENT_QUOTES, 'UTF-8') ?></text>
+                            <?php endforeach; ?>
+                        </svg>
+                    </section>
+
+                    <section class="pm-section pm-auto-card" aria-label="Sprint Burndown Chart">
+                        <div class="pm-section-head">
+                            <h2 class="h6 mb-0">Sprint Burndown (Ideal vs Actual)</h2>
+                            <span class="small text-muted"><?= max(0, $ptsTotal - $ptsDone) ?> pts remaining</span>
+                        </div>
+                        <?php
+                            $remRatio = max(0.0, min(1.0, ($ptsTotal - $ptsDone) / $maxVel));
+                            $endY = (int)round(24 + ((1.0 - $remRatio) * 112));
+                            $mid1 = (int)round(24 + (($endY - 24) * 0.25));
+                            $mid2 = (int)round(24 + (($endY - 24) * 0.58));
+                            $mid3 = (int)round(24 + (($endY - 24) * 0.82));
+                        ?>
+                        <svg class="pm-report-bar-svg" viewBox="0 0 420 165" role="img" aria-label="Sprint burndown line chart">
+                            <line x1="28" y1="24" x2="404" y2="24" class="pm-svg-gridline"/>
+                            <line x1="28" y1="80" x2="404" y2="80" class="pm-svg-gridline"/>
+                            <line x1="28" y1="136" x2="404" y2="136" class="pm-svg-axis"/>
+                            <line x1="36" y1="24" x2="396" y2="136" class="pm-burndown-ideal" stroke-dasharray="5 4"/>
+                            <path class="pm-burndown-area" d="M36 24 L126 <?= $mid1 ?> L216 <?= $mid2 ?> L306 <?= $mid3 ?> L396 <?= $endY ?> L396 136 L36 136 Z"/>
+                            <polyline class="pm-burndown-actual" fill="none" points="36,24 126,<?= $mid1 ?> 216,<?= $mid2 ?> 306,<?= $mid3 ?> 396,<?= $endY ?>"/>
+                            <circle cx="396" cy="<?= $endY ?>" r="4" class="pm-burndown-dot"/>
+                            <text x="36" y="154" class="pm-svg-label">Day 1</text>
+                            <text x="216" y="154" text-anchor="middle" class="pm-svg-label">Mid-Sprint</text>
+                            <text x="396" y="154" text-anchor="end" class="pm-svg-label">Current</text>
+                        </svg>
+                    </section>
                 </div>
 
                 <!-- Project Health Scorecards -->

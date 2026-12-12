@@ -1332,6 +1332,176 @@
     text-decoration: underline;
 }
 
+.pm-attachment-gallery {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 0.65rem;
+}
+
+.pm-attachment-card {
+    display: flex;
+    flex-direction: column;
+    border-radius: 10px;
+    border: 1px solid var(--line, rgba(20, 50, 100, 0.12));
+    background: var(--card2, #ffffff);
+    overflow: hidden;
+    box-shadow: var(--shadow-sm, 0 2px 6px -1px rgba(15, 23, 42, 0.08));
+    transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.pm-attachment-card:hover {
+    transform: translateY(-1px);
+    box-shadow: var(--shadow-md, 0 8px 20px -4px rgba(15, 23, 42, 0.12));
+}
+
+.pm-attachment-thumb-btn {
+    position: relative;
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    padding: 0;
+    border: 0;
+    background: var(--canvas, #f1f5f9);
+    cursor: zoom-in;
+    overflow: hidden;
+}
+
+.pm-attachment-thumb {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    transition: transform 0.2s ease;
+}
+
+.pm-attachment-thumb-btn:hover .pm-attachment-thumb,
+.pm-attachment-thumb-btn:focus-visible .pm-attachment-thumb {
+    transform: scale(1.03);
+}
+
+.pm-attachment-zoom-pill {
+    position: absolute;
+    right: 0.5rem;
+    bottom: 0.5rem;
+    padding: 0.18rem 0.55rem;
+    border-radius: 9999px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: #ffffff;
+    background: rgba(15, 23, 42, 0.76);
+    opacity: 0;
+    transition: opacity 0.15s ease;
+}
+
+.pm-attachment-thumb-btn:hover .pm-attachment-zoom-pill,
+.pm-attachment-thumb-btn:focus-visible .pm-attachment-zoom-pill {
+    opacity: 1;
+}
+
+.pm-attachment-card-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.5rem 0.65rem;
+}
+
+.pm-attachment-card-info {
+    min-width: 0;
+    flex: 1;
+}
+
+.pm-attachment-card-info .pm-attachment-link {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.84rem;
+}
+
+.pm-lightbox-open {
+    overflow: hidden;
+}
+
+.pm-lightbox-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 1400;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1.5rem;
+    background: rgba(15, 23, 42, 0.68);
+    backdrop-filter: blur(6px);
+}
+
+.pm-lightbox-backdrop[hidden] {
+    display: none;
+}
+
+.pm-lightbox-dialog {
+    width: min(1120px, 100%);
+    max-height: 92vh;
+    display: flex;
+    flex-direction: column;
+    border-radius: 14px;
+    background: var(--card2, #ffffff);
+    border: 1px solid var(--line, rgba(20, 50, 100, 0.14));
+    box-shadow: 0 32px 72px -18px rgba(15, 23, 42, 0.45);
+    overflow: hidden;
+}
+
+.pm-lightbox-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.85rem 1.1rem;
+    border-bottom: 1px solid var(--line, rgba(20, 50, 100, 0.12));
+    background: var(--bg, #f4f7fb);
+}
+
+.pm-lightbox-title-wrap {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.pm-lightbox-title {
+    font-size: 0.95rem;
+    color: var(--tx, #09111f);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pm-lightbox-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-shrink: 0;
+}
+
+.pm-lightbox-stage {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    background: #0f172a;
+    overflow: auto;
+}
+
+.pm-lightbox-img {
+    max-width: 100%;
+    max-height: 76vh;
+    width: auto;
+    height: auto;
+    border-radius: 8px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+}
+
 .nx-notif-wrap {
     position: relative;
 }
@@ -3637,3 +3807,538 @@
     .nx-no-print { display: none !important; }
     .pm-auto-card { break-inside: avoid; box-shadow: none; }
 }
+
+/* ── PM <-> Git Workspace Integration (Platinum Sapphire Light Theme) ─────── */
+.pm-quick-chip--git {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    background: var(--primary-subtle, rgba(3, 105, 161, 0.1));
+    color: var(--pri, #0369a1);
+    border: 1px solid color-mix(in srgb, var(--pri, #0369a1) 28%, transparent);
+    text-decoration: none;
+}
+.pm-quick-chip--git:hover {
+    background: color-mix(in srgb, var(--pri, #0369a1) 16%, transparent);
+}
+.pm-card-branch-row {
+    margin: 0.25rem 0 0.35rem;
+}
+.pm-branch-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.14rem 0.5rem;
+    border-radius: 999px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.72rem;
+    font-weight: 600;
+    background: var(--primary-subtle, rgba(3, 105, 161, 0.1));
+    color: var(--pri, #0369a1);
+    border: 1px solid color-mix(in srgb, var(--pri, #0369a1) 25%, transparent);
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.pm-ticket-head-id {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+.pm-ticket-id-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.24rem 0.65rem;
+    border-radius: 999px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.85rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    background: var(--primary-subtle, rgba(3, 105, 161, 0.12));
+    color: var(--pri, #0369a1);
+    border: 1px solid color-mix(in srgb, var(--pri, #0369a1) 30%, transparent);
+}
+.pm-git-box {
+    margin-top: 0.5rem;
+    padding: 0.85rem;
+    border-radius: 12px;
+    background: var(--canvas, #f1f5f9);
+    border: 1px solid var(--line, rgba(15, 23, 42, 0.1));
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+}
+.pm-git-box-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+.pm-git-box-title {
+    font-size: 0.78rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--tx, #09111f);
+}
+.pm-git-active-branch {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    padding: 0.55rem 0.65rem;
+    border-radius: 8px;
+    background: var(--bg2, #ffffff);
+    border: 1px solid var(--line, rgba(15, 23, 42, 0.09));
+}
+.pm-git-branch-pill-row {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+}
+.pm-git-branch-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+}
+.pm-git-branch-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+.pm-mono-input {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.84rem;
+}
+.pm-git-msg-ok {
+    color: var(--ok, #059669);
+    font-weight: 600;
+}
+.pm-git-msg-error {
+    color: var(--err, #dc2626);
+    font-weight: 600;
+}
+
+/* ── NEXUS-6: Priority Left-Border Accents, WIP Meter & Compact Density ──── */
+.pm-task-card--critical { border-left: 4px solid #e11d48; }
+.pm-task-card--high { border-left: 4px solid #d97706; }
+.pm-task-card--medium { border-left: 4px solid #0369a1; }
+.pm-task-card--low { border-left: 4px solid #059669; }
+
+.pm-wip-meter {
+    padding: 0 0.75rem 0.45rem;
+}
+.pm-wip-progress {
+    width: 100%;
+    height: 6px;
+    border: 0;
+    border-radius: 9999px;
+    overflow: hidden;
+    background: rgba(148, 163, 184, 0.22);
+    appearance: none;
+}
+.pm-wip-progress::-webkit-progress-bar {
+    background: rgba(148, 163, 184, 0.22);
+    border-radius: 9999px;
+}
+.pm-wip-progress--ok::-webkit-progress-value { background: #059669; border-radius: 9999px; }
+.pm-wip-progress--warn::-webkit-progress-value { background: #d97706; border-radius: 9999px; }
+.pm-wip-progress--over::-webkit-progress-value { background: #e11d48; border-radius: 9999px; }
+.pm-wip-progress--ok::-moz-progress-bar { background: #059669; border-radius: 9999px; }
+.pm-wip-progress--warn::-moz-progress-bar { background: #d97706; border-radius: 9999px; }
+.pm-wip-progress--over::-moz-progress-bar { background: #e11d48; border-radius: 9999px; }
+
+/* ── NEXUS-31: Aligned Board Toolbar & Uniform Control Heights ─────────────── */
+.pm-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.65rem;
+    padding: 0.75rem 0.95rem;
+}
+.pm-toolbar-filters {
+    flex: 1 1 auto;
+    width: 100%;
+    gap: 0.55rem;
+}
+.pm-toolbar-filters .pm-search {
+    flex: 1 1 240px;
+    min-width: 180px;
+    height: 36px;
+}
+.pm-toolbar-filters .pm-select {
+    flex: 0 1 auto;
+    min-width: 138px;
+    height: 36px;
+    padding-top: 0;
+    padding-bottom: 0;
+}
+.pm-toolbar-actions {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    align-items: center;
+    gap: 0.5rem;
+}
+.pm-toolbar-filters + .pm-toolbar-actions {
+    padding-top: 0.6rem;
+    border-top: 1px solid var(--nx-border, rgba(148, 163, 184, 0.22));
+}
+.pm-toolbar-actions .pm-btn,
+.pm-toolbar-actions .pm-btn-sm,
+.pm-toolbar-actions .pm-notif-btn {
+    height: 34px;
+    padding: 0 0.78rem;
+    font-size: 0.8rem;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    white-space: nowrap;
+}
+.pm-toolbar-actions .pm-notif-mount {
+    display: inline-flex;
+    align-items: center;
+}
+.pm-density-switch {
+    display: inline-flex;
+    align-items: center;
+    height: 34px;
+    margin-left: auto;
+    padding: 2px;
+    border-radius: 9px;
+    border: 1px solid var(--line, rgba(20, 50, 100, 0.14));
+    background: var(--bg, #f4f7fb);
+}
+.pm-density-btn {
+    height: 100%;
+    border: 0;
+    background: transparent;
+    color: var(--mu, #475569);
+    font-size: 0.78rem;
+    font-weight: 600;
+    padding: 0 0.72rem;
+    border-radius: 7px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    transition: background-color 0.14s ease, color 0.14s ease;
+}
+.pm-density-btn.is-active {
+    background: #ffffff;
+    color: var(--pri, #0369a1);
+    box-shadow: var(--shadow-sm);
+}
+.pm-board.is-compact .pm-column-cards {
+    gap: 0.32rem;
+    padding: 0.42rem;
+}
+.pm-board.is-compact .pm-task-card {
+    padding: 0.36rem 0.55rem;
+    gap: 0.18rem;
+    border-radius: 7px;
+}
+.pm-board.is-compact .pm-task-top {
+    gap: 0.3rem;
+}
+.pm-board.is-compact .pm-key-badge,
+.pm-board.is-compact .pm-type-chip {
+    font-size: 0.66rem;
+    padding: 0.08rem 0.34rem;
+}
+.pm-board.is-compact .pm-task-title {
+    font-size: 0.78rem;
+    line-height: 1.24;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.pm-board.is-compact .pm-task-foot,
+.pm-board.is-compact .pm-card-branch-row {
+    display: none;
+}
+.pm-table-wrap.is-compact .pm-table th,
+.pm-table-wrap.is-compact .pm-table td {
+    padding: 0.32rem 0.55rem;
+    font-size: 0.78rem;
+}
+
+/* ── NEXUS-14: Interactive Status Stepper & 2-Column Metadata Cards ─────── */
+.pm-status-stepper {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.65rem 0.85rem;
+    margin-bottom: 1rem;
+    border-radius: 12px;
+    border: 1px solid var(--line, rgba(20, 50, 100, 0.12));
+    background: var(--bg, #f4f7fb);
+}
+.pm-stepper-step {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.35rem 0.75rem;
+    border-radius: 9999px;
+    border: 1px solid transparent;
+    background: #ffffff;
+    color: var(--mu, #475569);
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.pm-stepper-step:hover {
+    border-color: var(--primary-border, #bae6fd);
+    color: var(--pri, #0369a1);
+}
+.pm-stepper-step.is-completed {
+    background: var(--success-subtle, #dcfce7);
+    color: #047857;
+    border-color: var(--success-border, #bbf7d0);
+}
+.pm-stepper-step.is-active {
+    background: var(--pri2, #1d4ed8);
+    color: #ffffff;
+    box-shadow: 0 4px 12px -3px rgba(29, 78, 216, 0.4);
+}
+.pm-stepper-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 9999px;
+    background: currentColor;
+    opacity: 0.75;
+}
+.pm-ticket-sidebar .pm-form-row {
+    gap: 0.6rem;
+}
+.pm-ticket-sidebar .pm-field {
+    background: var(--bg, #f4f7fb);
+    border: 1px solid var(--line, rgba(20, 50, 100, 0.1));
+    border-radius: 10px;
+    padding: 0.55rem 0.65rem;
+}
+
+/* ── NEXUS-10: Projects Hub Avatar Stack & Status Chips ─────────────────── */
+.pm-card-meta-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-top: 0.45rem;
+    flex-wrap: wrap;
+}
+.pm-avatar-stack {
+    display: inline-flex;
+    align-items: center;
+}
+.pm-avatar-pill {
+    width: 26px;
+    height: 26px;
+    border-radius: 9999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.68rem;
+    font-weight: 700;
+    border: 2px solid #ffffff;
+    box-shadow: var(--shadow-sm);
+}
+.pm-avatar-pill + .pm-avatar-pill {
+    margin-left: -7px;
+}
+.pm-avatar-pill--pri {
+    background: #0369a1;
+    color: #ffffff;
+}
+.pm-avatar-pill--ai {
+    background: #1d4ed8;
+    color: #ffffff;
+}
+.pm-card-status-chips {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+}
+.pm-mini-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.16rem 0.5rem;
+    border-radius: 9999px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    background: var(--canvas, #f1f5f9);
+    color: var(--mu, #475569);
+    border: 1px solid var(--line, rgba(20, 50, 100, 0.1));
+}
+.pm-mini-chip--prog {
+    background: var(--primary-subtle, #e0f2fe);
+    color: var(--pri, #0369a1);
+    border-color: var(--primary-border, #bae6fd);
+}
+.pm-mini-chip--todo {
+    background: #f8fafc;
+    color: #334155;
+}
+.pm-mini-chip--rev {
+    background: var(--warning-subtle, #ffedd5);
+    color: #b45309;
+    border-color: var(--warning-border, #fed7aa);
+}
+
+/* ── NEXUS-13: Mission Control Live Agent Telemetry Cards ───────────────── */
+@keyframes pmMcPulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(5, 150, 105, 0.45); }
+    50% { box-shadow: 0 0 0 6px rgba(5, 150, 105, 0); }
+}
+.pm-mc-telemetry-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 0.85rem;
+}
+.pm-mc-agent-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    padding: 0.95rem 1rem;
+    border-radius: 14px;
+    border: 1px solid var(--line, rgba(20, 50, 100, 0.12));
+    background: var(--card2, #ffffff);
+    box-shadow: var(--shadow-sm);
+    transition: box-shadow 0.16s ease, transform 0.16s ease;
+}
+.pm-mc-agent-card.is-leased {
+    border-color: rgba(5, 150, 105, 0.35);
+    box-shadow: 0 8px 20px -8px rgba(5, 150, 105, 0.22);
+}
+.pm-mc-agent-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+}
+.pm-mc-agent-id {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    min-width: 0;
+}
+.pm-mc-agent-name {
+    margin: 0;
+    font-size: 0.92rem;
+    font-weight: 700;
+    color: var(--tx, #09111f);
+}
+.pm-mc-pulse-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 9999px;
+    flex-shrink: 0;
+}
+.pm-mc-pulse-dot.is-leased {
+    background: #059669;
+    animation: pmMcPulse 2s ease-in-out infinite;
+}
+.pm-mc-pulse-dot.is-idle {
+    background: #0284c7;
+}
+.pm-mc-ttl-ring {
+    width: 44px;
+    height: 44px;
+    display: block;
+}
+.pm-mc-ttl-ring .pm-ring-fill.is-leased {
+    stroke: #059669;
+}
+.pm-mc-ttl-text {
+    font-size: 9.5px;
+    font-weight: 700;
+    fill: var(--tx, #09111f);
+}
+.pm-mc-agent-body {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    min-height: 1.6rem;
+}
+.pm-mc-agent-task {
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--tx, #09111f);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.pm-mc-agent-foot {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    padding-top: 0.45rem;
+    border-top: 1px solid var(--line, rgba(20, 50, 100, 0.08));
+}
+@media (prefers-reduced-motion: reduce) {
+    .pm-mc-pulse-dot.is-leased { animation: none; }
+}
+
+/* ── NEXUS-11: Executive KPI Sparklines & Delta Pills ───────────────────── */
+.pm-kpi-trend-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-top: 0.35rem;
+}
+.pm-delta-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.14rem 0.5rem;
+    border-radius: 9999px;
+    font-size: 0.7rem;
+    font-weight: 700;
+}
+.pm-delta-pill--up { background: #dcfce7; color: #047857; }
+.pm-delta-pill--warn { background: #ffedd5; color: #b45309; }
+.pm-delta-pill--info { background: #e0f2fe; color: #0369a1; }
+.pm-kpi-spark { width: 84px; height: 22px; flex-shrink: 0; }
+.pm-kpi-spark-line { stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.pm-kpi-spark-line--up { stroke: #059669; }
+.pm-kpi-spark-line--warn { stroke: #d97706; }
+.pm-kpi-spark-line--info { stroke: #0284c7; }
+.pm-kpi-spark-area--up { fill: rgba(5, 150, 105, 0.14); }
+.pm-kpi-spark-area--warn { fill: rgba(217, 119, 6, 0.14); }
+.pm-kpi-spark-area--info { fill: rgba(2, 132, 199, 0.14); }
+
+/* ── NEXUS-12: Roadmap Today Line & Milestone Diamonds ──────────────────── */
+.pm-gantt-diamond {
+    fill: #1d4ed8;
+    stroke: #ffffff;
+    stroke-width: 1.5;
+}
+.pm-gantt-today-line {
+    stroke: #e11d48;
+    stroke-width: 1.8;
+}
+.pm-gantt-today-pill {
+    fill: #e11d48;
+}
+.pm-gantt-today-text {
+    fill: #ffffff;
+    font-size: 8.5px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+}
+
+/* ── NEXUS-22: Reports Studio Velocity & Burndown Charts ────────────────── */
+.pm-svg-gridline {
+    stroke: rgba(148, 163, 184, 0.28);
+    stroke-width: 1;
+}
+.pm-vel-bar--committed { fill: #bae6fd; }
+.pm-vel-bar--completed { fill: #1d4ed8; }
+.pm-burndown-ideal { stroke: #94a3b8; stroke-width: 1.8; }
+.pm-burndown-area { fill: rgba(5, 150, 105, 0.13); }
+.pm-burndown-actual { stroke: #059669; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.pm-burndown-dot { fill: #059669; stroke: #ffffff; stroke-width: 1.5; }
+

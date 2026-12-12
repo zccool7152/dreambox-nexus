@@ -419,9 +419,9 @@ class GitRepositoryStore
                 ];
             }
             $rows = $this->db->mongoFind('git_repositories', $filter, [
-                'sort' => ['updated_at' => -1, 'created_at' => -1],
+                'sort' => ['sort_order' => 1, 'updated_at' => -1, 'created_at' => -1],
             ]);
-            return array_map([$this, 'normalizeRepository'], $rows);
+            return $this->sortNormalizedRepositories(array_map([$this, 'normalizeRepository'], $rows));
         }
 
         if ($this->useSql()) {
@@ -435,7 +435,7 @@ class GitRepositoryStore
                     [(string)$user['id'], 'workspace']
                 );
             }
-            return array_map([$this, 'normalizeRepository'], $rows);
+            return $this->sortNormalizedRepositories(array_map([$this, 'normalizeRepository'], $rows));
         }
 
         $store = $this->loadFileStore();
@@ -443,8 +443,27 @@ class GitRepositoryStore
             $store['repositories'],
             fn(array $row): bool => ($row['deleted_at'] ?? null) === null && $this->canAccess($row, $user, $isAdmin)
         ));
-        usort($rows, static fn(array $a, array $b): int => strcmp((string)($b['updated_at'] ?? ''), (string)($a['updated_at'] ?? '')));
-        return array_map([$this, 'normalizeRepository'], $rows);
+        return $this->sortNormalizedRepositories(array_map([$this, 'normalizeRepository'], $rows));
+    }
+
+    /**
+     * @param array<int, array<string, mixed>> $repos
+     * @return array<int, array<string, mixed>>
+     */
+    private function sortNormalizedRepositories(array $repos): array
+    {
+        usort($repos, static function (array $a, array $b): int {
+            $cmp = ((int)($a['sort_order'] ?? 0)) <=> ((int)($b['sort_order'] ?? 0));
+            if ($cmp !== 0) {
+                return $cmp;
+            }
+            $uCmp = strcmp((string)($b['updated_at'] ?? ''), (string)($a['updated_at'] ?? ''));
+            if ($uCmp !== 0) {
+                return $uCmp;
+            }
+            return strcmp((string)($b['created_at'] ?? ''), (string)($a['created_at'] ?? ''));
+        });
+        return $repos;
     }
 
     /**
@@ -523,6 +542,11 @@ class GitRepositoryStore
 
         $id = 'grepo_' . bin2hex(random_bytes(10));
         $now = gmdate('Y-m-d H:i:s');
+        $existingRepos = $this->listRepositories($user, $isAdmin);
+        $nextSortOrder = 0;
+        foreach ($existingRepos as $existingRepo) {
+            $nextSortOrder = max($nextSortOrder, ((int)($existingRepo['sort_order'] ?? 0)) + 1);
+        }
 
         $record = [
             'id' => $id,
@@ -530,6 +554,7 @@ class GitRepositoryStore
             'connection_id' => $connectionId,
             'name' => $name,
             'slug' => $slug,
+            'sort_order' => $nextSortOrder,
             'remote_url' => $remoteUrl,
             'provider' => $provider,
             'remote_full_name' => $remoteFullName,
@@ -578,6 +603,93 @@ class GitRepositoryStore
 
         $this->recordAudit($auditCtx, (string)$user['id'], 'GIT_REPOSITORY_DELETED', 'git_repository', $id, $before, ['deleted' => true]);
         return true;
+    }
+
+    /**
+     * Persist a custom sort_order sequence for modifiable repositories.
+     *
+     * @param array<int, mixed> $orderedIds
+     * @param array<string, mixed> $user
+     * @param array<string, mixed> $auditCtx
+     * @return array<int, array<string, mixed>>
+     */
+    public function reorderRepositories(array $orderedIds, array $user, bool $isAdmin = false, array $auditCtx = []): array
+    {
+        $cleanIds = [];
+        $seen = [];
+        foreach ($orderedIds as $rawId) {
+            if (!is_string($rawId) && !is_int($rawId)) {
+                throw new InvalidArgumentException('repository_ids must contain only string identifiers.');
+            }
+            $id = trim((string)$rawId);
+            if ($id === '' || strlen($id) > 64) {
+                throw new InvalidArgumentException('repository_ids contains an invalid repository ID.');
+            }
+            if (!isset($seen[$id])) {
+                $seen[$id] = true;
+                $cleanIds[] = $id;
+            }
+        }
+        if ($cleanIds === []) {
+            throw new InvalidArgumentException('repository_ids must contain at least one repository ID.');
+        }
+
+        $accessible = $this->listRepositories($user, $isAdmin);
+        $byId = [];
+        foreach ($accessible as $repo) {
+            $byId[(string)$repo['id']] = $repo;
+        }
+
+        $beforeOrder = array_map(static fn(array $r): string => (string)$r['id'], $accessible);
+        $modifiableOrder = [];
+        $seenModifiable = [];
+        $touchedReadOnly = false;
+
+        foreach ($cleanIds as $id) {
+            if (!isset($byId[$id])) {
+                continue;
+            }
+            if (!$this->canModify($byId[$id], $user, $isAdmin)) {
+                $touchedReadOnly = true;
+                continue;
+            }
+            $modifiableOrder[] = $id;
+            $seenModifiable[$id] = true;
+        }
+
+        if ($modifiableOrder === []) {
+            if ($touchedReadOnly) {
+                throw new RuntimeException('Forbidden: Only the repository owner or an administrator can reorder these repositories.');
+            }
+            throw new InvalidArgumentException('No valid accessible repositories found in repository_ids.');
+        }
+
+        // Preserve relative order of any remaining modifiable repos not included in the payload
+        foreach ($accessible as $repo) {
+            $id = (string)$repo['id'];
+            if (!isset($seenModifiable[$id]) && $this->canModify($repo, $user, $isAdmin)) {
+                $modifiableOrder[] = $id;
+                $seenModifiable[$id] = true;
+            }
+        }
+
+        foreach ($modifiableOrder as $position => $id) {
+            $this->updateRepositoryFields($id, ['sort_order' => $position]);
+        }
+
+        $updated = $this->listRepositories($user, $isAdmin);
+        $afterOrder = array_map(static fn(array $r): string => (string)$r['id'], $updated);
+        $this->recordAudit(
+            $auditCtx,
+            (string)$user['id'],
+            'GIT_REPOSITORIES_REORDERED',
+            'git_repository',
+            'workspace',
+            ['order' => $beforeOrder],
+            ['order' => $afterOrder]
+        );
+
+        return $updated;
     }
 
     /**
@@ -810,18 +922,19 @@ class GitRepositoryStore
         if ($this->useSql()) {
             $this->db->execute(
                 'INSERT INTO git_repositories (
-                    id, user_id, connection_id, name, slug, remote_url, provider,
+                    id, user_id, connection_id, name, slug, sort_order, remote_url, provider,
                     remote_full_name, default_branch, description, visibility,
                     is_private_remote, mirror_path, sync_status, last_synced_at,
                     last_error, head_commit_sha, head_commit_message, head_commit_at,
                     created_at, updated_at, deleted_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                 [
                     $record['id'],
                     $record['user_id'],
                     $record['connection_id'],
                     $record['name'],
                     $record['slug'],
+                    (int)($record['sort_order'] ?? 0),
                     $record['remote_url'],
                     $record['provider'],
                     $record['remote_full_name'],
@@ -965,6 +1078,7 @@ class GitRepositoryStore
             'connection_id' => isset($row['connection_id']) && $row['connection_id'] !== null ? (string)$row['connection_id'] : null,
             'name' => (string)($row['name'] ?? ''),
             'slug' => (string)($row['slug'] ?? ''),
+            'sort_order' => (int)($row['sort_order'] ?? 0),
             'remote_url' => (string)($row['remote_url'] ?? ''),
             'provider' => (string)($row['provider'] ?? 'generic'),
             'remote_full_name' => isset($row['remote_full_name']) && $row['remote_full_name'] !== null ? (string)$row['remote_full_name'] : null,

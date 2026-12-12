@@ -55,6 +55,11 @@ class GitMirrorService
         return $this->allowLocalPaths;
     }
 
+    public function canExecuteCli(): bool
+    {
+        return function_exists('proc_open');
+    }
+
     public function getMirrorsRoot(): string
     {
         return $this->mirrorsRoot;
@@ -114,6 +119,10 @@ class GitMirrorService
     public function probeRemote(string $cloneUrl, ?string $username = null, ?string $secret = null): array
     {
         $safeUrl = GitUrlValidator::validateCloneUrl($cloneUrl, $this->allowLocalPaths);
+
+        if (!$this->canExecuteCli()) {
+            return $this->probeRemoteViaSmartHttp($safeUrl, $username, $secret);
+        }
 
         return $this->withAskpass($username, $secret, function (array $extraEnv) use ($safeUrl): array {
             $res = $this->runGit(['ls-remote', '--heads', '--tags', '--', $safeUrl], null, $extraEnv);
@@ -190,6 +199,90 @@ class GitMirrorService
             'head_commit_message' => $headInfo['subject'],
             'head_commit_at' => $headInfo['authored_at'],
             'disk_size_bytes' => $this->calculateDirSize($mirrorPath),
+        ];
+    }
+
+    /**
+     * Create a new branch in a bare mirror and push it to the remote origin.
+     *
+     * @return array{created: bool, already_exists: bool, branch: string, base_branch: string, sha: string, html_url: ?string}
+     */
+    public function createRemoteBranch(
+        string $repoId,
+        string $cloneUrl,
+        string $branchName,
+        ?string $baseBranch = null,
+        ?string $username = null,
+        ?string $secret = null
+    ): array {
+        $safeId = GitUrlValidator::validateMirrorId($repoId);
+        $safeUrl = GitUrlValidator::validateCloneUrl($cloneUrl, $this->allowLocalPaths);
+        $safeBranch = GitUrlValidator::validateRef($branchName);
+        $mirrorPath = $this->getMirrorPath($safeId);
+
+        if (!is_dir($mirrorPath) || !is_file($mirrorPath . '/HEAD')) {
+            $this->syncMirror($safeId, $safeUrl, $username, $secret);
+        }
+
+        $base = trim((string)($baseBranch ?? ''));
+        if ($base === '') {
+            $base = $this->detectDefaultBranch($mirrorPath) ?? 'main';
+        }
+        $safeBase = GitUrlValidator::validateRef($base);
+
+        // Check if branch already exists in the mirror
+        $checkRes = $this->runGit(['-C', $mirrorPath, 'show-ref', '--verify', '--', 'refs/heads/' . $safeBranch]);
+        if ($checkRes['exit_code'] === 0 && trim($checkRes['stdout']) !== '') {
+            $parts = preg_split('/\s+/', trim($checkRes['stdout']));
+            $existingSha = is_array($parts) && !empty($parts[0]) ? (string)$parts[0] : '';
+            return [
+                'created' => false,
+                'already_exists' => true,
+                'branch' => $safeBranch,
+                'base_branch' => $safeBase,
+                'sha' => $existingSha,
+                'html_url' => null,
+            ];
+        }
+
+        // Resolve base commit SHA
+        $baseRes = $this->runGit(['-C', $mirrorPath, 'rev-parse', '--verify', '--', 'refs/heads/' . $safeBase]);
+        if ($baseRes['exit_code'] !== 0) {
+            $baseRes = $this->runGit(['-C', $mirrorPath, 'rev-parse', '--verify', 'HEAD']);
+        }
+        if ($baseRes['exit_code'] !== 0 || trim($baseRes['stdout']) === '') {
+            throw new RuntimeException("Unable to resolve base branch '{$safeBase}' in local mirror.");
+        }
+        $baseSha = trim($baseRes['stdout']);
+
+        // Create local ref in mirror
+        $branchRes = $this->runGit(['-C', $mirrorPath, 'branch', '--', $safeBranch, $baseSha]);
+        if ($branchRes['exit_code'] !== 0) {
+            throw new RuntimeException('Failed to create branch in local mirror: ' . $this->sanitizeGitError($branchRes['stderr']));
+        }
+
+        // Push the new branch to remote origin (disable remote.origin.mirror for single-refspec push)
+        $this->withAskpass($username, $secret, function (array $extraEnv) use ($mirrorPath, $safeUrl, $safeBranch): void {
+            $this->runGit(['-C', $mirrorPath, 'remote', 'set-url', 'origin', '--', $safeUrl], null, $extraEnv);
+            $pushRes = $this->runGit(
+                ['-C', $mirrorPath, '-c', 'remote.origin.mirror=false', 'push', '--', $safeUrl, 'refs/heads/' . $safeBranch . ':refs/heads/' . $safeBranch],
+                null,
+                $extraEnv
+            );
+            if ($pushRes['exit_code'] !== 0) {
+                // Roll back local branch ref if remote push failed
+                $this->runGit(['-C', $mirrorPath, 'branch', '-D', '--', $safeBranch]);
+                throw new RuntimeException('Git push failed while creating remote branch: ' . $this->sanitizeGitError($pushRes['stderr']));
+            }
+        });
+
+        return [
+            'created' => true,
+            'already_exists' => false,
+            'branch' => $safeBranch,
+            'base_branch' => $safeBase,
+            'sha' => $baseSha,
+            'html_url' => null,
         ];
     }
 
@@ -304,7 +397,7 @@ class GitMirrorService
             'log',
             '--max-count=' . $limit,
             '--skip=' . $offset,
-            '--format=%H%x1f%h%x1f%an%x1f%ae%x1f%aI%x1f%s%x1f%b%x1e',
+            '--format=%H%x1f%h%x1f%an%x1f%ae%x1f%aI%x1f%s%x1f%P%x1f%b%x1e',
             $targetRef,
         ];
 
@@ -326,10 +419,12 @@ class GitMirrorService
             if ($trimmed === '') {
                 continue;
             }
-            $fields = explode("\x1f", $trimmed, 7);
+            $fields = explode("\x1f", $trimmed, 8);
             if (count($fields) < 6) {
                 continue;
             }
+            $rawParents = trim((string)($fields[6] ?? ''));
+            $parents = $rawParents !== '' ? array_values(array_filter(explode(' ', $rawParents))) : [];
             $commits[] = [
                 'sha' => $fields[0],
                 'short_sha' => $fields[1],
@@ -337,7 +432,8 @@ class GitMirrorService
                 'author_email' => $fields[3],
                 'authored_at' => $fields[4],
                 'subject' => $fields[5],
-                'body' => trim($fields[6] ?? ''),
+                'parents' => $parents,
+                'body' => trim($fields[7] ?? ''),
             ];
         }
 
@@ -435,12 +531,41 @@ class GitMirrorService
         $sizeRes = $this->runGit(['-C', $mirrorPath, 'cat-file', '-s', '--', $spec]);
         $size = $sizeRes['exit_code'] === 0 ? (int)trim($sizeRes['stdout']) : 0;
 
-        $contentRes = $this->runGit(['-C', $mirrorPath, 'cat-file', '-p', '--', $spec], null, [], $maxBytes + 1);
+        $ext = strtolower(pathinfo($safePath, PATHINFO_EXTENSION));
+        $imageMime = match ($ext) {
+            'png' => 'image/png',
+            'jpg', 'jpeg' => 'image/jpeg',
+            'gif' => 'image/gif',
+            'webp' => 'image/webp',
+            'ico' => 'image/x-icon',
+            'bmp' => 'image/bmp',
+            'avif' => 'image/avif',
+            default => null,
+        };
+        $readLimit = ($imageMime !== null) ? 5242880 : $maxBytes;
+
+        $contentRes = $this->runGit(['-C', $mirrorPath, 'cat-file', '-p', '--', $spec], null, [], $readLimit + 1);
         if ($contentRes['exit_code'] !== 0 && !$contentRes['truncated']) {
             throw new RuntimeException('Failed to read blob content: ' . $this->sanitizeGitError($contentRes['stderr']));
         }
 
         $raw = $contentRes['stdout'];
+        if ($imageMime !== null && !$contentRes['truncated'] && strlen($raw) <= $readLimit) {
+            return [
+                'ref' => $targetRef,
+                'path' => $safePath,
+                'name' => basename($safePath),
+                'sha' => $blobSha,
+                'size' => $size,
+                'is_binary' => true,
+                'is_image' => true,
+                'mime_type' => $imageMime,
+                'data_uri' => 'data:' . $imageMime . ';base64,' . base64_encode($raw),
+                'truncated' => false,
+                'content' => null,
+            ];
+        }
+
         $truncated = $contentRes['truncated'] || strlen($raw) > $maxBytes || $size > $maxBytes;
         if (strlen($raw) > $maxBytes) {
             $raw = substr($raw, 0, $maxBytes);
@@ -456,6 +581,9 @@ class GitMirrorService
             'sha' => $blobSha,
             'size' => $size,
             'is_binary' => $isBinary,
+            'is_image' => false,
+            'mime_type' => null,
+            'data_uri' => null,
             'truncated' => $truncated,
             'content' => $isBinary ? null : $raw,
         ];
@@ -735,6 +863,13 @@ class GitMirrorService
      */
     private function runGit(array $args, ?string $cwd = null, array $extraEnv = [], ?int $maxStdoutBytes = null): array
     {
+        if (!$this->canExecuteCli()) {
+            throw new RuntimeException(
+                'Local git CLI mirroring is disabled in the hardened PHP-FPM web runtime (proc_open disabled). '
+                . 'GitHub repositories sync automatically via HTTPS REST API; for generic Git mirrors run `php bin/nexus git:sync` in CLI.'
+            );
+        }
+
         $cmd = array_merge([$this->gitBin], $args);
         $allowedProtocols = $this->allowLocalPaths ? 'https:http:ssh:file' : 'https:http:ssh';
 
@@ -756,7 +891,7 @@ class GitMirrorService
             2 => ['pipe', 'w'],
         ];
 
-        $proc = @proc_open($cmd, $descriptors, $pipes, $cwd, $env);
+        $proc = @\proc_open($cmd, $descriptors, $pipes, $cwd, $env);
         if (!is_resource($proc)) {
             throw new RuntimeException('Failed to spawn git process.');
         }
@@ -882,5 +1017,64 @@ class GitMirrorService
             }
         }
         return $total;
+    }
+
+    /**
+     * Pure-HTTPS Git Smart HTTP probe fallback when PHP-FPM disables proc_open.
+     *
+     * @return array{ok: bool, message: string, refs_count: int}
+     */
+    private function probeRemoteViaSmartHttp(string $safeUrl, ?string $username, ?string $secret): array
+    {
+        if (!preg_match('/^https?:\/\//i', $safeUrl)) {
+            return [
+                'ok' => false,
+                'message' => 'SSH/local git probing requires CLI execution (proc_open is disabled in PHP-FPM).',
+                'refs_count' => 0,
+            ];
+        }
+
+        $infoUrl = rtrim($safeUrl, '/') . '/info/refs?service=git-upload-pack';
+        $headers = ['User-Agent' => 'git/2.40.0 (Dreambox-Nexus-Git)'];
+        if ($secret !== null && $secret !== '') {
+            $user = ($username !== null && $username !== '') ? $username : 'git';
+            $headers['Authorization'] = 'Basic ' . base64_encode($user . ':' . $secret);
+        }
+
+        try {
+            $http = new \Nexus\Core\HttpClient(15, 5);
+            $res = $http->get($infoUrl, $headers);
+            $status = (int)($res['status'] ?? 0);
+            $body = (string)($res['body'] ?? '');
+
+            if ($status === 200) {
+                $refsCount = preg_match_all('/refs\/(?:heads|tags)\/[^\s\0]+/', $body);
+                return [
+                    'ok' => true,
+                    'message' => 'Remote Git repository reachable via Smart HTTP.',
+                    'refs_count' => is_int($refsCount) ? $refsCount : 0,
+                ];
+            }
+
+            if ($status === 401 || $status === 403) {
+                return [
+                    'ok' => false,
+                    'message' => "Authentication failed against remote Git server (HTTP {$status}).",
+                    'refs_count' => 0,
+                ];
+            }
+
+            return [
+                'ok' => false,
+                'message' => "Remote Git server returned HTTP {$status}.",
+                'refs_count' => 0,
+            ];
+        } catch (\Throwable $e) {
+            return [
+                'ok' => false,
+                'message' => 'Smart HTTP probe failed: ' . $e->getMessage(),
+                'refs_count' => 0,
+            ];
+        }
     }
 }

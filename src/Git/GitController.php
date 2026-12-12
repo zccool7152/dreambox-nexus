@@ -437,6 +437,52 @@ class GitController
     }
 
     /**
+     * PUT /api/v1/git/repositories/reorder
+     */
+    public function reorderRepositories(Request $request): Response
+    {
+        $user = $this->requireAuth($request, $err);
+        if ($user === null) {
+            return $err;
+        }
+        if ($csrfErr = $this->verifySessionCsrf($request, $user)) {
+            return $csrfErr;
+        }
+
+        $payload = $request->getBody();
+        $ids = $payload['repository_ids'] ?? null;
+        if (!is_array($ids) || $ids === []) {
+            return Response::error(
+                'Validation failed.',
+                ['repository_ids' => ['repository_ids must be a non-empty array of repository IDs.']],
+                422,
+                [],
+                $request->getTraceId()
+            );
+        }
+
+        try {
+            $repos = $this->store->reorderRepositories(
+                $ids,
+                $user,
+                $this->isSystemAdmin($user),
+                $this->auditCtx($request)
+            );
+            return Response::json(
+                ['repositories' => $repos],
+                'Git repository order updated.',
+                200,
+                [],
+                $request->getTraceId()
+            );
+        } catch (InvalidArgumentException $e) {
+            return Response::error($e->getMessage(), ['repository_ids' => [$e->getMessage()]], 422, [], $request->getTraceId());
+        } catch (RuntimeException $e) {
+            return Response::error($e->getMessage(), [], 403, [], $request->getTraceId());
+        }
+    }
+
+    /**
      * DELETE /api/v1/git/repositories/{id}
      */
     public function deleteRepository(Request $request, string $id): Response
@@ -517,13 +563,19 @@ class GitController
             return $err;
         }
 
-        $repo = $this->store->getRepository($id, $user, $this->isSystemAdmin($user));
+        $isAdmin = $this->isSystemAdmin($user);
+        $repo = $this->store->getRepository($id, $user, $isAdmin);
         if ($repo === null) {
             return Response::error('Git repository not found.', [], 404, [], $request->getTraceId());
         }
 
         try {
-            $refs = $this->mirror->listRefs($id);
+            if ($this->shouldUseGitHubApi($repo)) {
+                $ctx = $this->resolveRepoConnection($repo, $user, $isAdmin);
+                $refs = $this->getGitHubProvider()->listRefs($repo, $ctx['connection'], $ctx['secret']);
+            } else {
+                $refs = $this->mirror->listRefs($id);
+            }
             return Response::json($refs, 'Repository refs retrieved.', 200, [], $request->getTraceId());
         } catch (RuntimeException $e) {
             return Response::error($e->getMessage(), [], 409, [], $request->getTraceId());
@@ -540,7 +592,8 @@ class GitController
             return $err;
         }
 
-        $repo = $this->store->getRepository($id, $user, $this->isSystemAdmin($user));
+        $isAdmin = $this->isSystemAdmin($user);
+        $repo = $this->store->getRepository($id, $user, $isAdmin);
         if ($repo === null) {
             return Response::error('Git repository not found.', [], 404, [], $request->getTraceId());
         }
@@ -551,13 +604,26 @@ class GitController
         $path = trim($request->getString('path', ''));
 
         try {
-            $commits = $this->mirror->getCommits(
-                $id,
-                $ref !== '' ? $ref : null,
-                $limit,
-                $offset,
-                $path !== '' ? $path : null
-            );
+            if ($this->shouldUseGitHubApi($repo)) {
+                $ctx = $this->resolveRepoConnection($repo, $user, $isAdmin);
+                $commits = $this->getGitHubProvider()->getCommits(
+                    $repo,
+                    $ctx['connection'],
+                    $ctx['secret'],
+                    $ref !== '' ? $ref : null,
+                    $limit,
+                    $offset,
+                    $path !== '' ? $path : null
+                );
+            } else {
+                $commits = $this->mirror->getCommits(
+                    $id,
+                    $ref !== '' ? $ref : null,
+                    $limit,
+                    $offset,
+                    $path !== '' ? $path : null
+                );
+            }
             $effectiveRef = $ref !== '' ? $ref : (string)($repo['default_branch'] ?? 'HEAD');
             return Response::json(
                 ['ref' => $effectiveRef, 'commits' => $commits],
@@ -583,7 +649,8 @@ class GitController
             return $err;
         }
 
-        $repo = $this->store->getRepository($id, $user, $this->isSystemAdmin($user));
+        $isAdmin = $this->isSystemAdmin($user);
+        $repo = $this->store->getRepository($id, $user, $isAdmin);
         if ($repo === null) {
             return Response::error('Git repository not found.', [], 404, [], $request->getTraceId());
         }
@@ -592,7 +659,18 @@ class GitController
         $path = $request->getString('path', '');
 
         try {
-            $tree = $this->mirror->getTree($id, $ref !== '' ? $ref : null, $path);
+            if ($this->shouldUseGitHubApi($repo)) {
+                $ctx = $this->resolveRepoConnection($repo, $user, $isAdmin);
+                $tree = $this->getGitHubProvider()->getTree(
+                    $repo,
+                    $ctx['connection'],
+                    $ctx['secret'],
+                    $ref !== '' ? $ref : null,
+                    $path
+                );
+            } else {
+                $tree = $this->mirror->getTree($id, $ref !== '' ? $ref : null, $path);
+            }
             return Response::json($tree, 'Repository tree retrieved.', 200, [], $request->getTraceId());
         } catch (InvalidArgumentException $e) {
             return Response::error($e->getMessage(), ['path' => [$e->getMessage()]], 422, [], $request->getTraceId());
@@ -611,7 +689,8 @@ class GitController
             return $err;
         }
 
-        $repo = $this->store->getRepository($id, $user, $this->isSystemAdmin($user));
+        $isAdmin = $this->isSystemAdmin($user);
+        $repo = $this->store->getRepository($id, $user, $isAdmin);
         if ($repo === null) {
             return Response::error('Git repository not found.', [], 404, [], $request->getTraceId());
         }
@@ -623,7 +702,18 @@ class GitController
         }
 
         try {
-            $blob = $this->mirror->getBlob($id, $ref !== '' ? $ref : null, $path);
+            if ($this->shouldUseGitHubApi($repo)) {
+                $ctx = $this->resolveRepoConnection($repo, $user, $isAdmin);
+                $blob = $this->getGitHubProvider()->getBlob(
+                    $repo,
+                    $ctx['connection'],
+                    $ctx['secret'],
+                    $ref !== '' ? $ref : null,
+                    $path
+                );
+            } else {
+                $blob = $this->mirror->getBlob($id, $ref !== '' ? $ref : null, $path);
+            }
             return Response::json(['blob' => $blob], 'Repository file blob retrieved.', 200, [], $request->getTraceId());
         } catch (InvalidArgumentException $e) {
             return Response::error($e->getMessage(), ['path' => [$e->getMessage()]], 422, [], $request->getTraceId());
@@ -642,13 +732,19 @@ class GitController
             return $err;
         }
 
-        $repo = $this->store->getRepository($id, $user, $this->isSystemAdmin($user));
+        $isAdmin = $this->isSystemAdmin($user);
+        $repo = $this->store->getRepository($id, $user, $isAdmin);
         if ($repo === null) {
             return Response::error('Git repository not found.', [], 404, [], $request->getTraceId());
         }
 
         try {
-            $diff = $this->mirror->getCommitDiff($id, $sha);
+            if ($this->shouldUseGitHubApi($repo)) {
+                $ctx = $this->resolveRepoConnection($repo, $user, $isAdmin);
+                $diff = $this->getGitHubProvider()->getCommitDiff($repo, $ctx['connection'], $ctx['secret'], $sha);
+            } else {
+                $diff = $this->mirror->getCommitDiff($id, $sha);
+            }
             return Response::json($diff, 'Commit diff retrieved.', 200, [], $request->getTraceId());
         } catch (InvalidArgumentException $e) {
             return Response::error($e->getMessage(), ['sha' => [$e->getMessage()]], 422, [], $request->getTraceId());
@@ -669,19 +765,14 @@ class GitController
         $repoId = (string)$repo['id'];
         $this->store->updateSyncState($repoId, 'syncing');
 
-        $username = null;
-        $secret = null;
-        if (!empty($repo['connection_id'])) {
-            $connId = (string)$repo['connection_id'];
-            $conn = $this->store->getConnection($connId, $user, $isAdmin);
-            if ($conn !== null) {
-                $username = $conn['username'] ?? null;
-                $secret = $this->store->getDecryptedSecret($connId, $user, $isAdmin);
-            }
-        }
+        $ctx = $this->resolveRepoConnection($repo, $user, $isAdmin);
 
         try {
-            $meta = $this->mirror->syncMirror($repoId, (string)$repo['remote_url'], $username, $secret);
+            if (!$this->mirror->canExecuteCli() && strtolower((string)($repo['provider'] ?? '')) === 'github') {
+                $meta = $this->getGitHubProvider()->syncRepository($repo, $ctx['connection'], $ctx['secret']);
+            } else {
+                $meta = $this->mirror->syncMirror($repoId, (string)$repo['remote_url'], $ctx['username'], $ctx['secret']);
+            }
             $updated = $this->store->updateSyncState($repoId, 'synced', $meta) ?? $repo;
             $this->logAudit($request, $user, 'GIT_REPOSITORY_SYNCED', 'git_repository', $repoId, null, [
                 'default_branch' => $meta['default_branch'] ?? null,
@@ -695,6 +786,57 @@ class GitController
             ]);
             return $updated;
         }
+    }
+
+    /**
+     * Use pure-HTTPS GitHub REST API when PHP-FPM disables proc_open or the repo is API-backed.
+     *
+     * @param array<string, mixed> $repo
+     */
+    private function shouldUseGitHubApi(array $repo): bool
+    {
+        if (strtolower((string)($repo['provider'] ?? '')) !== 'github') {
+            return false;
+        }
+        if (!$this->mirror->canExecuteCli()) {
+            return true;
+        }
+        $mirrorPath = (string)($repo['mirror_path'] ?? '');
+        return str_starts_with($mirrorPath, 'api://github/') && !$this->mirror->mirrorExists((string)($repo['id'] ?? ''));
+    }
+
+    private function getGitHubProvider(): \Nexus\Git\Providers\GitHubProvider
+    {
+        $provider = $this->providers->resolve('github');
+        if ($provider instanceof \Nexus\Git\Providers\GitHubProvider) {
+            return $provider;
+        }
+        return new \Nexus\Git\Providers\GitHubProvider();
+    }
+
+    /**
+     * @param array<string, mixed> $repo
+     * @param array<string, mixed> $user
+     * @return array{connection: ?array<string, mixed>, username: ?string, secret: ?string}
+     */
+    private function resolveRepoConnection(array $repo, array $user, bool $isAdmin): array
+    {
+        $conn = null;
+        $username = null;
+        $secret = null;
+        if (!empty($repo['connection_id'])) {
+            $connId = (string)$repo['connection_id'];
+            $conn = $this->store->getConnection($connId, $user, $isAdmin);
+            if ($conn !== null) {
+                $username = isset($conn['username']) ? (string)$conn['username'] : null;
+                $secret = $this->store->getDecryptedSecret($connId, $user, $isAdmin);
+            }
+        }
+        return [
+            'connection' => $conn,
+            'username' => $username,
+            'secret' => $secret,
+        ];
     }
 
     /**

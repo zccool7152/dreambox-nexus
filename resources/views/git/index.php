@@ -35,8 +35,9 @@ $escBase = htmlspecialchars($appBase, ENT_QUOTES, 'UTF-8');
                  data-csrf="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
 
                 <header class="nx-git-header">
-                    <div>
-                        <span class="nx-git-eyebrow">NEXUS GIT // MULTI-HOST FRONT END</span>
+                    <svg id="gitHeroTopologySvg" class="nx-git-hero-graph" viewBox="0 0 420 130" fill="none" aria-hidden="true"></svg>
+                    <div class="nx-git-header-copy">
+                        <span class="nx-git-eyebrow"><span class="nx-git-beacon" aria-hidden="true"></span> NEXUS GIT // MULTI-HOST FRONT END</span>
                         <h1 class="nx-git-title">Git Workspace</h1>
                         <p class="nx-git-sub">Manage GitHub &amp; multi-host Git connections, sync isolated bare mirrors, browse source trees, and inspect commit diffs.</p>
                     </div>
@@ -50,21 +51,49 @@ $escBase = htmlspecialchars($appBase, ENT_QUOTES, 'UTF-8');
                 <div id="gitGlobalBanner" class="nx-git-banner" role="status" aria-live="polite" hidden></div>
 
                 <section class="nx-git-stats" aria-label="Git workspace summary">
-                    <div class="nx-git-stat-card">
-                        <span class="nx-git-stat-label">Repositories</span>
-                        <span class="nx-git-stat-val" id="gitStatRepos">0</span>
+                    <div class="nx-git-stat-card nx-git-stat-card--pri">
+                        <svg class="nx-git-stat-ring" viewBox="0 0 48 48" aria-hidden="true">
+                            <circle class="nx-git-ring-track" cx="24" cy="24" r="19"/>
+                            <circle class="nx-git-ring-fill nx-git-ring-fill--pri" id="gitRingRepos" cx="24" cy="24" r="19" stroke-dasharray="119.38" stroke-dashoffset="119.38"/>
+                        </svg>
+                        <div class="nx-git-stat-body">
+                            <span class="nx-git-stat-label">Repositories</span>
+                            <span class="nx-git-stat-val" id="gitStatRepos">0</span>
+                            <span class="nx-git-stat-sub" id="gitStatReposSub">Connected targets</span>
+                        </div>
                     </div>
-                    <div class="nx-git-stat-card">
-                        <span class="nx-git-stat-label">Synced Mirrors</span>
-                        <span class="nx-git-stat-val" id="gitStatSynced">0</span>
+                    <div class="nx-git-stat-card nx-git-stat-card--ok">
+                        <svg class="nx-git-stat-ring" viewBox="0 0 48 48" aria-hidden="true">
+                            <circle class="nx-git-ring-track" cx="24" cy="24" r="19"/>
+                            <circle class="nx-git-ring-fill nx-git-ring-fill--ok" id="gitRingSynced" cx="24" cy="24" r="19" stroke-dasharray="119.38" stroke-dashoffset="119.38"/>
+                        </svg>
+                        <div class="nx-git-stat-body">
+                            <span class="nx-git-stat-label">Synced Mirrors</span>
+                            <span class="nx-git-stat-val" id="gitStatSynced">0</span>
+                            <span class="nx-git-stat-sub" id="gitStatSyncedPct">0% up to date</span>
+                        </div>
                     </div>
-                    <div class="nx-git-stat-card">
-                        <span class="nx-git-stat-label">Host Connections</span>
-                        <span class="nx-git-stat-val" id="gitStatConns">0</span>
+                    <div class="nx-git-stat-card nx-git-stat-card--cyan">
+                        <svg class="nx-git-stat-ring" viewBox="0 0 48 48" aria-hidden="true">
+                            <circle class="nx-git-ring-track" cx="24" cy="24" r="19"/>
+                            <circle class="nx-git-ring-fill nx-git-ring-fill--cyan" id="gitRingConns" cx="24" cy="24" r="19" stroke-dasharray="119.38" stroke-dashoffset="119.38"/>
+                        </svg>
+                        <div class="nx-git-stat-body">
+                            <span class="nx-git-stat-label">Host Connections</span>
+                            <span class="nx-git-stat-val" id="gitStatConns">0</span>
+                            <span class="nx-git-stat-sub" id="gitStatConnsSub">AES-256-GCM vaults</span>
+                        </div>
                     </div>
-                    <div class="nx-git-stat-card">
-                        <span class="nx-git-stat-label">Verified Connections</span>
-                        <span class="nx-git-stat-val" id="gitStatVerified">0</span>
+                    <div class="nx-git-stat-card nx-git-stat-card--emerald">
+                        <svg class="nx-git-stat-ring" viewBox="0 0 48 48" aria-hidden="true">
+                            <circle class="nx-git-ring-track" cx="24" cy="24" r="19"/>
+                            <circle class="nx-git-ring-fill nx-git-ring-fill--ok" id="gitRingVerified" cx="24" cy="24" r="19" stroke-dasharray="119.38" stroke-dashoffset="119.38"/>
+                        </svg>
+                        <div class="nx-git-stat-body">
+                            <span class="nx-git-stat-label">Verified Hosts</span>
+                            <span class="nx-git-stat-val" id="gitStatVerified">0</span>
+                            <span class="nx-git-stat-sub" id="gitStatVerifiedPct">0% authenticated</span>
+                        </div>
                     </div>
                 </section>
 
@@ -156,6 +185,23 @@ $escBase = htmlspecialchars($appBase, ENT_QUOTES, 'UTF-8');
                             <button type="button" id="gitInspectorSyncBtn" class="btn btn-primary btn-sm">Sync Now</button>
                         </div>
                     </div>
+
+                    <section id="gitLiveTopologyCard" class="nx-git-topology-card" aria-label="Live branch and commit topology">
+                        <div class="nx-git-topology-head">
+                            <div class="nx-git-topology-title-wrap">
+                                <span class="nx-git-beacon" aria-hidden="true"></span>
+                                <span class="nx-git-topology-title">Live Branch &amp; Commit Graph</span>
+                                <span class="nx-git-pill" id="gitTopologySummaryPill">Loading refs&hellip;</span>
+                            </div>
+                            <div class="nx-git-topology-branches" id="gitTopologyBranchPills" aria-label="Repository branches"></div>
+                        </div>
+                        <div class="nx-git-topology-canvas-wrap" id="gitTopologyCanvasWrap">
+                            <svg id="gitInspectorTopologySvg" class="nx-git-topology-svg" viewBox="0 0 880 120" fill="none" role="img" aria-label="Interactive repository branch and commit graph"></svg>
+                        </div>
+                        <div class="nx-git-topology-foot" id="gitTopologyHint">
+                            Click any branch pill to switch refs, or click any commit node to inspect its diff.
+                        </div>
+                    </section>
 
                     <div class="nx-git-subtabs" role="tablist" aria-label="Repository inspector views">
                         <button type="button" class="nx-git-tab is-active" id="gitSubTabCode" data-git-subtab="code" role="tab" aria-selected="true" aria-controls="gitSubPanelCode">Code &amp; Tree</button>

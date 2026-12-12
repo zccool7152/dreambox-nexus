@@ -1240,10 +1240,12 @@
                 var t = res.data.task;
                 activeTask = t;
                 taskLabelMap[t.id] = t.task_key + ' — ' + t.title;
-                if (drawerTitle) drawerTitle.textContent = t.task_key + ' • v' + t.version;
+                if (drawerTitle) drawerTitle.textContent = 'v' + t.version;
+                renderTicketGitPanel(t, res.data.linked_git_repo || null);
                 if (editForm) {
                     editForm.elements['title'].value = t.title || '';
                     editForm.elements['status_slug'].value = t.status_slug || 'todo';
+                    syncStatusStepper(t.status_slug || 'todo');
                     editForm.elements['priority'].value = t.priority || 'medium';
                     editForm.elements['item_type'].value = t.item_type || 'task';
                     editForm.elements['story_points'].value = (t.story_points !== null && t.story_points !== undefined) ? String(t.story_points) : '';
@@ -1412,6 +1414,180 @@
         });
     }
 
+    var ticketIdBadge = document.getElementById('pmTicketIdBadge');
+    var copyTicketIdBtn = document.getElementById('pmCopyTicketIdBtn');
+    var gitTicketIdEl = document.getElementById('pmGitTicketId');
+    var gitRepoLabelEl = document.getElementById('pmGitRepoLabel');
+    var gitActiveWrap = document.getElementById('pmGitActiveBranchWrap');
+    var gitActiveNameEl = document.getElementById('pmGitActiveBranchName');
+    var gitActiveBaseEl = document.getElementById('pmGitActiveBranchBase');
+    var gitCopyCheckoutBtn = document.getElementById('pmCopyCheckoutBtn');
+    var gitOpenWsLink = document.getElementById('pmOpenGitWorkspaceLink');
+    var gitOpenRemoteLink = document.getElementById('pmOpenGitRemoteLink');
+    var gitControlsEl = document.getElementById('pmGitBranchControls');
+    var gitBranchInput = document.getElementById('pmGitBranchInput');
+    var gitBaseInput = document.getElementById('pmGitBaseBranchInput');
+    var gitGenBtn = document.getElementById('pmGenerateBranchBtn');
+    var gitLinkOnlyBtn = document.getElementById('pmLinkBranchOnlyBtn');
+    var gitUnlinkedHint = document.getElementById('pmGitBranchUnlinkedHint');
+    var gitBranchMsg = document.getElementById('pmGitBranchMsg');
+    var activeLinkedGitRepo = null;
+
+    function setGitBranchMsg(text, isError) {
+        if (!gitBranchMsg) return;
+        gitBranchMsg.textContent = text || '';
+        gitBranchMsg.className = 'small ' + (isError ? 'pm-git-msg-error' : 'pm-git-msg-ok');
+        gitBranchMsg.hidden = !text;
+    }
+
+    function updateCardBranchBadge(taskId, branchName) {
+        var card = document.querySelector('[data-pm-task-card="' + taskId.replace(/"/g, '\\"') + '"]');
+        if (!card) return;
+        var row = card.querySelector('[data-pm-card-branch]');
+        if (!branchName) {
+            if (row) row.remove();
+            return;
+        }
+        if (!row) {
+            row = document.createElement('div');
+            row.className = 'pm-card-branch-row';
+            row.setAttribute('data-pm-card-branch', '');
+            var titleEl = card.querySelector('.pm-task-title');
+            if (titleEl && titleEl.nextSibling) {
+                card.insertBefore(row, titleEl.nextSibling);
+            } else {
+                card.appendChild(row);
+            }
+        }
+        while (row.firstChild) row.removeChild(row.firstChild);
+        var chip = document.createElement('span');
+        chip.className = 'pm-branch-chip';
+        chip.title = 'Git branch: ' + branchName;
+        chip.textContent = '⎇ ' + branchName;
+        row.appendChild(chip);
+    }
+
+    function renderTicketGitPanel(task, linkedRepo) {
+        activeLinkedGitRepo = linkedRepo || null;
+        var ticketKey = String((task && task.task_key) ? task.task_key : '');
+        if (ticketIdBadge) ticketIdBadge.textContent = ticketKey || '—';
+        if (gitTicketIdEl) gitTicketIdEl.textContent = ticketKey || '—';
+        setGitBranchMsg('', false);
+
+        var branchName = task && task.git_branch ? String(task.git_branch) : '';
+        var branchInfo = (task && task.git_branch_info && typeof task.git_branch_info === 'object') ? task.git_branch_info : null;
+
+        if (linkedRepo && linkedRepo.id) {
+            if (gitRepoLabelEl) {
+                gitRepoLabelEl.textContent = 'Repo: ' + (linkedRepo.name || linkedRepo.id) + ' (' + String(linkedRepo.provider || 'git').toUpperCase() + ' • default: ' + (linkedRepo.default_branch || 'main') + ')';
+            }
+            if (gitUnlinkedHint) gitUnlinkedHint.hidden = true;
+            if (gitControlsEl) gitControlsEl.hidden = false;
+            if (gitBranchInput) gitBranchInput.value = branchName || ticketKey;
+            if (gitBaseInput) gitBaseInput.value = (branchInfo && branchInfo.base_branch) ? String(branchInfo.base_branch) : String(linkedRepo.default_branch || 'main');
+        } else {
+            if (gitRepoLabelEl) gitRepoLabelEl.textContent = 'No Git repository linked to this project.';
+            if (gitUnlinkedHint) gitUnlinkedHint.hidden = false;
+            if (gitControlsEl) gitControlsEl.hidden = true;
+        }
+
+        if (branchName && gitActiveWrap) {
+            gitActiveWrap.hidden = false;
+            if (gitActiveNameEl) gitActiveNameEl.textContent = '⎇ ' + branchName;
+            if (gitActiveBaseEl) {
+                gitActiveBaseEl.textContent = (branchInfo && branchInfo.base_branch) ? ('from ' + branchInfo.base_branch) : '';
+            }
+            var targetRepoId = (branchInfo && branchInfo.repo_id) ? String(branchInfo.repo_id) : (linkedRepo && linkedRepo.id ? String(linkedRepo.id) : '');
+            if (gitOpenWsLink) {
+                if (targetRepoId) {
+                    gitOpenWsLink.href = appBase + '/git?repo=' + encodeURIComponent(targetRepoId) + '&ref=' + encodeURIComponent(branchName);
+                    gitOpenWsLink.hidden = false;
+                } else {
+                    gitOpenWsLink.hidden = true;
+                }
+            }
+            if (gitOpenRemoteLink) {
+                var htmlUrl = (branchInfo && branchInfo.html_url) ? String(branchInfo.html_url) : '';
+                if (htmlUrl && /^https?:\/\//i.test(htmlUrl)) {
+                    gitOpenRemoteLink.href = htmlUrl;
+                    gitOpenRemoteLink.hidden = false;
+                } else {
+                    gitOpenRemoteLink.hidden = true;
+                }
+            }
+        } else if (gitActiveWrap) {
+            gitActiveWrap.hidden = true;
+        }
+    }
+
+    function submitTicketBranch(linkOnly) {
+        if (!activeTask || !activeTask.id) return;
+        var branchName = gitBranchInput ? gitBranchInput.value.trim() : (activeTask.task_key || '');
+        var baseBranch = gitBaseInput ? gitBaseInput.value.trim() : '';
+        if (!branchName) {
+            setGitBranchMsg('Enter a branch name (or use the Ticket ID).', true);
+            return;
+        }
+        setGitBranchMsg('', false);
+        var btn = linkOnly ? gitLinkOnlyBtn : gitGenBtn;
+        setBtnLoading(btn, true, linkOnly ? 'Linking...' : 'Generating...');
+        apiFetch('/tasks/' + encodeURIComponent(activeTask.id) + '/branch', {
+            method: 'POST',
+            body: JSON.stringify({
+                branch_name: branchName,
+                base_branch: baseBranch || undefined,
+                link_only: Boolean(linkOnly)
+            })
+        }).then(function (res) {
+            var data = res && res.data ? res.data : {};
+            if (data.task) {
+                activeTask = data.task;
+                if (drawerTitle) drawerTitle.textContent = 'v' + activeTask.version;
+                renderTicketGitPanel(activeTask, activeLinkedGitRepo);
+                updateCardBranchBadge(activeTask.id, activeTask.git_branch || branchName);
+            }
+            setGitBranchMsg((res && res.message) ? res.message : ('Branch ' + branchName + ' ready.'), false);
+            showBanner((res && res.message) ? res.message : ('Branch ' + branchName + ' linked.'), 'success');
+        }).catch(function (err) {
+            setGitBranchMsg(err.message || 'Failed to generate branch.', true);
+        }).then(function () {
+            setBtnLoading(btn, false);
+        });
+    }
+
+    if (copyTicketIdBtn) {
+        copyTicketIdBtn.addEventListener('click', function () {
+            var key = activeTask && activeTask.task_key ? String(activeTask.task_key) : '';
+            if (!key) return;
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(key).then(function () {
+                    showBanner('Copied Ticket ID: ' + key, 'success');
+                });
+            }
+        });
+    }
+
+    if (gitCopyCheckoutBtn) {
+        gitCopyCheckoutBtn.addEventListener('click', function () {
+            var br = activeTask && activeTask.git_branch ? String(activeTask.git_branch) : '';
+            if (!br) return;
+            var info = (activeTask.git_branch_info && typeof activeTask.git_branch_info === 'object') ? activeTask.git_branch_info : {};
+            var cmd = info.linked_only ? ('git checkout -b ' + br) : ('git fetch origin && git checkout ' + br);
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(cmd).then(function () {
+                    showBanner('Copied: ' + cmd, 'success');
+                });
+            }
+        });
+    }
+
+    if (gitGenBtn) {
+        gitGenBtn.addEventListener('click', function () { submitTicketBranch(false); });
+    }
+    if (gitLinkOnlyBtn) {
+        gitLinkOnlyBtn.addEventListener('click', function () { submitTicketBranch(true); });
+    }
+
     var copyBriefBtn = document.getElementById('pmCopyAgentBriefBtn');
     if (copyBriefBtn) {
         copyBriefBtn.addEventListener('click', function () {
@@ -1437,6 +1613,91 @@
             });
         });
     }
+
+    // ── NEXUS-6: Board Card Density Switcher (Comfortable / Compact) ─────────
+    var densityButtons = Array.prototype.slice.call(document.querySelectorAll('[data-pm-density]'));
+    function applyBoardDensity(mode) {
+        var nextMode = mode === 'compact' ? 'compact' : 'comfortable';
+        var isCompact = nextMode === 'compact';
+        if (kanbanView) {
+            kanbanView.classList.toggle('is-compact', isCompact);
+        }
+        if (listView) {
+            listView.classList.toggle('is-compact', isCompact);
+        }
+        densityButtons.forEach(function (btn) {
+            var active = btn.getAttribute('data-pm-density') === nextMode;
+            btn.classList.toggle('is-active', active);
+            btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+        try {
+            window.localStorage.setItem('nexus_pm_board_density', nextMode);
+        } catch (e) {}
+    }
+    if (densityButtons.length) {
+        var savedDensity = 'comfortable';
+        try {
+            savedDensity = window.localStorage.getItem('nexus_pm_board_density') || 'comfortable';
+        } catch (e) {}
+        applyBoardDensity(savedDensity);
+        densityButtons.forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                applyBoardDensity(btn.getAttribute('data-pm-density') || 'comfortable');
+            });
+        });
+    }
+
+    // ── NEXUS-14: Interactive Task Drawer Status Stepper ─────────────────────
+    var stepperBtns = Array.prototype.slice.call(document.querySelectorAll('[data-pm-step-status]'));
+    function syncStatusStepper(activeSlug) {
+        var slug = String(activeSlug || '');
+        var reached = false;
+        stepperBtns.forEach(function (btn) {
+            var s = btn.getAttribute('data-pm-step-status') || '';
+            var isCurrent = s === slug;
+            btn.classList.toggle('is-active', isCurrent);
+            btn.classList.toggle('is-completed', !reached && !isCurrent && slug !== '');
+            btn.setAttribute('aria-pressed', isCurrent ? 'true' : 'false');
+            if (isCurrent) reached = true;
+        });
+    }
+    if (editForm && editForm.elements['status_slug']) {
+        editForm.elements['status_slug'].addEventListener('change', function () {
+            syncStatusStepper(editForm.elements['status_slug'].value);
+        });
+    }
+    stepperBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var nextSlug = btn.getAttribute('data-pm-step-status') || '';
+            if (!nextSlug || !activeTask) return;
+            if (editForm && editForm.elements['status_slug']) {
+                editForm.elements['status_slug'].value = nextSlug;
+            }
+            syncStatusStepper(nextSlug);
+            apiFetch('/tasks/' + encodeURIComponent(activeTask.id), {
+                method: 'PATCH',
+                body: JSON.stringify({ status_slug: nextSlug, version: activeTask.version })
+            }).then(function (res) {
+                if (res && res.data && res.data.task) {
+                    activeTask = res.data.task;
+                    if (drawerTitle) drawerTitle.textContent = 'v' + activeTask.version;
+                    var cardEl = document.querySelector('[data-pm-task-card="' + activeTask.id + '"]');
+                    var targetZone = document.querySelector('[data-pm-dropzone="' + nextSlug + '"]');
+                    if (cardEl && targetZone) {
+                        cardEl.setAttribute('data-status', nextSlug);
+                        cardEl.setAttribute('data-version', String(activeTask.version));
+                        targetZone.appendChild(cardEl);
+                        if (typeof updateColumnCounters === 'function') {
+                            updateColumnCounters();
+                        }
+                    }
+                    window.dispatchEvent(new CustomEvent('nexus:pm:task-updated', { detail: { taskId: activeTask.id } }));
+                }
+            }).catch(function (err) {
+                showBoxError(drawerError, err.message || 'Failed to update status.');
+            });
+        });
+    });
 
     window.NexusPmBoard = {
         openTask: openTaskDrawer,

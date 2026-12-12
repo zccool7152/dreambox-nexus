@@ -30,14 +30,14 @@
                     </div>
                 </header>
 
-        <div class="table-card">
-            <table>
+        <div class="table-card nx-matrix-card">
+            <table class="nx-matrix-table">
                 <thead>
                     <tr>
                         <th class="table-scope-col">Granular Permission Scope</th>
                         <th>Description</th>
                         <?php foreach ($roles as $rName => $rMeta): ?>
-                            <th class="text-center"><?= htmlspecialchars($rName) ?></th>
+                            <th class="text-center nx-matrix-role-th"><?= htmlspecialchars($rName) ?></th>
                         <?php endforeach; ?>
                     </tr>
                 </thead>
@@ -54,11 +54,11 @@
                                 <?php
                                     $has = in_array('*', $rMeta['permissions'], true) || in_array($pName, $rMeta['permissions'], true);
                                 ?>
-                                <td class="text-center">
+                                <td class="text-center nx-matrix-cell <?= $has ? 'nx-matrix-cell--granted' : 'nx-matrix-cell--none' ?>">
                                     <?php if ($has): ?>
-                                        <span class="check-yes">✔ GRANTED</span>
+                                        <span class="nx-perm-pill nx-perm-pill--granted">&#10003; Full Access</span>
                                     <?php else: ?>
-                                        <span class="check-no">✕</span>
+                                        <span class="nx-perm-pill nx-perm-pill--none">&mdash;</span>
                                     <?php endif; ?>
                                 </td>
                             <?php endforeach; ?>

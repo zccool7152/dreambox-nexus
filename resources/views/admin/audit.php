@@ -43,18 +43,57 @@
                 </thead>
                 <tbody>
                     <?php foreach ($logs as $l): ?>
+                        <?php
+                            $actorRaw = (string)($l['user_id'] ?? 'system');
+                            $actorLower = strtolower($actorRaw);
+                            $isAgentActor = ($actorLower === 'system' || str_contains($actorLower, 'agent') || str_contains($actorLower, 'bot') || str_contains($actorLower, 'mcp') || str_contains($actorLower, 'cron') || str_starts_with($actorLower, 'ai_'));
+                            $actionRaw = (string)($l['action'] ?? '');
+                            $actionLower = strtolower($actionRaw);
+                            $actionTone = 'neutral';
+                            if (str_contains($actionLower, 'delete') || str_contains($actionLower, 'revoke') || str_contains($actionLower, 'shred') || str_contains($actionLower, 'fail') || str_contains($actionLower, 'suspend')) {
+                                $actionTone = 'danger';
+                            } elseif (str_contains($actionLower, 'create') || str_contains($actionLower, 'grant') || str_contains($actionLower, 'verify') || str_contains($actionLower, 'login')) {
+                                $actionTone = 'success';
+                            } elseif (str_contains($actionLower, 'update') || str_contains($actionLower, 'patch') || str_contains($actionLower, 'edit') || str_contains($actionLower, 'rotate')) {
+                                $actionTone = 'info';
+                            }
+                            $oldVal = $l['old_values'] ?? null;
+                            $newVal = $l['new_values'] ?? ($l['metadata'] ?? ($l['details'] ?? null));
+                            $hasDiff = (!empty($oldVal) || !empty($newVal));
+                        ?>
                         <tr>
                             <td class="text-muted text-nowrap">
                                 <?= htmlspecialchars((string)($l['created_at'] ?? '')) ?>
                             </td>
                             <td>
-                                <strong class="text-dark"><?= htmlspecialchars((string)($l['user_id'] ?? 'system')) ?></strong>
+                                <span class="nx-actor-chip <?= $isAgentActor ? 'nx-actor-chip--agent' : 'nx-actor-chip--human' ?>">
+                                    <span class="nx-actor-dot" aria-hidden="true"></span>
+                                    <span><?= htmlspecialchars($actorRaw) ?></span>
+                                    <span class="nx-actor-kind"><?= $isAgentActor ? 'AGENT' : 'HUMAN' ?></span>
+                                </span>
                             </td>
                             <td>
-                                <span class="text-cyan fw-semibold"><?= htmlspecialchars((string)($l['action'] ?? '')) ?></span>
+                                <span class="nx-audit-action-pill nx-audit-action-pill--<?= $actionTone ?>">
+                                    <?= htmlspecialchars($actionRaw) ?>
+                                </span>
                             </td>
                             <td>
-                                <span class="text-muted"><?= htmlspecialchars((string)($l['resource'] ?? '')) ?></span>
+                                <div class="text-muted"><?= htmlspecialchars((string)($l['resource'] ?? '')) ?></div>
+                                <?php if ($hasDiff): ?>
+                                    <details class="nx-audit-diff">
+                                        <summary class="nx-audit-diff-toggle">Inspect Before / After Diff</summary>
+                                        <div class="nx-audit-diff-grid">
+                                            <div class="nx-audit-diff-pane nx-audit-diff-pane--before">
+                                                <div class="nx-audit-diff-head">Before</div>
+                                                <pre class="nx-audit-diff-pre"><?= htmlspecialchars(is_string($oldVal) ? $oldVal : (json_encode($oldVal ?? (object)[], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) ?: '{}')) ?></pre>
+                                            </div>
+                                            <div class="nx-audit-diff-pane nx-audit-diff-pane--after">
+                                                <div class="nx-audit-diff-head">After / Payload</div>
+                                                <pre class="nx-audit-diff-pre"><?= htmlspecialchars(is_string($newVal) ? $newVal : (json_encode($newVal ?? (object)[], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) ?: '{}')) ?></pre>
+                                            </div>
+                                        </div>
+                                    </details>
+                                <?php endif; ?>
                             </td>
                             <td class="text-muted">
                                 <?= htmlspecialchars((string)($l['ip_address'] ?? '')) ?>

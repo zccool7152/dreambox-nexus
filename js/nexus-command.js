@@ -287,10 +287,19 @@
     input.setAttribute('spellcheck', 'false');
     input.setAttribute('maxlength', '80');
     input.placeholder = 'Search pages, actions, or sections\u2026';
+    var escBtn = el('button', 'nx-cmd-esc-btn');
+    escBtn.type = 'button';
+    escBtn.setAttribute('aria-label', 'Close command palette');
+    escBtn.title = 'Close (Esc)';
     var escHint = el('kbd', 'nx-kbd nx-cmd-esc', 'Esc');
+    escBtn.appendChild(escHint);
+    escBtn.addEventListener('click', function () {
+        if (input.value !== '') { input.value = ''; state.active = 0; render(); input.focus(); }
+        else { close(); }
+    });
     head.appendChild(searchIco);
     head.appendChild(input);
-    head.appendChild(escHint);
+    head.appendChild(escBtn);
 
     var scopeBar = el('div', 'nx-cmd-scopes');
     scopeBar.setAttribute('role', 'tablist');
@@ -451,14 +460,34 @@
         empty.hidden = true;
         list.hidden = false;
 
+        var GROUP_ICONS = {
+            'Recent': 'clock',
+            'Best matches': 'search',
+            'Gateway': 'home',
+            'Project Management': 'layers',
+            'Platform & Tools': 'git',
+            'SecOps & Operations': 'shield',
+            'Identity & Governance': 'users',
+            'Identity': 'user',
+            'Messaging': 'mail',
+            'Atmosphere & Sentinel': 'sliders',
+            'Actions': 'bolt',
+            'On this page': 'hash'
+        };
+
         var lastGroup = null;
         var grouped = parsed.q === '';
         state.items.forEach(function (r, i) {
             var c = r.cmd;
             var groupName = r.recent ? 'Recent' : (grouped ? c.group : 'Best matches');
             if (groupName !== lastGroup) {
-                var g = el('li', 'nx-cmd-group', groupName);
+                var g = el('li', 'nx-cmd-group');
                 g.setAttribute('role', 'presentation');
+                var gIco = el('span', 'nx-cmd-group-ico');
+                gIco.appendChild(icon(GROUP_ICONS[groupName] || 'grid', 12));
+                g.appendChild(gIco);
+                g.appendChild(el('span', 'nx-cmd-group-label', groupName));
+                g.appendChild(el('span', 'nx-cmd-group-line'));
                 list.appendChild(g);
                 lastGroup = groupName;
             }
@@ -475,7 +504,7 @@
             if (c.hint) { text.appendChild(el('span', 'nx-cmd-hint', c.hint)); }
             var meta = el('span', 'nx-cmd-meta');
             if (c.chord) {
-                c.chord.split(' ').forEach(function (k) { meta.appendChild(el('kbd', 'nx-kbd', k)); });
+                c.chord.split(' ').forEach(function (k) { meta.appendChild(el('kbd', 'nx-kbd nx-kbd-keycap', k.toUpperCase())); });
             } else {
                 meta.appendChild(el('span', 'nx-cmd-kind', c.kind === 'action' ? 'Action' : (c.kind === 'section' ? 'Jump' : 'Page')));
             }
@@ -521,6 +550,9 @@
 
     /* ── Open / close ───────────────────────────────────────────────────────── */
     function open(prefill) {
+        if (window.NexusPmPalette && typeof window.NexusPmPalette.close === 'function') {
+            window.NexusPmPalette.close();
+        }
         mount();
         if (state.open) { input.focus(); return; }
         state.lastFocus = doc.activeElement;
@@ -723,7 +755,7 @@
 
     doc.addEventListener('keydown', function (e) {
         var key = e.key;
-        if ((e.ctrlKey || e.metaKey) && !e.altKey && (key === 'k' || key === 'K')) {
+        if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (key === 'k' || key === 'K')) {
             e.preventDefault();
             if (state.open) { close(); } else { open(); }
             return;

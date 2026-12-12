@@ -86,6 +86,8 @@ class TaskRepository
             'id' => 'tsk_' . bin2hex(random_bytes(10)),
             'project_id' => $projectId,
             'task_key' => $taskKey,
+            'git_branch' => isset($metadata['git_branch']) && trim((string)$metadata['git_branch']) !== '' ? trim((string)$metadata['git_branch']) : null,
+            'git_branch_info' => isset($metadata['git_branch_info']) && is_array($metadata['git_branch_info']) ? $metadata['git_branch_info'] : null,
             'parent_id' => $parentId,
             'sprint_id' => $sprintId,
             'milestone_id' => $milestoneId,
@@ -108,6 +110,8 @@ class TaskRepository
             'baseline_due' => $metadata['baseline_due'] ?? null,
             'labels' => $labels,
             'metadata' => $metadata,
+            'git_branch' => isset($metadata['git_branch']) && trim((string)$metadata['git_branch']) !== '' ? trim((string)$metadata['git_branch']) : null,
+            'git_branch_info' => isset($metadata['git_branch_info']) && is_array($metadata['git_branch_info']) ? $metadata['git_branch_info'] : null,
             'position' => $position,
             'version' => 1,
             'created_at' => $now,
@@ -383,6 +387,21 @@ class TaskRepository
             ? $changes['metadata']
             : (array)($existing['metadata'] ?? []);
         $metadata = $this->applySchedulingMetadata($metadata, $changes);
+        if (array_key_exists('git_branch', $changes)) {
+            $gb = trim((string)($changes['git_branch'] ?? ''));
+            if ($gb !== '') {
+                $metadata['git_branch'] = $gb;
+            } else {
+                unset($metadata['git_branch'], $metadata['git_branch_info']);
+            }
+        }
+        if (array_key_exists('git_branch_info', $changes)) {
+            if (is_array($changes['git_branch_info'])) {
+                $metadata['git_branch_info'] = $changes['git_branch_info'];
+            } else {
+                unset($metadata['git_branch_info']);
+            }
+        }
         if ($statusSlug === 'done' && !array_key_exists('progress_pct', $changes) && !isset($metadata['progress_pct'])) {
             $metadata['progress_pct'] = 100;
         }
@@ -416,6 +435,8 @@ class TaskRepository
             'baseline_due' => $metadata['baseline_due'] ?? null,
             'labels' => $labels,
             'metadata' => $metadata,
+            'git_branch' => isset($metadata['git_branch']) && trim((string)$metadata['git_branch']) !== '' ? trim((string)$metadata['git_branch']) : null,
+            'git_branch_info' => isset($metadata['git_branch_info']) && is_array($metadata['git_branch_info']) ? $metadata['git_branch_info'] : null,
             'position' => $position,
             'version' => $nextVersion,
             'updated_at' => $now,
@@ -1022,6 +1043,10 @@ class TaskRepository
             'id' => (string)($raw['id'] ?? ''),
             'project_id' => (string)($raw['project_id'] ?? ''),
             'task_key' => (string)($raw['task_key'] ?? ''),
+            'git_branch' => isset($metadata['git_branch']) && trim((string)$metadata['git_branch']) !== ''
+                ? trim((string)$metadata['git_branch'])
+                : (isset($raw['git_branch']) && trim((string)$raw['git_branch']) !== '' ? trim((string)$raw['git_branch']) : null),
+            'git_branch_info' => isset($metadata['git_branch_info']) && is_array($metadata['git_branch_info']) ? $metadata['git_branch_info'] : null,
             'parent_id' => isset($raw['parent_id']) && $raw['parent_id'] !== '' ? (string)$raw['parent_id'] : null,
             'sprint_id' => isset($raw['sprint_id']) && $raw['sprint_id'] !== '' ? (string)$raw['sprint_id'] : null,
             'milestone_id' => isset($raw['milestone_id']) && $raw['milestone_id'] !== '' ? (string)$raw['milestone_id'] : null,

@@ -336,6 +336,74 @@
     gap: 0.35rem;
 }
 
+.nx-git-card-head-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-shrink: 0;
+}
+
+.nx-git-reorder-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    padding: 0.14rem 0.28rem;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: color-mix(in srgb, var(--tx) 4%, transparent);
+}
+
+.nx-git-drag-handle {
+    font: 700 0.72rem var(--mono);
+    line-height: 1;
+    color: var(--mu);
+    cursor: grab;
+    padding: 0 0.18rem;
+    user-select: none;
+    letter-spacing: -0.1em;
+}
+
+.nx-git-card.is-draggable:active .nx-git-drag-handle {
+    cursor: grabbing;
+}
+
+.nx-git-move-btn {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: var(--mu);
+    font-size: 0.65rem;
+    line-height: 1;
+    padding: 0.2rem 0.28rem;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+}
+
+.nx-git-move-btn:hover:not(:disabled),
+.nx-git-move-btn:focus-visible:not(:disabled) {
+    background: color-mix(in srgb, var(--pri) 16%, transparent);
+    color: var(--pri);
+    outline: none;
+}
+
+.nx-git-move-btn:disabled {
+    opacity: 0.3;
+    cursor: not-allowed;
+}
+
+.nx-git-card.is-dragging {
+    opacity: 0.55;
+    border-style: dashed;
+    border-color: var(--pri);
+}
+
+.nx-git-card.is-drop-target {
+    border-color: var(--pri);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--pri) 35%, transparent);
+    transform: translateY(-2px);
+}
+
 .nx-git-card-title {
     font-size: 1.05rem;
     font-weight: 700;
@@ -598,38 +666,57 @@
     flex: none;
 }
 
-/* Code / File Viewer */
+/* Code / File Viewer (Platinum Sapphire Light Theme) */
 .nx-git-code-wrap {
     max-height: 640px;
     overflow: auto;
-    background: var(--code);
-    color: #dbeafe;
-    font: 400 0.8rem/1.6 var(--mono);
+    background: var(--bg2);
+    color: var(--tx);
+    font: 400 0.81rem/1.65 var(--mono);
 }
 
 .nx-git-code-table {
     width: 100%;
     border-collapse: collapse;
+    background: transparent;
+    border: 0;
+    margin: 0;
+}
+
+.nx-git-code-table tr,
+.nx-git-code-table tr:nth-child(even),
+.nx-git-code-table tr:nth-child(odd) {
+    background: transparent;
+    border: 0;
+}
+
+.nx-git-code-table tr:hover {
+    background: color-mix(in srgb, var(--primary-subtle) 45%, transparent);
 }
 
 .nx-git-code-table td {
-    padding: 0 0.75rem;
+    padding: 0.06rem 0.85rem;
     vertical-align: top;
+    border: 0;
+    background: transparent;
+    color: var(--tx);
 }
 
-.nx-git-line-num {
+.nx-git-code-table td.nx-git-line-num {
     width: 1%;
-    min-width: 44px;
+    min-width: 48px;
     text-align: right;
-    color: #64748b;
+    color: var(--mu);
+    background: color-mix(in srgb, var(--canvas) 75%, var(--bg2));
     user-select: none;
-    border-right: 1px solid rgba(148, 163, 184, 0.16);
-    padding-right: 0.65rem;
+    border-right: 1px solid var(--line);
+    padding-right: 0.7rem;
 }
 
 .nx-git-line-code {
     white-space: pre;
     tab-size: 4;
+    color: var(--tx);
 }
 
 .nx-git-blob-notice {
@@ -637,6 +724,33 @@
     text-align: center;
     color: var(--mu);
     font-size: 0.86rem;
+}
+
+.nx-git-image-preview {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1.75rem;
+    min-height: 220px;
+    background-color: var(--bg2);
+    background-image:
+        linear-gradient(45deg, var(--canvas) 25%, transparent 25%),
+        linear-gradient(-45deg, var(--canvas) 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, var(--canvas) 75%),
+        linear-gradient(-45deg, transparent 75%, var(--canvas) 75%);
+    background-size: 20px 20px;
+    background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+}
+
+.nx-git-image-el {
+    max-width: 100%;
+    max-height: 520px;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    border-radius: 10px;
+    box-shadow: var(--shadow-sm);
+    border: 1px solid var(--line);
 }
 
 /* Commit Log */
@@ -736,39 +850,44 @@
 .nx-git-diff-lines {
     max-height: 540px;
     overflow: auto;
-    background: var(--code);
-    color: #cbd5e1;
-    font: 400 0.78rem/1.55 var(--mono);
+    background: var(--bg2);
+    color: var(--tx);
+    font: 400 0.8rem/1.6 var(--mono);
     padding: 0.5rem 0;
 }
 
 .nx-git-diff-line {
-    padding: 0 0.9rem;
+    padding: 0.04rem 0.9rem;
     white-space: pre;
-    min-height: 1.55em;
+    min-height: 1.6em;
+    color: var(--tx);
 }
 
 .nx-git-diff-line.is-add {
-    background: rgba(16, 185, 129, 0.16);
-    color: #86efac;
+    background: color-mix(in srgb, var(--success-subtle) 75%, var(--bg2));
+    color: #065f46;
 }
 
 .nx-git-diff-line.is-del {
-    background: rgba(244, 63, 94, 0.16);
-    color: #fda4af;
+    background: color-mix(in srgb, var(--danger-subtle) 75%, var(--bg2));
+    color: #9f1239;
 }
 
 .nx-git-diff-line.is-hunk {
-    background: rgba(56, 189, 248, 0.14);
-    color: #7dd3fc;
+    background: var(--primary-subtle);
+    color: var(--pri);
     font-weight: 600;
 }
 
 .nx-git-diff-line.is-head {
-    background: rgba(148, 163, 184, 0.14);
-    color: #f8fafc;
+    background: var(--canvas);
+    color: var(--tx);
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
     font-weight: 700;
-    margin-top: 0.35rem;
+    margin-top: 0.4rem;
+    padding-top: 0.25rem;
+    padding-bottom: 0.25rem;
 }
 
 /* ── Modals & Discovery Drawer ─────────────────────────────────────────────── */
@@ -973,3 +1092,636 @@
         min-width: 100%;
     }
 }
+
+/* ── Graphical & Animated Git Workspace Enhancements ──────────────────────── */
+@keyframes nxGitFlowDash {
+    from { stroke-dashoffset: 42; }
+    to   { stroke-dashoffset: 0; }
+}
+
+@keyframes nxGitNodePulse {
+    0%, 100% { opacity: 0.25; transform: scale(0.92); }
+    50%      { opacity: 0.65; transform: scale(1.22); }
+}
+
+@keyframes nxGitBeacon {
+    0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--pri) 55%, transparent); }
+    60%      { box-shadow: 0 0 0 7px color-mix(in srgb, var(--pri) 0%, transparent); }
+}
+
+@keyframes nxGitRiseIn {
+    from { opacity: 0; transform: translateY(10px) scale(0.988); }
+    to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes nxGitPanelReveal {
+    from { opacity: 0; transform: translateY(6px); }
+    to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes nxGitBarGrow {
+    from { transform: scaleX(0); }
+    to   { transform: scaleX(1); }
+}
+
+/* Animated Hero Topology Banner */
+.nx-git-header {
+    position: relative;
+    overflow: hidden;
+}
+
+.nx-git-header::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 3px;
+    background: linear-gradient(90deg, #0284c7, #06b6d4, #10b981, #0369a1);
+    opacity: 0.85;
+}
+
+.nx-git-header-copy,
+.nx-git-header-actions {
+    position: relative;
+    z-index: 2;
+}
+
+.nx-git-hero-graph {
+    position: absolute;
+    right: 1rem;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 420px;
+    height: 130px;
+    pointer-events: none;
+    opacity: 0.55;
+    z-index: 1;
+}
+
+.nx-git-track-flow {
+    opacity: 0.72;
+    animation: nxGitFlowDash 3.6s linear infinite;
+}
+
+.nx-git-track-flow--slow {
+    animation-duration: 5.2s;
+}
+
+.nx-git-track-flow--rev {
+    animation-duration: 4.4s;
+    animation-direction: reverse;
+}
+
+.nx-git-node {
+    fill: var(--bg2, #ffffff);
+    stroke: var(--pri, #0369a1);
+    stroke-width: 2.2;
+}
+
+.nx-git-node--emerald {
+    stroke: #10b981;
+}
+
+.nx-git-node--cyan {
+    stroke: #0ea5e9;
+}
+
+.nx-git-node--head {
+    fill: var(--pri, #0369a1);
+    stroke: var(--bg2, #ffffff);
+    stroke-width: 2;
+}
+
+.nx-git-node-halo {
+    fill: color-mix(in srgb, var(--pri, #0369a1) 28%, transparent);
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: nxGitNodePulse 2.4s ease-in-out infinite;
+}
+
+.nx-git-beacon {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--pri, #0369a1);
+    display: inline-block;
+    animation: nxGitBeacon 2.2s ease-out infinite;
+}
+
+/* Graphical Radial KPI Telemetry Cards */
+.nx-git-stat-card {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.9rem;
+    transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
+    animation: nxGitRiseIn 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.nx-git-stat-card:hover {
+    transform: translateY(-2px);
+    border-color: color-mix(in srgb, var(--pri) 36%, var(--line));
+    box-shadow: 0 10px 24px -10px color-mix(in srgb, var(--pri) 22%, transparent);
+}
+
+.nx-git-stat-ring {
+    width: 48px;
+    height: 48px;
+    flex: 0 0 48px;
+    transform: rotate(-90deg);
+}
+
+.nx-git-ring-track {
+    fill: none;
+    stroke: color-mix(in srgb, var(--pri) 12%, var(--line));
+    stroke-width: 4.5;
+}
+
+.nx-git-ring-fill {
+    fill: none;
+    stroke-width: 4.5;
+    stroke-linecap: round;
+    transition: stroke-dashoffset 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.nx-git-ring-fill--pri  { stroke: var(--pri, #0369a1); }
+.nx-git-ring-fill--ok   { stroke: var(--ok, #059669); }
+.nx-git-ring-fill--cyan { stroke: #0284c7; }
+
+.nx-git-stat-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    min-width: 0;
+}
+
+.nx-git-stat-sub {
+    font-size: 0.72rem;
+    color: var(--mu);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Animated Panel Transitions */
+.nx-git-panel.is-active {
+    animation: nxGitPanelReveal 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Visual Repository Cards with Mini SVG Branch Graph */
+.nx-git-card {
+    transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
+    animation: nxGitRiseIn 0.42s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.nx-git-card:hover {
+    transform: translateY(-3px);
+    border-color: color-mix(in srgb, var(--pri) 38%, var(--line));
+    box-shadow: 0 14px 30px -12px color-mix(in srgb, var(--pri) 22%, transparent);
+}
+
+.nx-git-stagger-0 { animation-delay: 0ms; }
+.nx-git-stagger-1 { animation-delay: 50ms; }
+.nx-git-stagger-2 { animation-delay: 100ms; }
+.nx-git-stagger-3 { animation-delay: 150ms; }
+.nx-git-stagger-4 { animation-delay: 200ms; }
+.nx-git-stagger-5 { animation-delay: 250ms; }
+.nx-git-stagger-6 { animation-delay: 300ms; }
+.nx-git-stagger-7 { animation-delay: 350ms; }
+
+.nx-git-provider-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.2rem 0.6rem;
+    border-radius: 999px;
+    font: 700 0.68rem var(--mono);
+    letter-spacing: 0.06em;
+    color: var(--pri);
+    background: color-mix(in srgb, var(--pri) 11%, transparent);
+    border: 1px solid color-mix(in srgb, var(--pri) 28%, transparent);
+}
+
+.nx-git-provider-svg {
+    width: 14px;
+    height: 14px;
+    flex: 0 0 14px;
+}
+
+.nx-git-card-graph-strip {
+    margin: 0.35rem 0 0.2rem;
+    padding: 0.3rem 0.5rem;
+    border-radius: 10px;
+    background: var(--canvas, #f1f5f9);
+    border: 1px solid color-mix(in srgb, var(--pri) 12%, var(--line));
+}
+
+.nx-git-mini-graph {
+    display: block;
+    width: 100%;
+    height: 36px;
+}
+
+.nx-git-mini-rail {
+    stroke: color-mix(in srgb, var(--pri) 22%, transparent);
+}
+
+.nx-git-mini-flow {
+    stroke: var(--pri, #0369a1);
+    animation: nxGitFlowDash 4.2s linear infinite;
+}
+
+.nx-git-mini-graph.is-synced .nx-git-mini-flow { stroke: #0284c7; }
+.nx-git-mini-graph.is-syncing .nx-git-mini-flow { stroke: #06b6d4; animation-duration: 1.2s; }
+.nx-git-mini-graph.is-error .nx-git-mini-flow { stroke: var(--no, #dc2626); animation: none; opacity: 0.45; }
+
+.nx-git-mini-arc {
+    stroke: color-mix(in srgb, #10b981 62%, transparent);
+}
+
+.nx-git-mini-dot {
+    fill: var(--bg2, #ffffff);
+    stroke: var(--pri, #0369a1);
+    stroke-width: 1.8;
+}
+
+.nx-git-mini-dot--branch {
+    stroke: #10b981;
+}
+
+.nx-git-mini-dot--head {
+    fill: var(--ok, #059669);
+    stroke: var(--bg2, #ffffff);
+    stroke-width: 1.8;
+}
+
+.nx-git-mini-graph.is-error .nx-git-mini-dot--head { fill: var(--no, #dc2626); }
+.nx-git-mini-graph.is-pending .nx-git-mini-dot--head { fill: #d97706; }
+
+.nx-git-mini-halo {
+    fill: color-mix(in srgb, var(--ok, #059669) 28%, transparent);
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: nxGitNodePulse 2.4s ease-in-out infinite;
+}
+
+.nx-git-mini-graph.is-error .nx-git-mini-halo {
+    fill: color-mix(in srgb, var(--no, #dc2626) 28%, transparent);
+}
+
+/* Crisp SVG File & Folder Tree Icons */
+.nx-git-tree-ico {
+    width: 16px;
+    height: 16px;
+    flex: 0 0 16px;
+    transition: transform 0.16s ease;
+}
+
+.nx-git-tree-ico--dir  { color: #0284c7; fill: color-mix(in srgb, #0284c7 14%, transparent); }
+.nx-git-tree-ico--code { color: #0369a1; }
+.nx-git-tree-ico--img  { color: #059669; }
+.nx-git-tree-ico--file { color: var(--mu, #64748b); }
+
+.nx-git-tree-item {
+    transition: background-color 0.15s ease, transform 0.15s ease;
+}
+
+.nx-git-tree-item:hover {
+    transform: translateX(2px);
+}
+
+.nx-git-tree-item:hover .nx-git-tree-ico {
+    transform: scale(1.08);
+}
+
+/* Visual Commit Timeline Rail */
+.nx-git-commit-timeline {
+    display: flex;
+    flex-direction: row;
+    align-items: stretch;
+    gap: 0.65rem;
+    padding-top: 0.45rem;
+    padding-bottom: 0.45rem;
+    transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+}
+
+.nx-git-commit-timeline:hover {
+    transform: translateX(2px);
+}
+
+.nx-git-commit-rail {
+    width: 24px;
+    min-height: 46px;
+    flex: 0 0 24px;
+    align-self: center;
+}
+
+.nx-git-rail-line {
+    stroke: color-mix(in srgb, var(--pri) 32%, var(--line));
+}
+
+.nx-git-rail-node {
+    fill: var(--bg2, #ffffff);
+    stroke: var(--pri, #0369a1);
+    stroke-width: 2;
+    transition: transform 0.18s ease, fill 0.18s ease;
+    transform-box: fill-box;
+    transform-origin: center;
+}
+
+.nx-git-rail-node.is-head,
+.nx-git-commit-timeline.is-selected .nx-git-rail-node {
+    fill: var(--pri, #0369a1);
+}
+
+.nx-git-rail-halo {
+    fill: color-mix(in srgb, var(--pri) 26%, transparent);
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: nxGitNodePulse 2.4s ease-in-out infinite;
+}
+
+.nx-git-commit-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    min-width: 0;
+    flex: 1;
+}
+
+.nx-git-head-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.08rem 0.42rem;
+    border-radius: 999px;
+    font: 700 0.62rem var(--mono);
+    letter-spacing: 0.06em;
+    color: var(--ok, #059669);
+    background: color-mix(in srgb, var(--ok, #059669) 14%, transparent);
+    border: 1px solid color-mix(in srgb, var(--ok, #059669) 32%, transparent);
+}
+
+/* Animated Diff Proportion Bar */
+.nx-git-diff-ratio-svg {
+    width: 120px;
+    height: 8px;
+    vertical-align: middle;
+    margin-left: 0.35rem;
+}
+
+.nx-git-ratio-track {
+    fill: var(--canvas, #f1f5f9);
+}
+
+.nx-git-ratio-add {
+    fill: var(--ok, #059669);
+    transform-origin: left center;
+    animation: nxGitBarGrow 0.5s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.nx-git-ratio-del {
+    fill: var(--no, #dc2626);
+    transform-origin: left center;
+    animation: nxGitBarGrow 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.nx-git-file-st--a { border-color: color-mix(in srgb, var(--ok, #059669) 36%, var(--line)); }
+.nx-git-file-st--d { border-color: color-mix(in srgb, var(--no, #dc2626) 36%, var(--line)); }
+.nx-git-file-st--m { border-color: color-mix(in srgb, var(--pri, #0369a1) 30%, var(--line)); }
+
+/* Live Data-Driven Repo Card Branch Caption */
+.nx-git-mini-caption {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+    margin-top: 0.2rem;
+    flex-wrap: wrap;
+}
+
+.nx-git-mini-count {
+    font: 600 0.68rem var(--mono);
+    color: var(--mu);
+}
+
+.nx-git-mini-names {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    flex-wrap: wrap;
+}
+
+.nx-git-mini-branch-tag {
+    font: 600 0.66rem var(--mono);
+    padding: 0.08rem 0.42rem;
+    border-radius: 999px;
+    background: var(--bg2, #ffffff);
+    color: var(--tx);
+    border: 1px solid var(--line);
+    max-width: 110px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.nx-git-mini-branch-tag.is-default {
+    color: var(--pri);
+    border-color: color-mix(in srgb, var(--pri) 32%, transparent);
+    background: color-mix(in srgb, var(--pri) 8%, var(--bg2, #ffffff));
+}
+
+.nx-git-node--err {
+    fill: var(--no, #dc2626);
+    stroke: var(--bg2, #ffffff);
+    stroke-width: 2;
+}
+
+/* Interactive Inspector Live Branch & Commit Topology Panel */
+.nx-git-topology-card {
+    margin-bottom: 1rem;
+    padding: 0.9rem 1.1rem;
+    border-radius: 16px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    box-shadow: var(--sh);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+}
+
+.nx-git-topology-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.65rem;
+    margin-bottom: 0.6rem;
+}
+
+.nx-git-topology-title-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.nx-git-topology-title {
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: var(--tx);
+    letter-spacing: -0.01em;
+}
+
+.nx-git-topology-branches {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+.nx-git-topo-branch-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.2rem 0.6rem;
+    border-radius: 999px;
+    font: 600 0.72rem var(--mono);
+    background: var(--canvas, #f1f5f9);
+    color: var(--tx);
+    border: 1px solid var(--line);
+    cursor: pointer;
+    transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.15s ease;
+}
+
+.nx-git-topo-branch-pill:hover {
+    border-color: color-mix(in srgb, var(--pri) 45%, transparent);
+    background: color-mix(in srgb, var(--pri) 10%, var(--bg2, #ffffff));
+    transform: translateY(-1px);
+}
+
+.nx-git-topo-branch-pill.is-active {
+    background: var(--pri, #0369a1);
+    color: #ffffff;
+    border-color: var(--pri, #0369a1);
+}
+
+.nx-git-topology-canvas-wrap {
+    overflow-x: auto;
+    border-radius: 12px;
+    background: var(--canvas, #f1f5f9);
+    border: 1px solid color-mix(in srgb, var(--pri) 12%, var(--line));
+    padding: 0.35rem 0.5rem;
+}
+
+.nx-git-topology-svg {
+    display: block;
+    width: 100%;
+    min-width: 620px;
+    height: auto;
+}
+
+.nx-git-topo-rail {
+    stroke: color-mix(in srgb, var(--pri) 32%, transparent);
+}
+
+.nx-git-topo-merge-arc {
+    stroke: #10b981;
+    stroke-opacity: 0.75;
+    fill: none;
+}
+
+.nx-git-topo-clickable {
+    cursor: pointer;
+}
+
+.nx-git-topo-commit-dot {
+    fill: var(--bg2, #ffffff);
+    stroke: var(--pri, #0369a1);
+    stroke-width: 2.4;
+    transition: transform 0.16s ease, fill 0.16s ease;
+    transform-box: fill-box;
+    transform-origin: center;
+}
+
+.nx-git-topo-node-group:hover .nx-git-topo-commit-dot {
+    transform: scale(1.25);
+    fill: color-mix(in srgb, var(--pri) 22%, var(--bg2, #ffffff));
+}
+
+.nx-git-topo-commit-dot.is-head,
+.nx-git-topo-commit-dot.is-selected {
+    fill: var(--pri, #0369a1);
+    stroke: var(--bg2, #ffffff);
+    stroke-width: 2.2;
+}
+
+.nx-git-topo-sha-label {
+    font: 600 10px var(--mono);
+    fill: var(--mu, #64748b);
+}
+
+.nx-git-topo-head-label {
+    font: 700 10.5px var(--mono);
+    fill: var(--pri, #0369a1);
+}
+
+.nx-git-topo-branch-label {
+    font: 700 10.5px var(--mono);
+}
+
+.nx-git-topo-empty-text {
+    font: 600 12px var(--mono);
+    fill: var(--mu, #64748b);
+}
+
+.nx-git-topology-foot {
+    margin-top: 0.45rem;
+    font-size: 0.74rem;
+    color: var(--mu);
+}
+
+@media (max-width: 900px) {
+    .nx-git-hero-graph {
+        opacity: 0.22;
+        width: 300px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .nx-git-track-flow,
+    .nx-git-mini-flow,
+    .nx-git-node-halo,
+    .nx-git-mini-halo,
+    .nx-git-rail-halo,
+    .nx-git-beacon,
+    .nx-git-stat-card,
+    .nx-git-card,
+    .nx-git-panel.is-active,
+    .nx-git-ratio-add,
+    .nx-git-ratio-del {
+        animation: none !important;
+        transition: none !important;
+    }
+}
+
+/* ── NEXUS-9: Repository Card Top Health Ribbons & Language Bar ─────────── */
+.nx-git-card {
+    border-top: 3px solid rgba(148, 163, 184, 0.35);
+}
+.nx-git-card--synced {
+    border-top-color: #059669;
+}
+.nx-git-card--pending {
+    border-top-color: #d97706;
+}
+.nx-git-card--error {
+    border-top-color: #e11d48;
+}
+.nx-git-lang-bar {
+    display: flex;
+    height: 4px;
+    border-radius: 9999px;
+    overflow: hidden;
+    gap: 2px;
+    margin-top: 0.45rem;
+    background: rgba(148, 163, 184, 0.18);
+}
+.nx-git-lang-seg--pri { flex: 58; background: #1d4ed8; }
+.nx-git-lang-seg--sky { flex: 28; background: #0284c7; }
+.nx-git-lang-seg--ok  { flex: 14; background: #059669; }
+

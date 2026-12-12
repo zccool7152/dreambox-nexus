@@ -1173,6 +1173,40 @@ $cspNonce = (string)($nonce ?? (\Nexus\Security\Headers::getNonce() ?: ''));
                 </div>
             </section>
 
+            <section id="empty-skeletons" class="showcase-section">
+                <div class="showcase-section-header">
+                    <h2>Empty States &amp; Skeleton Shimmer Loaders</h2>
+                    <p>Cohesive zero-dependency patterns (<code>.nx-empty-state</code> and <code>.nx-skeleton</code>) for async workspaces.</p>
+                </div>
+                <div class="grid-2">
+                    <div class="nx-empty-state">
+                        <span class="nx-empty-state-art" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+                        </span>
+                        <h3 class="nx-empty-state-title">No active blockers in this sprint</h3>
+                        <p class="nx-empty-state-desc">All work items are flowing smoothly. Create a new ticket when additional scope is approved.</p>
+                        <div class="nx-empty-state-actions">
+                            <button type="button" class="btn btn-primary">+ Create Ticket</button>
+                        </div>
+                    </div>
+                    <div class="nx-skeleton-card" aria-busy="true" aria-label="Loading preview">
+                        <div class="nx-skeleton-row">
+                            <span class="nx-skeleton nx-skeleton-avatar"></span>
+                            <div class="flex-1">
+                                <span class="nx-skeleton nx-skeleton-line mb-2"></span>
+                                <span class="nx-skeleton nx-skeleton-line-sm"></span>
+                            </div>
+                        </div>
+                        <span class="nx-skeleton nx-skeleton-line"></span>
+                        <span class="nx-skeleton nx-skeleton-line-sm"></span>
+                        <div class="nx-skeleton-row">
+                            <span class="nx-skeleton nx-skeleton-pill"></span>
+                            <span class="nx-skeleton nx-skeleton-pill"></span>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
         </main>
     </div>
 

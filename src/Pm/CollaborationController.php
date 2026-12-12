@@ -496,14 +496,23 @@ class CollaborationController
         }
 
         $safeDownloadName = preg_replace('/[^a-zA-Z0-9._-]/', '_', $file['original_filename']) ?: 'attachment.bin';
+        $inlineRequested = (string)($request->getQueryParams()['inline'] ?? '') === '1';
+        $inlineSafeImageMimes = ['image/jpeg', 'image/png', 'image/webp', 'image/svg+xml'];
+        $isInlineImage = $inlineRequested && in_array($file['mime_type'], $inlineSafeImageMimes, true);
+        $disposition = $isInlineImage ? 'inline' : 'attachment';
 
-        return new Response($file['bytes'], 200, [
+        $headers = [
             'Content-Type' => $file['mime_type'],
-            'Content-Disposition' => 'attachment; filename="' . $safeDownloadName . '"',
+            'Content-Disposition' => $disposition . '; filename="' . $safeDownloadName . '"',
             'X-Content-Type-Options' => 'nosniff',
             'Cache-Control' => 'private, no-store',
             'X-Trace-Id' => $request->getTraceId(),
-        ]);
+        ];
+        if ($isInlineImage && $file['mime_type'] === 'image/svg+xml') {
+            $headers['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
+        }
+
+        return new Response($file['bytes'], 200, $headers);
     }
 
     /**

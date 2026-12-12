@@ -916,6 +916,10 @@ $router->group(['prefix' => '/api/v1/pm'], function (Router $r) use ($getPmTaskC
         return $getPmTaskController()->destroy($req, $id);
     }, [], 'api.pm.tasks.destroy');
 
+    $r->post('/tasks/{id}/branch', function (Request $req, string $id) use ($getPmTaskController) {
+        return $getPmTaskController()->createBranch($req, $id);
+    }, [], 'api.pm.tasks.branch.create');
+
     $r->post('/tasks/{id}/dependencies', function (Request $req, string $id) use ($getPmTaskController) {
         return $getPmTaskController()->addDependency($req, $id);
     }, [], 'api.pm.tasks.deps.add');
@@ -1695,6 +1699,10 @@ $router->group(['prefix' => '/api/v1/git'], function (Router $r) use ($getGitCon
     $r->post('/repositories', function (Request $req) use ($getGitController) {
         return $getGitController()->createRepository($req);
     }, [], 'api.git.repositories.create');
+
+    $r->put('/repositories/reorder', function (Request $req) use ($getGitController) {
+        return $getGitController()->reorderRepositories($req);
+    }, [], 'api.git.repositories.reorder');
 
     $r->delete('/repositories/{id}', function (Request $req, string $id) use ($getGitController) {
         return $getGitController()->deleteRepository($req, $id);

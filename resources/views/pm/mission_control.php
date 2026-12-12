@@ -101,6 +101,64 @@
                     </div>
                 </section>
 
+                <!-- 0. Live AI Agent Telemetry Cards (NEXUS-13) -->
+                <?php if ($agents !== []): ?>
+                    <?php
+                        $leasesByAgent = [];
+                        foreach ($activeLeases as $ls) {
+                            $leasesByAgent[(string)($ls['holder_id'] ?? '')] = $ls;
+                        }
+                        $defaultTtl = max(60, (int)($project['agent_policy']['default_lease_seconds'] ?? 900));
+                    ?>
+                    <section class="pm-section" aria-label="Live AI Agent Telemetry">
+                        <div class="pm-mc-telemetry-grid">
+                            <?php foreach ($agents as $ag): ?>
+                                <?php
+                                    $agId = (string)($ag['id'] ?? '');
+                                    $agLease = $leasesByAgent[$agId] ?? null;
+                                    $isLeased = $agLease !== null;
+                                    $remSec = $isLeased ? max(0, (int)($agLease['remaining_seconds'] ?? 0)) : 0;
+                                    $ttlPct = $isLeased ? max(0, min(100, (int)round(($remSec / $defaultTtl) * 100))) : 0;
+                                    $ttlCirc = 113.1;
+                                    $ttlOffset = round($ttlCirc * (1 - ($ttlPct / 100)), 2);
+                                    $ttlLabel = $isLeased ? (intdiv($remSec, 60) . 'm') : 'Idle';
+                                ?>
+                                <article class="pm-mc-agent-card<?= $isLeased ? ' is-leased' : '' ?>">
+                                    <div class="pm-mc-agent-head">
+                                        <div class="pm-mc-agent-id">
+                                            <span class="pm-mc-pulse-dot<?= $isLeased ? ' is-leased' : ' is-idle' ?>" aria-hidden="true"></span>
+                                            <div>
+                                                <h3 class="pm-mc-agent-name"><?= htmlspecialchars((string)$ag['name'], ENT_QUOTES, 'UTF-8') ?></h3>
+                                                <span class="small text-muted"><code><?= htmlspecialchars((string)$ag['slug'], ENT_QUOTES, 'UTF-8') ?></code></span>
+                                            </div>
+                                        </div>
+                                        <div class="pm-mc-ttl-ring-wrap" title="<?= $isLeased ? 'Lease TTL remaining: ' . $remSec . 's' : 'No active lease' ?>">
+                                            <svg class="pm-mc-ttl-ring" viewBox="0 0 44 44" role="img" aria-label="Lease TTL <?= htmlspecialchars($ttlLabel, ENT_QUOTES, 'UTF-8') ?>">
+                                                <circle class="pm-ring-track" cx="22" cy="22" r="18" fill="none" stroke-width="4"></circle>
+                                                <circle class="pm-ring-fill<?= $isLeased ? ' is-leased' : '' ?>" cx="22" cy="22" r="18" fill="none" stroke-width="4" stroke-linecap="round" stroke-dasharray="<?= $ttlCirc ?>" stroke-dashoffset="<?= $ttlOffset ?>" transform="rotate(-90 22 22)"></circle>
+                                                <text class="pm-mc-ttl-text" x="22" y="25" text-anchor="middle"><?= htmlspecialchars($ttlLabel, ENT_QUOTES, 'UTF-8') ?></text>
+                                            </svg>
+                                        </div>
+                                    </div>
+                                    <div class="pm-mc-agent-body">
+                                        <?php if ($isLeased): ?>
+                                            <span class="pm-key-badge"><?= htmlspecialchars((string)($agLease['task_key'] ?? ''), ENT_QUOTES, 'UTF-8') ?></span>
+                                            <span class="pm-mc-agent-task"><?= htmlspecialchars((string)($agLease['task_title'] ?? ''), ENT_QUOTES, 'UTF-8') ?></span>
+                                        <?php else: ?>
+                                            <span class="small text-muted">Standing by for next ready ticket</span>
+                                        <?php endif; ?>
+                                    </div>
+                                    <div class="pm-mc-agent-foot">
+                                        <span class="pm-mini-chip"><?= (int)($ag['calls'] ?? 0) ?> calls</span>
+                                        <span class="pm-mini-chip"><?= number_format((int)($ag['total_tokens'] ?? 0)) ?> tok</span>
+                                        <span class="pm-mini-chip pm-mini-chip--prog">$<?= htmlspecialchars(number_format((float)($ag['cost_usd'] ?? 0.0), 3), ENT_QUOTES, 'UTF-8') ?></span>
+                                    </div>
+                                </article>
+                            <?php endforeach; ?>
+                        </div>
+                    </section>
+                <?php endif; ?>
+
                 <!-- 1. Active AI Agent Leases (with Live 1s Countdown & 1-Click Revoke) -->
                 <section class="pm-section pm-auto-card" aria-label="Active AI Agent Leases">
                     <div class="pm-section-head">

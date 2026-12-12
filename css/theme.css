@@ -9435,7 +9435,7 @@ footer {
 :root {
     --nx-cmd-ease: cubic-bezier(0.16, 1, 0.3, 1);
     --nx-cmd-ring: 0 0 0 3px rgba(3, 105, 161, 0.18);
-    --nx-cmd-glass: rgba(255, 255, 255, 0.94);
+    --nx-cmd-glass: rgba(255, 255, 255, 0.86);
 }
 
 html.nx-cmd-open { overflow: hidden; }
@@ -9452,16 +9452,40 @@ html.nx-cmd-open { overflow: hidden; }
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 1.45rem;
-    height: 1.35rem;
-    padding: 0 0.38rem;
-    font: 600 0.68rem/1 var(--mono);
+    min-width: 1.5rem;
+    height: 1.4rem;
+    padding: 0 0.42rem;
+    font: 700 0.67rem/1 var(--mono);
+    letter-spacing: 0.02em;
     color: #334155;
     background: linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%);
     border: 1px solid #cbd5e1;
-    border-bottom-width: 2px;
+    border-bottom-width: 2.5px;
+    border-bottom-color: #94a3b8;
     border-radius: 6px;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.07), inset 0 1px 0 #ffffff;
     white-space: nowrap;
+}
+
+.nx-kbd-keycap {
+    text-transform: uppercase;
+    min-width: 1.55rem;
+}
+
+.nx-cmd-esc-btn {
+    background: transparent;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    border-radius: 6px;
+}
+
+.nx-cmd-esc-btn:hover .nx-kbd {
+    border-color: #7dd3fc;
+    border-bottom-color: #0369a1;
+    color: #0369a1;
 }
 
 /* ── Topbar trigger ─────────────────────────────────────────────────────────── */
@@ -9511,10 +9535,10 @@ html.nx-cmd-open { overflow: hidden; }
     justify-content: center;
     padding: min(14vh, 140px) 1rem 2rem;
     background:
-        radial-gradient(800px 420px at 50% 0%, rgba(14, 165, 233, 0.18), transparent 70%),
-        rgba(15, 23, 42, 0.36);
-    backdrop-filter: blur(6px) saturate(120%);
-    -webkit-backdrop-filter: blur(6px) saturate(120%);
+        radial-gradient(860px 440px at 50% 0%, rgba(14, 165, 233, 0.22), transparent 70%),
+        rgba(15, 23, 42, 0.34);
+    backdrop-filter: blur(10px) saturate(135%);
+    -webkit-backdrop-filter: blur(10px) saturate(135%);
     opacity: 0;
     transition: opacity 0.18s ease;
 }
@@ -9530,12 +9554,15 @@ html.nx-cmd-open { overflow: hidden; }
     flex-direction: column;
     overflow: hidden;
     background: var(--nx-cmd-glass);
-    border: 1px solid rgba(148, 163, 184, 0.45);
+    backdrop-filter: blur(22px) saturate(165%);
+    -webkit-backdrop-filter: blur(22px) saturate(165%);
+    border: 1px solid rgba(255, 255, 255, 0.78);
     border-radius: 20px;
     box-shadow:
-        0 40px 90px -30px rgba(15, 23, 42, 0.55),
-        0 18px 36px -18px rgba(3, 105, 161, 0.35),
-        inset 0 1px 0 #ffffff;
+        0 40px 90px -28px rgba(15, 23, 42, 0.48),
+        0 18px 38px -16px rgba(3, 105, 161, 0.3),
+        0 0 0 1px rgba(148, 163, 184, 0.32),
+        inset 0 1px 0 rgba(255, 255, 255, 0.95);
     transform: translateY(-10px) scale(0.985);
     transition: transform 0.24s var(--nx-cmd-ease);
 }
@@ -9630,11 +9657,37 @@ html.nx-cmd-open { overflow: hidden; }
 .nx-cmd-list[hidden] { display: none; }
 
 .nx-cmd-group {
-    padding: 0.7rem 0.7rem 0.3rem;
-    font: 700 0.64rem/1 Inter, system-ui, sans-serif;
-    letter-spacing: 0.12em;
+    display: flex;
+    align-items: center;
+    gap: 0.42rem;
+    padding: 0.72rem 0.7rem 0.34rem;
+    font: 700 0.65rem/1 Inter, system-ui, sans-serif;
+    letter-spacing: 0.1em;
     text-transform: uppercase;
-    color: #64748b;
+    color: #475569;
+}
+
+.nx-cmd-group-ico {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.25rem;
+    height: 1.25rem;
+    border-radius: 6px;
+    background: rgba(224, 242, 254, 0.78);
+    color: #0369a1;
+    flex-shrink: 0;
+}
+
+.nx-cmd-group-label {
+    white-space: nowrap;
+}
+
+.nx-cmd-group-line {
+    flex: 1;
+    height: 1px;
+    background: linear-gradient(90deg, rgba(148, 163, 184, 0.35) 0%, transparent 100%);
+    margin-left: 0.25rem;
 }
 
 .nx-cmd-item {
@@ -9728,6 +9781,13 @@ html.nx-cmd-open { overflow: hidden; }
 }
 
 .nx-cmd-item.is-active .nx-cmd-kind { color: #0369a1; }
+
+.nx-cmd-item.is-active .nx-kbd {
+    color: #0369a1;
+    background: linear-gradient(180deg, #ffffff 0%, #e0f2fe 100%);
+    border-color: #7dd3fc;
+    border-bottom-color: #0284c7;
+}
 
 .nx-cmd-empty {
     display: flex;
@@ -10196,7 +10256,20 @@ html[data-ws-collapsed="1"] .nx-ws-toggle svg {
     color: #0369a1;
 }
 
-/* Collapsed Icon-Only Vertical Rail */
+/* Collapsed Icon-Only Vertical Rail (NEXUS-8: 64px Icon-Rail Mini Mode + Floating Tooltips) */
+html[data-ws-collapsed="1"] .nx-admin-shell {
+    grid-template-columns: 64px minmax(0, 1fr);
+}
+
+html[data-ws-collapsed="1"] .nx-ws-rail {
+    width: 64px;
+    overflow: visible;
+}
+
+html[data-ws-collapsed="1"] .nx-ws-scroll {
+    overflow: visible;
+}
+
 html[data-ws-collapsed="1"] .nx-ws-head {
     justify-content: center;
     padding: 0.75rem 0.5rem;
@@ -10213,14 +10286,54 @@ html[data-ws-collapsed="1"] .nx-ws-identity-meta {
 
 html[data-ws-collapsed="1"] .nx-ws-group + .nx-ws-group {
     padding-top: 0.65rem;
-    border-top: 1px solid rgba(148, 163, 184, 0.2);
+    border-top: 1px solid rgba(148, 163, 184, 0.24);
 }
 
 html[data-ws-collapsed="1"] .nx-ws-link,
 html[data-ws-collapsed="1"] .nx-ws-jump,
 html[data-ws-collapsed="1"] .nx-ws-identity {
+    position: relative;
     justify-content: center;
     padding: 0.55rem;
+}
+
+html[data-ws-collapsed="1"] .nx-ws-link.is-active {
+    background: var(--primary-subtle, #e0f2fe);
+    color: var(--pri, #0369a1);
+    box-shadow: 0 0 0 1px var(--primary-border, #bae6fd), 0 4px 12px -2px rgba(3, 105, 161, 0.28);
+}
+
+html[data-ws-collapsed="1"] .nx-ws-link[data-tooltip]::after,
+html[data-ws-collapsed="1"] .nx-ws-jump[data-tooltip]::after,
+html[data-ws-collapsed="1"] .nx-ws-identity[data-tooltip]::after {
+    content: attr(data-tooltip);
+    position: absolute;
+    left: calc(100% + 12px);
+    top: 50%;
+    transform: translateY(-50%) translateX(-4px);
+    padding: 0.35rem 0.65rem;
+    border-radius: 8px;
+    background: #0f172a;
+    color: #ffffff;
+    font-size: 0.78rem;
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+    box-shadow: 0 10px 24px -6px rgba(15, 23, 42, 0.35);
+    opacity: 0;
+    pointer-events: none;
+    z-index: 1100;
+    transition: opacity 0.14s ease, transform 0.14s ease;
+}
+
+html[data-ws-collapsed="1"] .nx-ws-link[data-tooltip]:hover::after,
+html[data-ws-collapsed="1"] .nx-ws-link[data-tooltip]:focus-visible::after,
+html[data-ws-collapsed="1"] .nx-ws-jump[data-tooltip]:hover::after,
+html[data-ws-collapsed="1"] .nx-ws-jump[data-tooltip]:focus-visible::after,
+html[data-ws-collapsed="1"] .nx-ws-identity[data-tooltip]:hover::after,
+html[data-ws-collapsed="1"] .nx-ws-identity[data-tooltip]:focus-visible::after {
+    opacity: 1;
+    transform: translateY(-50%) translateX(0);
 }
 
 /* ── Responsive ─────────────────────────────────────────────────────────────── */
@@ -12769,26 +12882,42 @@ body::after {
 /* 22.6 Auth Geometric Security Crest */
 .nx-auth-crest {
     position: relative;
-    display: inline-flex;
+    display: flex;
     align-items: center;
     justify-content: center;
-    width: 82px;
-    height: 82px;
-    margin: 0 auto 0.9rem;
+    width: 92px;
+    height: 92px;
+    margin: 0 auto 0.95rem;
 }
 
 .nx-auth-crest-ring {
     position: absolute;
     inset: 0;
-    width: 82px;
-    height: 82px;
+    width: 100%;
+    height: 100%;
     color: var(--pri);
     opacity: 0.45;
+    transform-origin: center;
+    pointer-events: none;
     animation: nxCrestOrbit 18s linear infinite;
+}
+
+.nx-auth-crest .auth-brand-logo {
+    width: 60px;
+    height: 60px;
+    margin: 0;
+    position: relative;
+    z-index: 1;
 }
 
 @keyframes nxCrestOrbit {
     to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .nx-auth-crest-ring {
+        animation: none;
+    }
 }
 
 .nx-auth-shield-note {
@@ -12921,7 +13050,709 @@ body::after {
     transform: none !important;
 }
 
+/* ── NEXUS-24: Cohesive Illustrated Empty States & Skeleton Shimmer Loaders ── */
+.nx-empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: 0.65rem;
+    padding: 2.25rem 1.5rem;
+    border-radius: var(--radius-lg, 14px);
+    border: 1px dashed rgba(3, 105, 161, 0.25);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.92), rgba(241, 245, 249, 0.72));
+    box-shadow: var(--shadow-sm);
+}
+
+.nx-empty-state-art {
+    width: 64px;
+    height: 64px;
+    border-radius: 16px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--primary-subtle, #e0f2fe);
+    color: var(--pri, #0369a1);
+    border: 1px solid var(--primary-border, #bae6fd);
+}
+
+.nx-empty-state-title {
+    margin: 0;
+    font-size: 1.02rem;
+    font-weight: 700;
+    color: var(--tx, #09111f);
+}
+
+.nx-empty-state-desc {
+    margin: 0;
+    max-width: 420px;
+    font-size: 0.88rem;
+    color: var(--mu, #475569);
+}
+
+.nx-empty-state-actions {
+    margin-top: 0.35rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    justify-content: center;
+}
+
+@keyframes nxSkeletonShimmer {
+    0% { background-position: 200% 0; }
+    100% { background-position: -200% 0; }
+}
+
+.nx-skeleton {
+    display: block;
+    border-radius: 8px;
+    background: linear-gradient(90deg, #e2e8f0 25%, #f1f5f9 50%, #e2e8f0 75%);
+    background-size: 200% 100%;
+    animation: nxSkeletonShimmer 1.5s ease-in-out infinite;
+}
+
+.nx-skeleton-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+    padding: 1.15rem;
+    border-radius: var(--radius-lg, 14px);
+    border: 1px solid var(--line);
+    background: var(--card2, #ffffff);
+    box-shadow: var(--shadow-sm);
+}
+
+.nx-skeleton-row {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.nx-skeleton-avatar {
+    width: 40px;
+    height: 40px;
+    border-radius: 9999px;
+    flex-shrink: 0;
+}
+
+.nx-skeleton-line {
+    height: 12px;
+    width: 100%;
+}
+
+.nx-skeleton-line-sm {
+    height: 10px;
+    width: 62%;
+}
+
+.nx-skeleton-pill {
+    height: 22px;
+    width: 84px;
+    border-radius: 9999px;
+}
+
+/* ============================================================
+   WAVE 4 VISUAL UPGRADES (NEXUS-15, 16, 17, 20, 21, 23)
+   ============================================================ */
+
+/* NEXUS-15: SecOps Threat Posture Banner */
+.nx-secops-posture-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.25rem;
+    padding: 1.15rem 1.4rem;
+    margin-bottom: 1.25rem;
+    background: linear-gradient(135deg, #ffffff 0%, #f0fdf4 100%);
+    border: 1px solid #bbf7d0;
+    border-radius: var(--radius-lg, 14px);
+    box-shadow: var(--shadow-sm);
+}
+
+.nx-secops-posture-left {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+}
+
+.nx-secops-posture-kicker {
+    font-size: 0.7rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    color: #047857;
+    text-transform: uppercase;
+}
+
+.nx-secops-posture-title {
+    margin: 0.15rem 0 0.2rem;
+    font-size: 1.15rem;
+    font-weight: 800;
+    color: var(--tx);
+}
+
+.nx-secops-posture-score {
+    font-family: var(--mono);
+    color: #059669;
+    margin-left: 0.35rem;
+}
+
+.nx-secops-posture-sub {
+    margin: 0;
+    font-size: 0.8rem;
+    color: var(--mu);
+}
+
+.nx-secops-sev-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(76px, 1fr));
+    gap: 0.6rem;
+}
+
+.nx-sev-tile {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 0.55rem 0.75rem;
+    border-radius: 10px;
+    background: #ffffff;
+    border: 1px solid var(--line);
+    border-top-width: 3px;
+}
+
+.nx-sev-tile--critical { border-top-color: #dc2626; }
+.nx-sev-tile--high     { border-top-color: #ea580c; }
+.nx-sev-tile--medium   { border-top-color: #d97706; }
+.nx-sev-tile--low      { border-top-color: #0284c7; }
+
+.nx-sev-label {
+    font-size: 0.68rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--mu);
+}
+
+.nx-sev-count {
+    font-size: 1.2rem;
+    font-weight: 800;
+    font-family: var(--mono);
+    color: var(--tx);
+    line-height: 1.2;
+}
+
+/* NEXUS-16: 4-Pillar Regulatory Framework Scorecards */
+.nx-compliance-pillars {
+    margin: 1.25rem 0 1.75rem;
+}
+
+.nx-pillar-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+}
+
+@media (max-width: 820px) {
+    .nx-pillar-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+.nx-pillar-card {
+    background: #ffffff;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg, 14px);
+    padding: 1.15rem 1.25rem;
+    box-shadow: var(--shadow-sm);
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+}
+
+.nx-pillar-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+.nx-pillar-title-wrap {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.7rem;
+}
+
+.nx-pillar-shield {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: #ecfdf5;
+    color: #047857;
+    border: 1px solid #a7f3d0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.nx-pillar-title {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 800;
+    color: var(--tx);
+}
+
+.nx-pillar-sub {
+    margin: 0.15rem 0 0;
+    font-size: 0.76rem;
+    color: var(--mu);
+}
+
+.nx-pillar-meter-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: var(--mu);
+}
+
+.nx-pillar-meter-pct {
+    font-family: var(--mono);
+    font-weight: 800;
+    color: #047857;
+}
+
+.nx-pillar-progress {
+    width: 100%;
+    height: 7px;
+    border-radius: 999px;
+    overflow: hidden;
+    appearance: none;
+    border: none;
+    background: #e2e8f0;
+}
+
+.nx-pillar-progress::-webkit-progress-bar {
+    background: #e2e8f0;
+    border-radius: 999px;
+}
+
+.nx-pillar-progress::-webkit-progress-value {
+    background: linear-gradient(90deg, #10b981, #059669);
+    border-radius: 999px;
+}
+
+.nx-pillar-progress::-moz-progress-bar {
+    background: linear-gradient(90deg, #10b981, #059669);
+    border-radius: 999px;
+}
+
+.nx-pillar-details {
+    border-top: 1px solid #f1f5f9;
+    padding-top: 0.5rem;
+}
+
+.nx-pillar-summary {
+    cursor: pointer;
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: #0369a1;
+    list-style: none;
+}
+
+.nx-pillar-list {
+    margin: 0.55rem 0 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    font-size: 0.78rem;
+    color: #334155;
+}
+
+.nx-pillar-list li {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+}
+
+.nx-pillar-check {
+    color: #059669;
+    font-weight: 800;
+}
+
+/* NEXUS-17: Audit Trail Actor Chips, Semantic Action Pills & Diff Accordion */
+.nx-actor-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.22rem 0.55rem;
+    border-radius: 999px;
+    font-size: 0.76rem;
+    font-weight: 700;
+    border: 1px solid var(--line);
+    background: #f8fafc;
+    color: var(--tx);
+}
+
+.nx-actor-chip--human {
+    background: #f0f9ff;
+    border-color: #bae6fd;
+    color: #0369a1;
+}
+
+.nx-actor-chip--agent {
+    background: #f5f3ff;
+    border-color: #ddd6fe;
+    color: #6d28d9;
+}
+
+.nx-actor-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+}
+
+.nx-actor-kind {
+    font-size: 0.62rem;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    opacity: 0.8;
+}
+
+.nx-audit-action-pill {
+    display: inline-block;
+    padding: 0.2rem 0.55rem;
+    border-radius: 6px;
+    font-size: 0.74rem;
+    font-weight: 700;
+    font-family: var(--mono);
+    border: 1px solid transparent;
+}
+
+.nx-audit-action-pill--success { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+.nx-audit-action-pill--info    { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
+.nx-audit-action-pill--danger  { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
+.nx-audit-action-pill--neutral { background: #f1f5f9; color: #334155; border-color: #cbd5e1; }
+
+.nx-audit-diff {
+    margin-top: 0.4rem;
+}
+
+.nx-audit-diff-toggle {
+    cursor: pointer;
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: #0284c7;
+}
+
+.nx-audit-diff-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+    margin-top: 0.45rem;
+}
+
+.nx-audit-diff-pane {
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    overflow: hidden;
+    background: #f8fafc;
+}
+
+.nx-audit-diff-pane--before { border-color: #fecaca; background: #fff5f5; }
+.nx-audit-diff-pane--after  { border-color: #bbf7d0; background: #f0fdf4; }
+
+.nx-audit-diff-head {
+    padding: 0.25rem 0.55rem;
+    font-size: 0.66rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--mu);
+    border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+}
+
+.nx-audit-diff-pre {
+    margin: 0;
+    padding: 0.45rem 0.55rem;
+    font-size: 0.7rem;
+    font-family: var(--mono);
+    max-height: 140px;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+    color: var(--tx);
+}
+
+/* NEXUS-20: Account Security Posture Health Strip */
+.nx-security-posture-strip {
+    background: #ffffff;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg, 14px);
+    padding: 1.1rem 1.35rem;
+    margin-bottom: 1.35rem;
+    box-shadow: var(--shadow-sm);
+}
+
+.nx-sec-posture-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 0.9rem;
+    flex-wrap: wrap;
+}
+
+.nx-sec-posture-kicker {
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    color: var(--mu);
+}
+
+.nx-sec-posture-title {
+    margin: 0.1rem 0 0;
+    font-size: 1rem;
+    font-weight: 800;
+    color: var(--tx);
+}
+
+.nx-sec-score-pill {
+    padding: 0.3rem 0.75rem;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 800;
+}
+
+.nx-sec-score-pill--ok   { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+.nx-sec-score-pill--warn { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
+
+.nx-sec-checks-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.75rem;
+}
+
+@media (max-width: 760px) {
+    .nx-sec-checks-row {
+        grid-template-columns: 1fr;
+    }
+}
+
+.nx-sec-check-item {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    padding: 0.65rem 0.8rem;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: #f8fafc;
+}
+
+.nx-sec-check--ok   { border-color: #bbf7d0; background: #f0fdf4; }
+.nx-sec-check--warn { border-color: #fde68a; background: #fffbeb; }
+
+.nx-sec-check-dot {
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.76rem;
+    font-weight: 800;
+    flex-shrink: 0;
+}
+
+.nx-sec-check--ok .nx-sec-check-dot   { background: #10b981; color: #ffffff; }
+.nx-sec-check--warn .nx-sec-check-dot { background: #f59e0b; color: #ffffff; }
+
+.nx-sec-check-label {
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: var(--tx);
+}
+
+.nx-sec-check-sub {
+    font-size: 0.72rem;
+    color: var(--mu);
+}
+
+/* NEXUS-21: System Health 90-Day Uptime & Dependency Tiles */
+.nx-uptime-section {
+    margin-bottom: 1.35rem;
+    padding: 1.1rem 1.25rem;
+    background: #ffffff;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg, 14px);
+    box-shadow: var(--shadow-sm);
+}
+
+.nx-uptime-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 0.9rem;
+    flex-wrap: wrap;
+}
+
+.nx-uptime-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.85rem;
+}
+
+@media (max-width: 780px) {
+    .nx-uptime-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+.nx-uptime-tile {
+    padding: 0.85rem 1rem;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: #f8fafc;
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+}
+
+.nx-uptime-tile-top,
+.nx-uptime-tile-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.nx-uptime-svc-name {
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: var(--tx);
+}
+
+.nx-uptime-svg {
+    width: 100%;
+    height: 22px;
+    display: block;
+}
+
+.nx-uptime-bar--ok   { fill: #10b981; }
+.nx-uptime-bar--warn { fill: #f59e0b; }
+
+.nx-uptime-pct {
+    font-size: 0.74rem;
+    font-weight: 700;
+    font-family: var(--mono);
+    color: #047857;
+}
+
+.nx-uptime-p95 {
+    font-size: 0.72rem;
+    font-weight: 600;
+    font-family: var(--mono);
+    color: var(--mu);
+    background: #ffffff;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 0.1rem 0.5rem;
+}
+
+/* NEXUS-23: RBAC Permission Matrix Heatmap & IAM User Avatars/MFA Badges */
+.nx-matrix-card {
+    overflow-x: auto;
+}
+
+.nx-matrix-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: #f8fafc;
+}
+
+.nx-matrix-cell--granted {
+    background: rgba(16, 185, 129, 0.06);
+}
+
+.nx-perm-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.22rem 0.6rem;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.nx-perm-pill--granted {
+    background: #ecfdf5;
+    color: #047857;
+    border: 1px solid #a7f3d0;
+}
+
+.nx-perm-pill--none {
+    background: #f1f5f9;
+    color: #94a3b8;
+    border: 1px solid #e2e8f0;
+}
+
+.nx-user-cell {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+}
+
+.nx-user-avatar-sm {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #0284c7, #2563eb);
+    color: #ffffff;
+    font-size: 0.72rem;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.nx-mfa-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.22rem 0.6rem;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+}
+
+.nx-mfa-badge--on {
+    background: #ecfdf5;
+    color: #047857;
+    border: 1px solid #a7f3d0;
+}
+
+.nx-mfa-badge--off {
+    background: #fef2f2;
+    color: #b91c1c;
+    border: 1px solid #fecaca;
+}
+
 @media (prefers-reduced-motion: reduce) {
+    .nx-skeleton {
+        animation: none !important;
+        background: #e2e8f0;
+    }
     body::after {
         animation: none !important;
     }

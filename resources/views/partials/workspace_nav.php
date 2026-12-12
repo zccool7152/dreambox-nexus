@@ -110,6 +110,7 @@ $wsGroupsDef = [
                         <?php $wsIsActive = ($wsPath === $wsHref) || str_starts_with($wsPath, $wsHref . '/'); ?>
                         <a href="<?= htmlspecialchars($wsAppBase . $wsHref . '/', ENT_QUOTES, 'UTF-8') ?>"
                            class="nx-ws-link<?= $wsIsActive ? ' is-active' : '' ?>"
+                           data-tooltip="<?= htmlspecialchars($wsLabel, ENT_QUOTES, 'UTF-8') ?>"
                            title="<?= htmlspecialchars($wsLabel, ENT_QUOTES, 'UTF-8') ?>"<?= $wsIsActive ? ' aria-current="page"' : '' ?>>
                             <svg class="nx-ws-ico" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><?= $wsIcons[$wsIcon] ?? '' ?></svg>
                             <span class="nx-ws-link-label"><?= htmlspecialchars($wsLabel, ENT_QUOTES, 'UTF-8') ?></span>
@@ -121,14 +122,14 @@ $wsGroupsDef = [
     </div>
 
     <div class="nx-ws-foot">
-        <button type="button" class="nx-ws-jump" data-nx-cmd-open aria-haspopup="dialog" aria-expanded="false" title="Open command palette (Ctrl K)">
+        <button type="button" class="nx-ws-jump" data-nx-cmd-open data-tooltip="Command Palette (Ctrl K)" aria-haspopup="dialog" aria-expanded="false" title="Open command palette (Ctrl K)">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
             <span class="nx-ws-jump-label">Jump to</span>
             <kbd class="nx-kbd" data-nx-cmd-kbd>Ctrl K</kbd>
         </button>
 
         <?php if ($wsEmail !== ''): ?>
-            <a href="<?= htmlspecialchars($wsAppBase . '/account/', ENT_QUOTES, 'UTF-8') ?>" class="nx-ws-identity" title="Active Identity: <?= htmlspecialchars($wsEmail, ENT_QUOTES, 'UTF-8') ?>">
+            <a href="<?= htmlspecialchars($wsAppBase . '/account/', ENT_QUOTES, 'UTF-8') ?>" class="nx-ws-identity" data-tooltip="<?= htmlspecialchars($wsName, ENT_QUOTES, 'UTF-8') ?>" title="Active Identity: <?= htmlspecialchars($wsEmail, ENT_QUOTES, 'UTF-8') ?>">
                 <span class="user-avatar" aria-hidden="true"><?= htmlspecialchars($wsInitial, ENT_QUOTES, 'UTF-8') ?></span>
                 <span class="nx-ws-identity-meta">
                     <span class="nx-ws-identity-email"><?= htmlspecialchars($wsEmail, ENT_QUOTES, 'UTF-8') ?></span>

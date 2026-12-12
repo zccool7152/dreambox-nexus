@@ -240,7 +240,7 @@
 
         var footer = document.createElement('div');
         footer.className = 'pm-palette-foot small text-muted';
-        footer.textContent = '↑↓ Navigate · Enter Select · Ctrl+K Toggle';
+        footer.textContent = '↑↓ Navigate · Enter Select · Ctrl+Shift+K Toggle';
 
         dialog.appendChild(header);
         dialog.appendChild(paletteStatus);
@@ -485,6 +485,9 @@
     }
 
     function openPalette() {
+        if (window.NexusCommand && typeof window.NexusCommand.close === 'function') {
+            window.NexusCommand.close();
+        }
         buildPaletteDom();
         lastFocused = document.activeElement;
         paletteBackdrop.hidden = false;
@@ -510,7 +513,7 @@
     }
 
     document.addEventListener('keydown', function (e) {
-        if ((e.ctrlKey || e.metaKey) && String(e.key || '').toLowerCase() === 'k') {
+        if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && String(e.key || '').toLowerCase() === 'k') {
             e.preventDefault();
             togglePalette();
         }
@@ -530,8 +533,8 @@
         btn.type = 'button';
         btn.id = 'pmOpenPaletteBtn';
         btn.className = 'pm-btn pm-btn-ghost pm-btn-sm';
-        btn.title = 'Open Command Palette (Ctrl+K)';
-        btn.textContent = '⌘K Search';
+        btn.title = 'Open PM Quick Search (Ctrl+Shift+K)';
+        btn.textContent = 'Quick Search';
         btn.addEventListener('click', openPalette);
         actions.insertBefore(btn, actions.firstChild);
     })();

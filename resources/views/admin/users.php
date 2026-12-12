@@ -69,11 +69,19 @@ $pageTitle = 'Dreambox Nexus // IAM Administration Console';
                             $uRoleGrantsMail = in_array('SuperAdmin', $uRoles, true) || in_array('SecurityOfficer', $uRoles, true);
                             $uHasMail = $uRoleGrantsMail || !empty($u['mail_access']);
                             $uMailbox = (string)($u['mailbox_address'] ?? '');
+                            $uNameParts = preg_split('/\s+/', trim((string)($u['name'] ?? 'U'))) ?: ['U'];
+                            $uInitials = strtoupper(substr($uNameParts[0], 0, 1) . (count($uNameParts) > 1 ? substr((string)end($uNameParts), 0, 1) : ''));
+                            if ($uInitials === '') { $uInitials = 'U'; }
                         ?>
                         <tr>
                             <td>
-                                <div class="fw-semibold text-dark"><?= htmlspecialchars($u['name']) ?></div>
-                                <div class="small text-muted"><?= htmlspecialchars($u['email']) ?></div>
+                                <div class="nx-user-cell">
+                                    <span class="nx-user-avatar-sm" aria-hidden="true"><?= htmlspecialchars($uInitials) ?></span>
+                                    <div>
+                                        <div class="fw-semibold text-dark"><?= htmlspecialchars($u['name']) ?></div>
+                                        <div class="small text-muted"><?= htmlspecialchars($u['email']) ?></div>
+                                    </div>
+                                </div>
                             </td>
                             <td>
                                 <span class="badge badge-provider"><?= htmlspecialchars(strtoupper((string)($u['auth_provider'] ?? 'local'))) ?></span>
@@ -94,9 +102,9 @@ $pageTitle = 'Dreambox Nexus // IAM Administration Console';
                             </td>
                             <td>
                                 <?php if ($u['is_2fa_enabled']): ?>
-                                    <span class="badge badge-2fa-on">ACTIVE (TOTP)</span>
+                                    <span class="nx-mfa-badge nx-mfa-badge--on"><?= nx_icon('shield-check', 13) ?> <span>MFA VERIFIED</span></span>
                                 <?php else: ?>
-                                    <span class="badge badge-2fa-off">PENDING</span>
+                                    <span class="nx-mfa-badge nx-mfa-badge--off">PENDING</span>
                                 <?php endif; ?>
                             </td>
                             <td>

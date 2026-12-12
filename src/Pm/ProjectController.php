@@ -10,6 +10,7 @@ use Nexus\Core\Request;
 use Nexus\Core\Response;
 use Nexus\Database\Database;
 use Nexus\Events\AuditLogger;
+use Nexus\Git\GitRepositoryStore;
 use Nexus\Security\Csrf;
 use Nexus\Security\Session;
 use Nexus\Security\Validator;
@@ -82,10 +83,25 @@ class ProjectController
         }
 
         $projects = $this->repo->listAccessible($user, $this->policy->isSystemAdmin($user));
+        $gitStore = new GitRepositoryStore($this->db, null, $this->audit);
+        $gitRepos = $gitStore->listRepositories($user, $this->policy->isSystemAdmin($user));
+        $gitRepoMap = [];
+        foreach ($gitRepos as $gr) {
+            $gitRepoMap[(string)$gr['id']] = [
+                'id' => (string)$gr['id'],
+                'name' => (string)($gr['name'] ?? ''),
+                'provider' => (string)($gr['provider'] ?? 'generic'),
+                'remote_url' => (string)($gr['remote_url'] ?? ''),
+                'default_branch' => (string)($gr['default_branch'] ?? 'main'),
+                'sync_status' => (string)($gr['sync_status'] ?? 'pending'),
+            ];
+        }
         $taskRepo = new TaskRepository($this->db);
         $sprintRepo = new SprintRepository($this->db);
         foreach ($projects as &$project) {
             $pid = (string)$project['id'];
+            $linkedRepoId = (string)($project['git_repo_id'] ?? '');
+            $project['git_repo'] = ($linkedRepoId !== '' && isset($gitRepoMap[$linkedRepoId])) ? $gitRepoMap[$linkedRepoId] : null;
             $project['statuses'] = $this->repo->getWorkflowStatuses($pid);
             $project['members'] = $this->repo->getMembers($pid);
 
@@ -134,6 +150,7 @@ class ProjectController
             'appBase' => $appBase,
             'csrfToken' => $csrfToken,
             'projects' => $projects,
+            'gitRepos' => array_values($gitRepoMap),
             'canCreate' => $this->policy->canCreate($user),
             'isSystemAdmin' => $this->policy->isSystemAdmin($user),
             'wsActive' => '/projects',
@@ -240,12 +257,27 @@ class ProjectController
             );
         }
 
+        $gitRepoId = isset($payload['git_repo_id']) ? trim((string)$payload['git_repo_id']) : '';
+        if ($gitRepoId !== '') {
+            $gitStore = new GitRepositoryStore($this->db, null, $this->audit);
+            if ($gitStore->getRepository($gitRepoId, $user, $this->policy->isSystemAdmin($user)) === null) {
+                return Response::error(
+                    'Validation failed.',
+                    ['git_repo_id' => ['Selected Git repository was not found or is not accessible.']],
+                    422,
+                    [],
+                    $request->getTraceId()
+                );
+            }
+        }
+
         try {
             $project = $this->repo->create([
                 'project_key' => $projectKey,
                 'name' => $name,
                 'description' => $description,
                 'visibility' => $visibility,
+                'git_repo_id' => $gitRepoId !== '' ? $gitRepoId : null,
                 'agent_policy' => is_array($payload['agent_policy'] ?? null) ? $payload['agent_policy'] : [],
                 'settings' => is_array($payload['settings'] ?? null) ? $payload['settings'] : [],
             ], (string)$user['id']);
@@ -365,6 +397,22 @@ class ProjectController
         }
         if (array_key_exists('settings', $payload) && is_array($payload['settings'])) {
             $changes['settings'] = $payload['settings'];
+        }
+        if (array_key_exists('git_repo_id', $payload)) {
+            $gitRepoId = trim((string)($payload['git_repo_id'] ?? ''));
+            if ($gitRepoId !== '') {
+                $gitStore = new GitRepositoryStore($this->db, null, $this->audit);
+                if ($gitStore->getRepository($gitRepoId, $user, $this->policy->isSystemAdmin($user)) === null) {
+                    return Response::error(
+                        'Validation failed.',
+                        ['git_repo_id' => ['Selected Git repository was not found or is not accessible.']],
+                        422,
+                        [],
+                        $request->getTraceId()
+                    );
+                }
+            }
+            $changes['git_repo_id'] = $gitRepoId !== '' ? $gitRepoId : null;
         }
 
         if ($validationRules !== []) {

@@ -102,7 +102,7 @@ $stageLabels = ['Vetting', 'Queued', 'In Progress', 'In Review', 'Resolved'];
 
                             <p class="small text-muted">
                                 <?= nx_icon('shield-check', 14) ?>
-                                Non-admin submissions are held in a locked Vetting Queue until an Admin or Project Owner approves them.
+                                All submitted issues are held in a locked Vetting Queue until an Admin or Project Owner approves them.
                             </p>
 
                             <button type="submit" id="pmIssueSubmitBtn" class="pm-btn pm-btn-primary"<?= empty($intakeProjects) ? ' disabled' : '' ?>>

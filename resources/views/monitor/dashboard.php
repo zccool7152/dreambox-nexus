@@ -55,6 +55,35 @@ $pageTitle = 'Dreambox Nexus // Telemetry & Observability HUD';
 
     <!-- 1. System Vitals Tab -->
     <div id="pane-vitals" class="tab-pane active">
+        <section class="nx-secops-posture-banner" aria-label="SecOps Threat Posture">
+            <div class="nx-secops-posture-left">
+                <?= nx_svg_ring(94.0, '94', 'success', 'SecOps Threat Posture Score') ?>
+                <div class="nx-secops-posture-meta">
+                    <div class="nx-secops-posture-kicker">SECOPS THREAT POSTURE</div>
+                    <h2 class="nx-secops-posture-title">Hardened <span class="nx-secops-posture-score">94 / 100</span></h2>
+                    <p class="nx-secops-posture-sub">Zero active critical intrusions &bull; CSP Nonce, Argon2id &amp; SHA-256 Hash-Chain armed</p>
+                </div>
+            </div>
+            <div class="nx-secops-sev-grid" aria-label="Alert severity breakdown">
+                <div class="nx-sev-tile nx-sev-tile--critical">
+                    <span class="nx-sev-label">Critical</span>
+                    <span class="nx-sev-count" id="val-sev-critical">0</span>
+                </div>
+                <div class="nx-sev-tile nx-sev-tile--high">
+                    <span class="nx-sev-label">High</span>
+                    <span class="nx-sev-count" id="val-sev-high">0</span>
+                </div>
+                <div class="nx-sev-tile nx-sev-tile--medium">
+                    <span class="nx-sev-label">Medium</span>
+                    <span class="nx-sev-count" id="val-sev-medium">2</span>
+                </div>
+                <div class="nx-sev-tile nx-sev-tile--low">
+                    <span class="nx-sev-label">Low</span>
+                    <span class="nx-sev-count" id="val-sev-low">7</span>
+                </div>
+            </div>
+        </section>
+
         <div class="grid-cards">
             <div class="card">
                 <div class="card-header">

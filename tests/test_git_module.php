@@ -125,11 +125,12 @@ try {
     // ── 1. Migration 029_create_git_tables.sql on isolated SQLite DB ──────────
     echo "\n\033[1;37m[1] Database Migration (029_create_git_tables.sql)\033[0m\n";
     $migrationPath = $baseDir . '/database/migrations/029_create_git_tables.sql';
-    $assert('Migration file 029_create_git_tables.sql exists', is_file($migrationPath));
+    $migration031Path = $baseDir . '/database/migrations/031_add_git_repository_sort_order.sql';
+    $assert('Migration files 029 and 031 exist', is_file($migrationPath) && is_file($migration031Path));
 
     $hasPdoSqlite = in_array('sqlite', \PDO::getAvailableDrivers(), true);
     $db = new Database(['driver' => 'sqlite', 'database' => ':memory:']);
-    $migrationSql = (string)file_get_contents($migrationPath);
+    $migrationSql = (string)file_get_contents($migrationPath) . "\n" . (string)file_get_contents($migration031Path);
     $tables = [];
 
     if ($hasPdoSqlite) {
@@ -524,8 +525,52 @@ try {
     $idorRes = $controller->listRefs(new Request('GET', '/api/v1/git/repositories/' . $createdRepoId . '/refs'), $createdRepoId);
     $assert('Private repository IDOR blocked via controller (User B gets 404)', $idorRes->getStatusCode() === 404);
 
-    // Cleanup controller-created mirror
+    // Reorder repositories (401, 419, 422, and 200 persistence)
     $fakeAuth->stubUser = ['id' => 'usr_alpha_01', 'roles' => ['Developer'], 'guard' => 'bearer'];
+    $secondRepoRes = $controller->createRepository(new Request('POST', '/api/v1/git/repositories', [], [], [
+        'remote_url' => $tmpOriginDir,
+        'name' => 'qa-controller-repo-two',
+        'provider' => 'generic',
+        'visibility' => 'private',
+    ]));
+    $secondRepoBody = json_decode($secondRepoRes->getBody(), true);
+    $secondRepoId = (string)($secondRepoBody['data']['repository']['id'] ?? '');
+
+    $fakeAuth->stubUser = null;
+    $unauthReorder = $controller->reorderRepositories(new Request('PUT', '/api/v1/git/repositories/reorder', [], [], [
+        'repository_ids' => [$secondRepoId, $createdRepoId],
+    ]));
+    $fakeAuth->stubUser = ['id' => 'usr_alpha_01', 'roles' => ['Developer'], 'guard' => 'session'];
+    $noCsrfReorder = $controller->reorderRepositories(new Request('PUT', '/api/v1/git/repositories/reorder', [], [], [
+        'repository_ids' => [$secondRepoId, $createdRepoId],
+    ]));
+    $fakeAuth->stubUser = ['id' => 'usr_alpha_01', 'roles' => ['Developer'], 'guard' => 'bearer'];
+    $invalidReorder = $controller->reorderRepositories(new Request('PUT', '/api/v1/git/repositories/reorder', [], [], [
+        'repository_ids' => [],
+    ]));
+    $reorderRes = $controller->reorderRepositories(new Request('PUT', '/api/v1/git/repositories/reorder', [], [], [
+        'repository_ids' => [$secondRepoId, $createdRepoId],
+    ]));
+    $reorderBody = json_decode($reorderRes->getBody(), true);
+    $relistedRes = $controller->listRepositories(new Request('GET', '/api/v1/git/repositories'));
+    $relistedBody = json_decode($relistedRes->getBody(), true);
+    $relistedIds = array_column($relistedBody['data']['repositories'] ?? [], 'id');
+    $secondPos = array_search($secondRepoId, $relistedIds, true);
+    $firstPos = array_search($createdRepoId, $relistedIds, true);
+
+    $assert(
+        'PUT /api/v1/git/repositories/reorder enforces 401/419/422 and persists new sort_order on reload',
+        $unauthReorder->getStatusCode() === 401
+        && $noCsrfReorder->getStatusCode() === 419
+        && $invalidReorder->getStatusCode() === 422
+        && $reorderRes->getStatusCode() === 200
+        && isset($reorderBody['meta']['trace_id'], $reorderBody['meta']['timestamp'], $reorderBody['message'])
+        && is_int($secondPos) && is_int($firstPos) && $secondPos < $firstPos
+    );
+
+    // Cleanup controller-created mirrors
+    $fakeAuth->stubUser = ['id' => 'usr_alpha_01', 'roles' => ['Developer'], 'guard' => 'bearer'];
+    $controller->deleteRepository(new Request('DELETE', '/api/v1/git/repositories/' . $secondRepoId), $secondRepoId);
     $delRepoRes = $controller->deleteRepository(new Request('DELETE', '/api/v1/git/repositories/' . $createdRepoId), $createdRepoId);
     $assert('DELETE /api/v1/git/repositories/{id} returns 200 and cleans up mirror', $delRepoRes->getStatusCode() === 200 && !$mirrorService->mirrorExists($createdRepoId));
 
@@ -563,7 +608,90 @@ try {
         && str_contains($openapi, '/api/v1/git/repositories:')
         && str_contains($openapi, '/api/v1/git/repositories/{id}/sync:')
         && str_contains($openapi, '/api/v1/git/repositories/{id}/commits/{sha}/diff:')
+        && str_contains($openapi, '/api/v1/pm/tasks/{id}/branch:')
     );
+
+    // ── 7. PM <-> Git Workspace Integration & Ticket Branch Creation ─────────
+    echo "\n\033[1;37m[7] PM <-> Git Linking & Ticket Branch Creation\033[0m\n";
+    $tmpPmDir = sys_get_temp_dir() . '/nexus_pm_git_test_' . bin2hex(random_bytes(5));
+    $tmpBareRemoteDir = sys_get_temp_dir() . '/nexus_git_bare_remote_' . bin2hex(random_bytes(5)) . '.git';
+    try {
+        $pmProjRepo = new \Nexus\Pm\ProjectRepository(null, $tmpPmDir);
+        $pmTaskRepo = new \Nexus\Pm\TaskRepository(null, $tmpPmDir);
+
+        $linkedProj = $pmProjRepo->create([
+            'project_key' => 'GITPM',
+            'name' => 'Git-Linked PM Workspace',
+            'visibility' => 'private',
+            'git_repo_id' => 'grepo_linked_001',
+        ], 'usr_pm_owner');
+        $assert('ProjectRepository::create() persists and hydrates git_repo_id', ($linkedProj['git_repo_id'] ?? null) === 'grepo_linked_001');
+
+        $reloadedProj = $pmProjRepo->findById((string)$linkedProj['id']);
+        $assert('ProjectRepository::findById() returns linked git_repo_id', ($reloadedProj['git_repo_id'] ?? null) === 'grepo_linked_001');
+
+        $unlinkedProj = $pmProjRepo->update((string)$linkedProj['id'], ['git_repo_id' => null]);
+        $assert('ProjectRepository::update() can unlink git_repo_id', ($unlinkedProj['git_repo_id'] ?? null) === null);
+
+        $pmTask = $pmTaskRepo->create((string)$linkedProj['id'], 'GITPM', [
+            'title' => 'Build OAuth callback handler',
+            'item_type' => 'story',
+            'priority' => 'high',
+        ], 'usr_pm_owner');
+        $ticketId = (string)$pmTask['task_key'];
+        $assert('TaskRepository::create() generates Ticket ID (GITPM-1) usable as branch name', $ticketId === 'GITPM-1');
+
+        // Create a bare remote repo from $tmpOriginDir so we can test pushing a new ticket branch
+        $runLocalGit(['clone', '--bare', $tmpOriginDir, $tmpBareRemoteDir], sys_get_temp_dir());
+        $branchRes = $mirrorService->createRemoteBranch('grepo_pm_branch_01', $tmpBareRemoteDir, $ticketId, 'main');
+        $assert(
+            'GitMirrorService::createRemoteBranch() creates and pushes ticket branch (GITPM-1) to remote',
+            $branchRes['created'] === true
+            && $branchRes['already_exists'] === false
+            && $branchRes['branch'] === 'GITPM-1'
+            && $branchRes['sha'] === $headSha
+        );
+
+        // Verify remote actually has refs/heads/GITPM-1
+        $remoteCheck = $runLocalGit(['show-ref', '--verify', 'refs/heads/' . $ticketId], $tmpBareRemoteDir);
+        $assert('Remote bare repository contains pushed branch refs/heads/GITPM-1', str_contains($remoteCheck, $headSha));
+
+        // Idempotent second call
+        $branchRes2 = $mirrorService->createRemoteBranch('grepo_pm_branch_01', $tmpBareRemoteDir, $ticketId, 'main');
+        $assert(
+            'GitMirrorService::createRemoteBranch() handles existing branch idempotently',
+            $branchRes2['created'] === false && $branchRes2['already_exists'] === true && $branchRes2['branch'] === 'GITPM-1'
+        );
+
+        // Persist branch metadata on the ticket
+        $updatedTask = $pmTaskRepo->update((string)$pmTask['id'], [
+            'git_branch' => $ticketId,
+            'git_branch_info' => [
+                'branch' => $ticketId,
+                'base_branch' => 'main',
+                'sha' => $headSha,
+                'repo_id' => 'grepo_pm_branch_01',
+            ],
+        ]);
+        $reloadedTask = $pmTaskRepo->findById((string)$pmTask['id']);
+        $assert(
+            'TaskRepository persists and hydrates git_branch & git_branch_info',
+            ($updatedTask['git_branch'] ?? null) === 'GITPM-1'
+            && ($reloadedTask['git_branch'] ?? null) === 'GITPM-1'
+            && ($reloadedTask['git_branch_info']['sha'] ?? null) === $headSha
+        );
+
+        // Static security check on pm-board.js & pm-projects.js
+        $pmBoardJs = (string)file_get_contents($baseDir . '/js/pm-board.js');
+        $pmProjJs = (string)file_get_contents($baseDir . '/js/pm-projects.js');
+        $assert(
+            'pm-board.js and pm-projects.js maintain zero innerHTML/eval/new Function',
+            preg_match($dangerousJsPattern, $pmBoardJs) === 0 && preg_match($dangerousJsPattern, $pmProjJs) === 0
+        );
+    } finally {
+        $rmTree($tmpPmDir);
+        $rmTree($tmpBareRemoteDir);
+    }
 } finally {
     $rmTree($tmpOriginDir);
     $rmTree($tmpMirrorsRoot);

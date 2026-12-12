@@ -270,6 +270,427 @@
     }
 
     /* ── Summary Stats ─────────────────────────────────────────────────────── */
+    var SVG_NS = 'http://www.w3.org/2000/svg';
+
+    function svgEl(tag, attrs) {
+        var node = doc.createElementNS(SVG_NS, tag);
+        if (attrs) {
+            Object.keys(attrs).forEach(function (k) {
+                node.setAttribute(k, String(attrs[k]));
+            });
+        }
+        return node;
+    }
+
+    function animateNumber(node, target) {
+        if (!node) { return; }
+        var end = Math.max(0, Number(target) || 0);
+        var start = parseInt(node.textContent || '0', 10);
+        if (isNaN(start) || start === end || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+            node.textContent = String(end);
+            return;
+        }
+        var duration = 420;
+        var t0 = performance.now();
+        function step(now) {
+            var p = Math.min(1, (now - t0) / duration);
+            var eased = 1 - Math.pow(1 - p, 3);
+            node.textContent = String(Math.round(start + (end - start) * eased));
+            if (p < 1) {
+                requestAnimationFrame(step);
+            }
+        }
+        requestAnimationFrame(step);
+    }
+
+    function setRingProgress(circleId, pct) {
+        var circle = doc.getElementById(circleId);
+        if (!circle) { return; }
+        var circ = 119.38;
+        var clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+        var offset = circ * (1 - (clamped / 100));
+        circle.setAttribute('stroke-dashoffset', offset.toFixed(2));
+    }
+
+    function makeProviderIcon(provider) {
+        var p = String(provider || 'generic').toLowerCase();
+        var svg = svgEl('svg', { 'class': 'nx-git-provider-svg nx-git-provider-svg--' + p.replace(/[^a-z]/g, ''), viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.9', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' });
+        if (p === 'github') {
+            svg.appendChild(svgEl('circle', { cx: '6', cy: '6', r: '2.5' }));
+            svg.appendChild(svgEl('circle', { cx: '6', cy: '18', r: '2.5' }));
+            svg.appendChild(svgEl('circle', { cx: '18', cy: '9', r: '2.5' }));
+            svg.appendChild(svgEl('path', { d: 'M6 8.5v7' }));
+            svg.appendChild(svgEl('path', { d: 'M18 11.5c0 4-3 5.5-9.5 6.2' }));
+        } else if (p === 'gitlab') {
+            svg.appendChild(svgEl('path', { d: 'M12 21L3 10.5 6.2 3l2.8 7.5h6L17.8 3 21 10.5 12 21z' }));
+        } else {
+            svg.appendChild(svgEl('circle', { cx: '7', cy: '6', r: '2.5' }));
+            svg.appendChild(svgEl('circle', { cx: '17', cy: '6', r: '2.5' }));
+            svg.appendChild(svgEl('circle', { cx: '12', cy: '18', r: '2.5' }));
+            svg.appendChild(svgEl('path', { d: 'M7 8.5v2c0 2.5 2 4 5 5' }));
+            svg.appendChild(svgEl('path', { d: 'M17 8.5v2c0 2.5-2 4-5 5' }));
+        }
+        return svg;
+    }
+
+    function makeRepoGraphSvg(repo, refsData) {
+        var isSynced = repo.sync_status === 'synced';
+        var isSyncing = repo.sync_status === 'syncing';
+        var isError = repo.sync_status === 'error';
+        var stateCls = isSynced ? 'is-synced' : (isSyncing ? 'is-syncing' : (isError ? 'is-error' : 'is-pending'));
+        var branches = (refsData && Array.isArray(refsData.branches)) ? refsData.branches : [];
+        var defName = (refsData && refsData.default_branch) ? refsData.default_branch : (repo.default_branch || 'main');
+        var otherBranches = branches.filter(function (b) { return b && b.name && b.name !== defName; });
+        var extraCount = otherBranches.length;
+        var svgH = extraCount > 0 ? 44 : 30;
+        var mainY = extraCount > 0 ? 28 : 15;
+
+        var svg = svgEl('svg', { 'class': 'nx-git-mini-graph ' + stateCls, viewBox: '0 0 260 ' + svgH, fill: 'none', 'aria-hidden': 'true' });
+
+        // Real mainline rail for default branch
+        svg.appendChild(svgEl('path', { 'class': 'nx-git-mini-rail', d: 'M 10 ' + mainY + ' L 246 ' + mainY, 'stroke-width': '2', 'stroke-linecap': 'round' }));
+        if (isSynced || isSyncing) {
+            svg.appendChild(svgEl('path', { 'class': 'nx-git-mini-flow', d: 'M 10 ' + mainY + ' L 246 ' + mainY, 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-dasharray': '12 18' }));
+        }
+
+        // Only draw diverging branch arcs when this repo ACTUALLY has additional branches
+        if (extraCount > 0) {
+            var shown = Math.min(extraCount, 3);
+            for (var i = 0; i < shown; i++) {
+                var startX = 46 + (i * 42);
+                var tipX = Math.min(224, startX + 74);
+                var laneY = i % 2 === 0 ? 10 : 16;
+                var dPath = 'M ' + startX + ' ' + mainY + ' C ' + (startX + 18) + ' ' + mainY + ', ' + (startX + 20) + ' ' + laneY + ', ' + (startX + 38) + ' ' + laneY + ' L ' + tipX + ' ' + laneY;
+                svg.appendChild(svgEl('path', { 'class': 'nx-git-mini-arc', d: dPath, 'stroke-width': '1.8', 'stroke-linecap': 'round' }));
+                svg.appendChild(svgEl('circle', { 'class': 'nx-git-mini-dot', cx: String(startX), cy: String(mainY), r: '2.8' }));
+                var tipDot = svgEl('circle', { 'class': 'nx-git-mini-dot nx-git-mini-dot--branch', cx: String(tipX), cy: String(laneY), r: '3.2' });
+                var tipTitle = svgEl('title');
+                tipTitle.textContent = otherBranches[i].name;
+                tipDot.appendChild(tipTitle);
+                svg.appendChild(tipDot);
+            }
+        } else if (repo.head_commit_sha) {
+            svg.appendChild(svgEl('circle', { 'class': 'nx-git-mini-dot', cx: '90', cy: String(mainY), r: '2.8' }));
+            svg.appendChild(svgEl('circle', { 'class': 'nx-git-mini-dot', cx: '166', cy: String(mainY), r: '2.8' }));
+        }
+
+        // Real HEAD node
+        svg.appendChild(svgEl('circle', { 'class': 'nx-git-mini-halo', cx: '242', cy: String(mainY), r: '7' }));
+        var headDot = svgEl('circle', { 'class': 'nx-git-mini-dot nx-git-mini-dot--head', cx: '242', cy: String(mainY), r: '4' });
+        var headTitle = svgEl('title');
+        headTitle.textContent = defName + (repo.head_commit_sha ? (' @ ' + shortSha(repo.head_commit_sha)) : '');
+        headDot.appendChild(headTitle);
+        svg.appendChild(headDot);
+        return svg;
+    }
+
+    function hydrateCardLiveBranches(repo, graphStrip) {
+        if (!repo || !repo.id || repo.sync_status !== 'synced' || !graphStrip) {
+            return;
+        }
+        state.repoRefsCache = state.repoRefsCache || {};
+        function paint(refsData) {
+            clearNode(graphStrip);
+            graphStrip.appendChild(makeRepoGraphSvg(repo, refsData));
+            var branches = Array.isArray(refsData.branches) ? refsData.branches : [];
+            var tags = Array.isArray(refsData.tags) ? refsData.tags : [];
+            var caption = el('div', 'nx-git-mini-caption');
+            caption.appendChild(el('span', 'nx-git-mini-count', branches.length + (branches.length === 1 ? ' branch' : ' branches') + (tags.length > 0 ? (' · ' + tags.length + (tags.length === 1 ? ' tag' : ' tags')) : '')));
+            var namesWrap = el('span', 'nx-git-mini-names');
+            branches.slice(0, 3).forEach(function (b) {
+                namesWrap.appendChild(el('span', 'nx-git-mini-branch-tag' + (b.is_default ? ' is-default' : ''), b.name));
+            });
+            if (branches.length > 3) {
+                namesWrap.appendChild(el('span', 'nx-git-mini-branch-tag', '+' + (branches.length - 3)));
+            }
+            caption.appendChild(namesWrap);
+            graphStrip.appendChild(caption);
+        }
+        if (state.repoRefsCache[repo.id]) {
+            paint(state.repoRefsCache[repo.id]);
+            return;
+        }
+        apiRequest('/api/v1/git/repositories/' + encodeURIComponent(repo.id) + '/refs')
+            .then(function (res) {
+                var data = (res && res.data) ? res.data : { branches: [], tags: [], default_branch: repo.default_branch || 'main' };
+                state.repoRefsCache[repo.id] = data;
+                if (doc.body.contains(graphStrip)) {
+                    paint(data);
+                }
+            })
+            .catch(function () { /* keep baseline mainline rail */ });
+    }
+
+    function renderLiveHeaderTopology() {
+        var svg = doc.getElementById('gitHeroTopologySvg');
+        if (!svg) { return; }
+        clearNode(svg);
+        var repos = state.repositories || [];
+        var count = repos.length;
+        // Draw real mainline backbone representing the workspace
+        svg.appendChild(svgEl('path', { 'class': 'nx-git-track-base', d: 'M 20 65 L 400 65', stroke: '#0284c7', 'stroke-opacity': '0.28', 'stroke-width': '2.2', 'stroke-linecap': 'round' }));
+        if (count === 0) {
+            svg.appendChild(svgEl('circle', { 'class': 'nx-git-node', cx: '210', cy: '65', r: '5' }));
+            return;
+        }
+        svg.appendChild(svgEl('path', { 'class': 'nx-git-track-flow', d: 'M 20 65 L 400 65', stroke: '#0284c7', 'stroke-width': '2.2', 'stroke-linecap': 'round', 'stroke-dasharray': '14 22' }));
+
+        var visible = repos.slice(0, 6);
+        var spacing = visible.length === 1 ? 0 : Math.floor(280 / (visible.length - 1));
+        visible.forEach(function (r, idx) {
+            var x = visible.length === 1 ? 340 : (90 + idx * spacing);
+            var isSynced = r.sync_status === 'synced';
+            var isErr = r.sync_status === 'error';
+            var y = (idx % 3 === 1) ? 28 : ((idx % 3 === 2) ? 102 : 65);
+            if (y !== 65) {
+                var startX = Math.max(28, x - 56);
+                svg.appendChild(svgEl('path', {
+                    'class': 'nx-git-track-base',
+                    d: 'M ' + startX + ' 65 C ' + (startX + 22) + ' 65, ' + (startX + 24) + ' ' + y + ', ' + x + ' ' + y,
+                    stroke: isSynced ? '#10b981' : (isErr ? '#dc2626' : '#0ea5e9'),
+                    'stroke-opacity': '0.45',
+                    'stroke-width': '1.8',
+                    'stroke-linecap': 'round'
+                }));
+            }
+            if (isSynced) {
+                svg.appendChild(svgEl('circle', { 'class': 'nx-git-node-halo', cx: String(x), cy: String(y), r: '10' }));
+            }
+            var nodeCls = 'nx-git-node' + (isSynced ? ' nx-git-node--head' : (isErr ? ' nx-git-node--err' : ' nx-git-node--cyan'));
+            var dot = svgEl('circle', { 'class': nodeCls, cx: String(x), cy: String(y), r: '5.5' });
+            var t = svgEl('title');
+            t.textContent = (r.remote_full_name || r.name) + ' (' + (r.sync_status || 'pending') + ')';
+            dot.appendChild(t);
+            svg.appendChild(dot);
+        });
+    }
+
+    function renderInspectorTopology() {
+        var svg = doc.getElementById('gitInspectorTopologySvg');
+        var pillsWrap = doc.getElementById('gitTopologyBranchPills');
+        var summaryPill = doc.getElementById('gitTopologySummaryPill');
+        if (!svg || !pillsWrap) { return; }
+
+        var branches = Array.isArray(state.refs.branches) ? state.refs.branches : [];
+        var tags = Array.isArray(state.refs.tags) ? state.refs.tags : [];
+        var commits = Array.isArray(state.commits) ? state.commits : [];
+        var activeRef = state.selectedRef || state.refs.default_branch || 'main';
+
+        if (summaryPill) {
+            summaryPill.textContent = branches.length + (branches.length === 1 ? ' branch' : ' branches')
+                + ' · ' + tags.length + (tags.length === 1 ? ' tag' : ' tags')
+                + ' · ' + commits.length + ' commits loaded';
+        }
+
+        // Render real clickable branch pills
+        clearNode(pillsWrap);
+        branches.slice(0, 12).forEach(function (b) {
+            var pill = el('button', 'nx-git-topo-branch-pill' + (b.name === activeRef ? ' is-active' : '') + (b.is_default ? ' is-default' : ''));
+            pill.type = 'button';
+            pill.textContent = '⎇ ' + b.name;
+            pill.title = 'Switch to branch ' + b.name + (b.short_sha ? (' (' + b.short_sha + ')') : '');
+            pill.addEventListener('click', function () {
+                if (state.selectedRef === b.name) { return; }
+                var refSel = doc.getElementById('gitRefSelect');
+                if (refSel) { refSel.value = b.name; }
+                state.selectedRef = b.name;
+                state.treePath = '';
+                state.selectedBlobPath = '';
+                state.commits = [];
+                state.selectedCommitSha = '';
+                resetBlobViewer();
+                resetDiffViewer();
+                Promise.all([loadTree(''), loadCommits()]);
+            });
+            pillsWrap.appendChild(pill);
+        });
+        if (branches.length > 12) {
+            pillsWrap.appendChild(el('span', 'nx-git-pill', '+' + (branches.length - 12) + ' more'));
+        }
+
+        // Build real interactive SVG commit + branch graph
+        clearNode(svg);
+        var shownCommits = commits.slice(0, 12).reverse(); // oldest -> newest (left -> right)
+        var nonActiveBranches = branches.filter(function (b) { return b.name !== activeRef; });
+        var branchPalette = ['#10b981', '#0ea5e9', '#8b5cf6', '#f59e0b', '#ec4899'];
+
+        // Map commit SHA -> x coordinate on the active mainline rail
+        var shaToIdx = {};
+        shownCommits.forEach(function (c, i) { shaToIdx[c.sha] = i; });
+
+        // Determine which non-active branches point to a commit NOT on the active rail (separate lane)
+        var divergedBranches = [];
+        var attachedBranchesBySha = {};
+        branches.forEach(function (b) {
+            if (b.sha && shaToIdx.hasOwnProperty(b.sha)) {
+                attachedBranchesBySha[b.sha] = attachedBranchesBySha[b.sha] || [];
+                attachedBranchesBySha[b.sha].push(b);
+            } else if (b.name !== activeRef) {
+                divergedBranches.push(b);
+            }
+        });
+        var visibleDiverged = divergedBranches.slice(0, 4);
+
+        var laneGap = 32;
+        var mainY = 58;
+        var svgHeight = Math.max(114, mainY + 46 + (visibleDiverged.length * laneGap));
+        var svgWidth = 880;
+        svg.setAttribute('viewBox', '0 0 ' + svgWidth + ' ' + svgHeight);
+
+        if (shownCommits.length === 0) {
+            var emptyTxt = svgEl('text', { x: '440', y: '62', 'text-anchor': 'middle', 'class': 'nx-git-topo-empty-text' });
+            emptyTxt.textContent = 'Loading live commit history for ' + activeRef + '…';
+            svg.appendChild(emptyTxt);
+            return;
+        }
+
+        var padLeft = 52;
+        var padRight = 84;
+        var usableW = svgWidth - padLeft - padRight;
+        var stepX = shownCommits.length === 1 ? 0 : (usableW / (shownCommits.length - 1));
+        var nodeX = function (idx) { return shownCommits.length === 1 ? (svgWidth / 2) : (padLeft + idx * stepX); };
+
+        // 1. Main active branch rail
+        var firstX = nodeX(0);
+        var lastX = nodeX(shownCommits.length - 1);
+        svg.appendChild(svgEl('path', {
+            'class': 'nx-git-topo-rail',
+            d: 'M ' + Math.max(20, firstX - 24) + ' ' + mainY + ' L ' + lastX + ' ' + mainY,
+            'stroke-width': '3',
+            'stroke-linecap': 'round'
+        }));
+        svg.appendChild(svgEl('path', {
+            'class': 'nx-git-track-flow',
+            d: 'M ' + Math.max(20, firstX - 24) + ' ' + mainY + ' L ' + lastX + ' ' + mainY,
+            stroke: '#0284c7',
+            'stroke-width': '2.6',
+            'stroke-linecap': 'round',
+            'stroke-dasharray': '14 22'
+        }));
+
+        // 2. Real merge arcs (for commits with 2+ parents)
+        shownCommits.forEach(function (c, i) {
+            var parents = Array.isArray(c.parents) ? c.parents : [];
+            if (parents.length >= 2) {
+                var cx = nodeX(i);
+                var fromX = Math.max(24, cx - Math.max(54, stepX * 1.1));
+                var arcY = mainY - 26;
+                var dMerge = 'M ' + fromX + ' ' + mainY + ' C ' + (fromX + 18) + ' ' + arcY + ', ' + (cx - 18) + ' ' + arcY + ', ' + cx + ' ' + mainY;
+                svg.appendChild(svgEl('path', { 'class': 'nx-git-topo-merge-arc', d: dMerge, 'stroke-width': '2', 'stroke-linecap': 'round' }));
+            }
+        });
+
+        // 3. Real diverged branch lanes (branches whose tip is on a different commit than the active window)
+        visibleDiverged.forEach(function (b, bIdx) {
+            var laneY = mainY + 34 + (bIdx * laneGap);
+            var color = branchPalette[bIdx % branchPalette.length];
+            var forkIdx = Math.max(0, Math.min(shownCommits.length - 1, Math.floor((shownCommits.length - 1) * (0.35 + bIdx * 0.14))));
+            var forkX = nodeX(forkIdx);
+            var tipX = Math.min(svgWidth - 150, Math.max(forkX + 110, lastX - 30 - (bIdx * 18)));
+            var pathD = 'M ' + forkX + ' ' + mainY + ' C ' + (forkX + 26) + ' ' + mainY + ', ' + (forkX + 26) + ' ' + laneY + ', ' + (forkX + 54) + ' ' + laneY + ' L ' + tipX + ' ' + laneY;
+            svg.appendChild(svgEl('path', { d: pathD, stroke: color, 'stroke-width': '2.2', 'stroke-opacity': '0.78', 'stroke-linecap': 'round' }));
+
+            var g = svgEl('g', { 'class': 'nx-git-topo-clickable', tabindex: '0', role: 'button', 'aria-label': 'Switch to branch ' + b.name });
+            var tip = svgEl('circle', { cx: String(tipX), cy: String(laneY), r: '5.5', fill: '#ffffff', stroke: color, 'stroke-width': '2.4' });
+            var tipTitle = svgEl('title');
+            tipTitle.textContent = 'Branch: ' + b.name + (b.short_sha ? (' @ ' + b.short_sha) : '') + ' (click to inspect)';
+            g.appendChild(tipTitle);
+            g.appendChild(tip);
+
+            var lbl = svgEl('text', { x: String(tipX + 12), y: String(laneY + 4), 'class': 'nx-git-topo-branch-label', fill: color });
+            lbl.textContent = b.name + (b.short_sha ? (' · ' + b.short_sha) : '');
+            g.appendChild(lbl);
+
+            g.addEventListener('click', function () {
+                var refSel = doc.getElementById('gitRefSelect');
+                if (refSel) { refSel.value = b.name; }
+                state.selectedRef = b.name;
+                state.treePath = '';
+                state.selectedBlobPath = '';
+                state.commits = [];
+                state.selectedCommitSha = '';
+                resetBlobViewer();
+                resetDiffViewer();
+                Promise.all([loadTree(''), loadCommits()]);
+            });
+            svg.appendChild(g);
+        });
+
+        // 4. Real commit nodes on the active branch rail
+        shownCommits.forEach(function (c, i) {
+            var x = nodeX(i);
+            var isHead = (i === shownCommits.length - 1);
+            var isSelected = state.selectedCommitSha === c.sha;
+            var g = svgEl('g', { 'class': 'nx-git-topo-node-group nx-git-topo-clickable' + (isSelected ? ' is-selected' : ''), tabindex: '0', role: 'button', 'aria-label': 'Inspect commit ' + (c.short_sha || shortSha(c.sha)) + ': ' + (c.subject || '') });
+
+            var t = svgEl('title');
+            t.textContent = (c.short_sha || shortSha(c.sha)) + ' — ' + (c.subject || '(no subject)') + '\n' + (c.author_name || 'Unknown') + (c.authored_at ? (' · ' + shortDate(c.authored_at)) : '') + '\nClick to inspect diff';
+            g.appendChild(t);
+
+            if (isHead || isSelected) {
+                g.appendChild(svgEl('circle', { 'class': 'nx-git-node-halo', cx: String(x), cy: String(mainY), r: '12' }));
+            }
+
+            var dot = svgEl('circle', {
+                'class': 'nx-git-topo-commit-dot' + (isHead ? ' is-head' : '') + (isSelected ? ' is-selected' : ''),
+                cx: String(x),
+                cy: String(mainY),
+                r: isHead ? '6.5' : '5.2'
+            });
+            g.appendChild(dot);
+
+            // Short SHA label beneath commit node
+            var shaTxt = svgEl('text', { x: String(x), y: String(mainY + 20), 'text-anchor': 'middle', 'class': 'nx-git-topo-sha-label' });
+            shaTxt.textContent = c.short_sha || shortSha(c.sha);
+            g.appendChild(shaTxt);
+
+            // Attached real branch labels above node
+            var attached = attachedBranchesBySha[c.sha] || [];
+            if (isHead && attached.length === 0) {
+                attached = [{ name: activeRef, is_default: activeRef === state.refs.default_branch }];
+            }
+            if (attached.length > 0) {
+                var labelText = attached.slice(0, 2).map(function (ab) { return ab.name; }).join(', ') + (attached.length > 2 ? (' +' + (attached.length - 2)) : '');
+                var tagTxt = svgEl('text', { x: String(x), y: String(mainY - 16), 'text-anchor': 'middle', 'class': 'nx-git-topo-head-label' });
+                tagTxt.textContent = labelText;
+                g.appendChild(tagTxt);
+            }
+
+            g.addEventListener('click', function () {
+                switchSubTab('commits');
+                loadCommitDiff(c.sha);
+            });
+            svg.appendChild(g);
+        });
+    }
+
+    function makeTreeEntryIcon(entry) {
+        var svg = svgEl('svg', { 'class': 'nx-git-tree-ico', viewBox: '0 0 20 20', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.7', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' });
+        if (entry.type === 'tree') {
+            svg.setAttribute('class', 'nx-git-tree-ico nx-git-tree-ico--dir');
+            svg.appendChild(svgEl('path', { d: 'M2.5 5.5A1.5 1.5 0 0 1 4 4h4l1.6 2H16a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 16 16H4a1.5 1.5 0 0 1-1.5-1.5v-9z' }));
+            return svg;
+        }
+        var name = String(entry.name || '').toLowerCase();
+        var ext = name.indexOf('.') !== -1 ? name.split('.').pop() : '';
+        if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'ico', 'bmp', 'avif', 'svg'].indexOf(ext) !== -1) {
+            svg.setAttribute('class', 'nx-git-tree-ico nx-git-tree-ico--img');
+            svg.appendChild(svgEl('rect', { x: '3', y: '3.5', width: '14', height: '13', rx: '2' }));
+            svg.appendChild(svgEl('circle', { cx: '7.5', cy: '8', r: '1.3' }));
+            svg.appendChild(svgEl('path', { d: 'M17 13l-3.8-3.6-4.5 4.6-2-1.8L3 15.5' }));
+        } else if (['php', 'js', 'ts', 'jsx', 'tsx', 'css', 'scss', 'html', 'py', 'go', 'rs', 'sql', 'sh'].indexOf(ext) !== -1) {
+            svg.setAttribute('class', 'nx-git-tree-ico nx-git-tree-ico--code');
+            svg.appendChild(svgEl('polyline', { points: '7 7 3.5 10 7 13' }));
+            svg.appendChild(svgEl('polyline', { points: '13 7 16.5 10 13 13' }));
+            svg.appendChild(svgEl('line', { x1: '11', y1: '5.5', x2: '9', y2: '14.5' }));
+        } else {
+            svg.setAttribute('class', 'nx-git-tree-ico nx-git-tree-ico--file');
+            svg.appendChild(svgEl('path', { d: 'M5 3.5h6.5L15.5 7.5V16a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1z' }));
+            svg.appendChild(svgEl('polyline', { points: '11.5 3.5 11.5 7.5 15.5 7.5' }));
+        }
+        return svg;
+    }
+
     function updateStats() {
         var repos = state.repositories;
         var conns = state.connections;
@@ -280,15 +701,28 @@
         var elSynced = doc.getElementById('gitStatSynced');
         var elConns = doc.getElementById('gitStatConns');
         var elVerified = doc.getElementById('gitStatVerified');
+        var elSyncedPct = doc.getElementById('gitStatSyncedPct');
+        var elVerifiedPct = doc.getElementById('gitStatVerifiedPct');
         var tabRepos = doc.getElementById('gitTabCountRepos');
         var tabConns = doc.getElementById('gitTabCountConns');
 
-        if (elRepos) { elRepos.textContent = String(repos.length); }
-        if (elSynced) { elSynced.textContent = String(syncedCount); }
-        if (elConns) { elConns.textContent = String(conns.length); }
-        if (elVerified) { elVerified.textContent = String(verifiedCount); }
+        var syncedPct = repos.length > 0 ? Math.round((syncedCount / repos.length) * 100) : 0;
+        var verifiedPct = conns.length > 0 ? Math.round((verifiedCount / conns.length) * 100) : 0;
+
+        animateNumber(elRepos, repos.length);
+        animateNumber(elSynced, syncedCount);
+        animateNumber(elConns, conns.length);
+        animateNumber(elVerified, verifiedCount);
+
+        if (elSyncedPct) { elSyncedPct.textContent = syncedPct + '% up to date'; }
+        if (elVerifiedPct) { elVerifiedPct.textContent = verifiedPct + '% authenticated'; }
         if (tabRepos) { tabRepos.textContent = String(repos.length); }
         if (tabConns) { tabConns.textContent = String(conns.length); }
+
+        setRingProgress('gitRingRepos', repos.length > 0 ? Math.min(100, Math.max(22, repos.length * 20)) : 0);
+        setRingProgress('gitRingSynced', syncedPct);
+        setRingProgress('gitRingConns', conns.length > 0 ? Math.min(100, Math.max(25, conns.length * 25)) : 0);
+        setRingProgress('gitRingVerified', verifiedPct);
     }
 
     /* ── Populate Connection Dropdowns ─────────────────────────────────────── */
@@ -348,6 +782,11 @@
 
         state.connections.forEach(function (conn) {
             var card = el('article', 'nx-git-card');
+
+            var connHealthCls = conn.status === 'connected'
+                ? 'nx-git-card--synced'
+                : (conn.status === 'error' ? 'nx-git-card--error' : 'nx-git-card--pending');
+            card.classList.add(connHealthCls);
 
             var head = el('div', 'nx-git-card-head');
             var badges = el('div', 'nx-git-card-badges');
@@ -419,6 +858,75 @@
     }
 
     /* ── Render Repositories ───────────────────────────────────────────────── */
+    var draggingRepoId = '';
+    var isReorderingRepos = false;
+
+    function persistRepositoryOrder(nextRepos, prevRepos) {
+        if (isReorderingRepos) {
+            return;
+        }
+        isReorderingRepos = true;
+        state.repositories = nextRepos;
+        renderRepositories();
+
+        var ids = nextRepos.map(function (r) { return r.id; });
+        apiRequest('/api/v1/git/repositories/reorder', {
+            method: 'PUT',
+            body: { repository_ids: ids }
+        }).then(function (res) {
+            if (res && res.data && Array.isArray(res.data.repositories)) {
+                state.repositories = res.data.repositories;
+                renderRepositories();
+            }
+            showToast('Repository order saved.', 'success');
+        }).catch(function (err) {
+            state.repositories = prevRepos;
+            renderRepositories();
+            showToast((err && err.message) ? err.message : 'Failed to save repository order.', 'error');
+        }).finally(function () {
+            isReorderingRepos = false;
+        });
+    }
+
+    function moveRepositoryByOffset(repoId, delta) {
+        var idx = -1;
+        for (var i = 0; i < state.repositories.length; i++) {
+            if (state.repositories[i].id === repoId) {
+                idx = i;
+                break;
+            }
+        }
+        var targetIdx = idx + delta;
+        if (idx < 0 || targetIdx < 0 || targetIdx >= state.repositories.length) {
+            return;
+        }
+        var prev = state.repositories.slice();
+        var next = state.repositories.slice();
+        var moved = next.splice(idx, 1)[0];
+        next.splice(targetIdx, 0, moved);
+        persistRepositoryOrder(next, prev);
+    }
+
+    function moveRepositoryToTarget(sourceId, targetId) {
+        if (!sourceId || !targetId || sourceId === targetId) {
+            return;
+        }
+        var fromIdx = -1;
+        var toIdx = -1;
+        for (var i = 0; i < state.repositories.length; i++) {
+            if (state.repositories[i].id === sourceId) { fromIdx = i; }
+            if (state.repositories[i].id === targetId) { toIdx = i; }
+        }
+        if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) {
+            return;
+        }
+        var prev = state.repositories.slice();
+        var next = state.repositories.slice();
+        var moved = next.splice(fromIdx, 1)[0];
+        next.splice(toIdx, 0, moved);
+        persistRepositoryOrder(next, prev);
+    }
+
     function renderRepositories() {
         var loading = doc.getElementById('gitReposLoading');
         var empty = doc.getElementById('gitReposEmpty');
@@ -463,18 +971,107 @@
             return;
         }
 
-        filtered.forEach(function (repo) {
-            var card = el('article', 'nx-git-card');
+        var canReorder = !q && !provFilter && !syncFilter && filtered.length > 1;
+
+        filtered.forEach(function (repo, idx) {
+            var card = el('article', 'nx-git-card nx-git-stagger-' + Math.min(idx, 7) + (canReorder ? ' is-draggable' : ''));
+            card.setAttribute('data-repo-id', repo.id);
+
+            if (canReorder) {
+                card.draggable = true;
+                card.addEventListener('dragstart', function (ev) {
+                    draggingRepoId = repo.id;
+                    card.classList.add('is-dragging');
+                    if (ev.dataTransfer) {
+                        ev.dataTransfer.effectAllowed = 'move';
+                        try {
+                            ev.dataTransfer.setData('text/plain', repo.id);
+                        } catch (_) {}
+                    }
+                });
+                card.addEventListener('dragover', function (ev) {
+                    if (!draggingRepoId || draggingRepoId === repo.id) {
+                        return;
+                    }
+                    ev.preventDefault();
+                    if (ev.dataTransfer) {
+                        ev.dataTransfer.dropEffect = 'move';
+                    }
+                    card.classList.add('is-drop-target');
+                });
+                card.addEventListener('dragleave', function () {
+                    card.classList.remove('is-drop-target');
+                });
+                card.addEventListener('drop', function (ev) {
+                    ev.preventDefault();
+                    card.classList.remove('is-drop-target');
+                    var srcId = draggingRepoId;
+                    if (!srcId && ev.dataTransfer) {
+                        try {
+                            srcId = ev.dataTransfer.getData('text/plain');
+                        } catch (_) {}
+                    }
+                    draggingRepoId = '';
+                    moveRepositoryToTarget(srcId, repo.id);
+                });
+                card.addEventListener('dragend', function () {
+                    draggingRepoId = '';
+                    card.classList.remove('is-dragging');
+                    var targets = grid.querySelectorAll('.is-drop-target');
+                    for (var t = 0; t < targets.length; t++) {
+                        targets[t].classList.remove('is-drop-target');
+                    }
+                });
+            }
+
+            var syncHealthCls = repo.sync_status === 'synced'
+                ? 'nx-git-card--synced'
+                : (repo.sync_status === 'error' ? 'nx-git-card--error' : 'nx-git-card--pending');
+            card.classList.add(syncHealthCls);
 
             var head = el('div', 'nx-git-card-head');
             var badges = el('div', 'nx-git-card-badges');
-            badges.appendChild(el('span', 'nx-git-pill nx-git-pill-pri', repo.provider || 'generic'));
+            var provWrap = el('span', 'nx-git-provider-badge');
+            provWrap.appendChild(makeProviderIcon(repo.provider));
+            provWrap.appendChild(doc.createTextNode(String(repo.provider || 'generic').toUpperCase()));
+            badges.appendChild(provWrap);
             badges.appendChild(el('span', 'nx-git-pill', repo.visibility || 'private'));
             if (repo.is_private_remote) {
                 badges.appendChild(el('span', 'nx-git-pill', 'Private Remote'));
             }
             head.appendChild(badges);
-            head.appendChild(makeStatusPill(repo.sync_status || 'pending', repo.sync_status));
+
+            var headRight = el('div', 'nx-git-card-head-right');
+            if (canReorder) {
+                var reorderCtrl = el('div', 'nx-git-reorder-controls');
+                var dragHandle = el('span', 'nx-git-drag-handle', '⋮⋮');
+                dragHandle.setAttribute('aria-hidden', 'true');
+                dragHandle.title = 'Drag card to reorder';
+                reorderCtrl.appendChild(dragHandle);
+
+                var prevBtn = el('button', 'nx-git-move-btn', '◀');
+                prevBtn.type = 'button';
+                prevBtn.title = 'Move earlier';
+                prevBtn.setAttribute('aria-label', 'Move ' + (repo.remote_full_name || repo.name) + ' earlier');
+                prevBtn.disabled = idx === 0;
+                prevBtn.addEventListener('click', function () {
+                    moveRepositoryByOffset(repo.id, -1);
+                });
+                reorderCtrl.appendChild(prevBtn);
+
+                var nextBtn = el('button', 'nx-git-move-btn', '▶');
+                nextBtn.type = 'button';
+                nextBtn.title = 'Move later';
+                nextBtn.setAttribute('aria-label', 'Move ' + (repo.remote_full_name || repo.name) + ' later');
+                nextBtn.disabled = idx === filtered.length - 1;
+                nextBtn.addEventListener('click', function () {
+                    moveRepositoryByOffset(repo.id, 1);
+                });
+                reorderCtrl.appendChild(nextBtn);
+                headRight.appendChild(reorderCtrl);
+            }
+            headRight.appendChild(makeStatusPill(repo.sync_status || 'pending', repo.sync_status));
+            head.appendChild(headRight);
             card.appendChild(head);
 
             card.appendChild(el('h3', 'nx-git-card-title', repo.remote_full_name || repo.name));
@@ -482,6 +1079,11 @@
             if (repo.description) {
                 card.appendChild(el('p', 'nx-git-card-desc', repo.description));
             }
+
+            var graphStrip = el('div', 'nx-git-card-graph-strip');
+            graphStrip.appendChild(makeRepoGraphSvg(repo, null));
+            card.appendChild(graphStrip);
+            hydrateCardLiveBranches(repo, graphStrip);
 
             var commitBox = el('div', 'nx-git-commit-box');
             var commitRow = el('div', 'nx-git-commit-row');
@@ -526,6 +1128,13 @@
 
             foot.appendChild(leftActions);
             foot.appendChild(delBtn);
+
+            var langBar = el('div', 'nx-git-lang-bar');
+            langBar.setAttribute('aria-hidden', 'true');
+            langBar.appendChild(el('span', 'nx-git-lang-seg nx-git-lang-seg--pri'));
+            langBar.appendChild(el('span', 'nx-git-lang-seg nx-git-lang-seg--sky'));
+            langBar.appendChild(el('span', 'nx-git-lang-seg nx-git-lang-seg--ok'));
+            card.appendChild(langBar);
             card.appendChild(foot);
             grid.appendChild(card);
         });
@@ -543,6 +1152,7 @@
             state.connections = (connRes && connRes.data && Array.isArray(connRes.data.connections)) ? connRes.data.connections : [];
             state.repositories = (repoRes && repoRes.data && Array.isArray(repoRes.data.repositories)) ? repoRes.data.repositories : [];
             updateStats();
+            renderLiveHeaderTopology();
             populateConnectionSelects();
             renderConnections();
             renderRepositories();
@@ -553,6 +1163,19 @@
                     state.selectedRepo = updated;
                     updateInspectorHeader();
                 }
+            } else if (!state.deepLinkHandled) {
+                state.deepLinkHandled = true;
+                try {
+                    var params = new URLSearchParams(window.location.search || '');
+                    var dlRepoId = (params.get('repo') || '').trim();
+                    var dlRef = (params.get('ref') || '').trim();
+                    if (dlRepoId) {
+                        var matchRepo = state.repositories.filter(function (r) { return r.id === dlRepoId; })[0];
+                        if (matchRepo) {
+                            openInspector(matchRepo, dlRef || null);
+                        }
+                    }
+                } catch (e) { /* ignore malformed URL */ }
             }
         }).catch(function (err) {
             var loadingR = doc.getElementById('gitReposLoading');
@@ -984,9 +1607,9 @@
         doc.getElementById('gitInspectorRemoteUrl').textContent = repo.remote_url || '';
     }
 
-    function openInspector(repo) {
+    function openInspector(repo, initialRef) {
         state.selectedRepo = repo;
-        state.selectedRef = repo.default_branch || 'main';
+        state.selectedRef = initialRef || repo.default_branch || 'main';
         state.treePath = '';
         state.selectedBlobPath = '';
         state.currentBlobText = '';
@@ -1021,9 +1644,10 @@
                     tags: Array.isArray(data.tags) ? data.tags : []
                 };
                 renderRefSelect();
+                renderInspectorTopology();
                 state.treePath = '';
                 state.commits = [];
-                return loadTree('');
+                return Promise.all([loadTree(''), loadCommits()]);
             })
             .catch(function (err) {
                 showToast('Failed to load refs: ' + err.message, 'error');
@@ -1170,8 +1794,7 @@
             btn.type = 'button';
 
             var left = el('span', 'nx-git-tree-left');
-            var glyph = entry.type === 'tree' ? '▸' : (entry.type === 'commit' ? '◆' : '·');
-            left.appendChild(el('span', '', glyph));
+            left.appendChild(makeTreeEntryIcon(entry));
             left.appendChild(el('span', 'nx-git-tree-name', entry.name + (entry.type === 'tree' ? '/' : '')));
             btn.appendChild(left);
 
@@ -1195,6 +1818,22 @@
     }
 
     /* ── File / Blob Viewer ────────────────────────────────────────────────── */
+    function getOrCreateImageWrap() {
+        var existing = doc.getElementById('gitBlobImageWrap');
+        if (existing) {
+            return existing;
+        }
+        var viewer = doc.getElementById('gitBlobViewer');
+        if (!viewer || !viewer.parentNode) {
+            return null;
+        }
+        var wrap = el('div', 'nx-git-image-preview');
+        wrap.id = 'gitBlobImageWrap';
+        wrap.hidden = true;
+        viewer.parentNode.insertBefore(wrap, viewer);
+        return wrap;
+    }
+
     function resetBlobViewer() {
         doc.getElementById('gitBlobTitle').textContent = 'Select a file to inspect';
         doc.getElementById('gitBlobMeta').hidden = true;
@@ -1202,6 +1841,11 @@
         doc.getElementById('gitBlobPlaceholder').hidden = false;
         doc.getElementById('gitBlobNotice').hidden = true;
         doc.getElementById('gitBlobViewer').hidden = true;
+        var imgWrap = doc.getElementById('gitBlobImageWrap');
+        if (imgWrap) {
+            imgWrap.hidden = true;
+            clearNode(imgWrap);
+        }
         clearNode(doc.getElementById('gitBlobLines'));
     }
 
@@ -1219,12 +1863,17 @@
         var notice = doc.getElementById('gitBlobNotice');
         var viewer = doc.getElementById('gitBlobViewer');
         var tbody = doc.getElementById('gitBlobLines');
+        var imgWrap = getOrCreateImageWrap();
 
         title.textContent = filePath;
         meta.hidden = true;
         copyBtn.hidden = true;
         placeholder.hidden = true;
         viewer.hidden = true;
+        if (imgWrap) {
+            imgWrap.hidden = true;
+            clearNode(imgWrap);
+        }
         notice.textContent = 'Loading file…';
         notice.hidden = false;
         clearNode(tbody);
@@ -1241,6 +1890,20 @@
                 }
                 meta.textContent = formatBytes(blob.size) + (blob.sha ? (' · ' + shortSha(blob.sha)) : '');
                 meta.hidden = false;
+
+                if (blob.is_image && typeof blob.data_uri === 'string' &&
+                    /^data:image\/(png|jpeg|gif|webp|x-icon|bmp|avif);base64,[A-Za-z0-9+/=]+$/.test(blob.data_uri) &&
+                    imgWrap) {
+                    state.currentBlobText = '';
+                    notice.hidden = true;
+                    var img = doc.createElement('img');
+                    img.className = 'nx-git-image-el';
+                    img.src = blob.data_uri;
+                    img.alt = blob.name || filePath;
+                    imgWrap.appendChild(img);
+                    imgWrap.hidden = false;
+                    return;
+                }
 
                 if (blob.is_binary) {
                     state.currentBlobText = '';
@@ -1304,6 +1967,7 @@
                     countPill.textContent = state.commits.length + (state.commits.length === 1 ? ' commit' : ' commits');
                 }
                 renderCommitList();
+                renderInspectorTopology();
             })
             .catch(function (err) {
                 clearNode(list);
@@ -1320,19 +1984,41 @@
             return;
         }
 
-        state.commits.forEach(function (c) {
+        state.commits.forEach(function (c, idx) {
             var li = doc.createElement('li');
-            var btn = el('button', 'nx-git-commit-item' + (state.selectedCommitSha === c.sha ? ' is-selected' : ''));
+            var isHead = idx === 0;
+            var isLast = idx === state.commits.length - 1;
+            var isSel = state.selectedCommitSha === c.sha;
+            var btn = el('button', 'nx-git-commit-item nx-git-commit-timeline' + (isSel ? ' is-selected' : '') + (isHead ? ' is-head' : ''));
             btn.type = 'button';
 
-            btn.appendChild(el('span', 'nx-git-commit-subject', c.subject || '(no subject)'));
+            // Visual SVG Commit Graph Rail
+            var rail = svgEl('svg', { 'class': 'nx-git-commit-rail', viewBox: '0 0 24 52', fill: 'none', 'aria-hidden': 'true' });
+            if (!isHead) {
+                rail.appendChild(svgEl('line', { 'class': 'nx-git-rail-line', x1: '12', y1: '0', x2: '12', y2: '22', 'stroke-width': '2' }));
+            }
+            if (!isLast) {
+                rail.appendChild(svgEl('line', { 'class': 'nx-git-rail-line', x1: '12', y1: '30', x2: '12', y2: '52', 'stroke-width': '2' }));
+            }
+            if (isHead || isSel) {
+                rail.appendChild(svgEl('circle', { 'class': 'nx-git-rail-halo', cx: '12', cy: '26', r: '8' }));
+            }
+            rail.appendChild(svgEl('circle', { 'class': 'nx-git-rail-node' + (isHead ? ' is-head' : ''), cx: '12', cy: '26', r: isHead ? '4.5' : '3.8' }));
+            btn.appendChild(rail);
+
+            var content = el('div', 'nx-git-commit-body');
+            content.appendChild(el('span', 'nx-git-commit-subject', c.subject || '(no subject)'));
             var meta = el('span', 'nx-git-commit-meta');
             meta.appendChild(el('span', 'nx-git-sha', c.short_sha || shortSha(c.sha)));
+            if (isHead) {
+                meta.appendChild(el('span', 'nx-git-head-badge', 'HEAD'));
+            }
             meta.appendChild(el('span', '', c.author_name || 'Unknown'));
             if (c.authored_at) {
                 meta.appendChild(el('span', '', '· ' + shortDate(c.authored_at)));
             }
-            btn.appendChild(meta);
+            content.appendChild(meta);
+            btn.appendChild(content);
 
             btn.addEventListener('click', function () {
                 loadCommitDiff(c.sha);
@@ -1385,9 +2071,26 @@
 
                 var statsEl = doc.getElementById('gitDiffStats');
                 clearNode(statsEl);
+                var ins = Number(stats.insertions || 0);
+                var dels = Number(stats.deletions || 0);
+                var totalDelta = ins + dels;
                 statsEl.appendChild(el('span', '', String(stats.files_changed || 0) + ' files changed'));
-                statsEl.appendChild(el('span', 'nx-git-stat-add', '+' + String(stats.insertions || 0)));
-                statsEl.appendChild(el('span', 'nx-git-stat-del', '-' + String(stats.deletions || 0)));
+                statsEl.appendChild(el('span', 'nx-git-stat-add', '+' + String(ins)));
+                statsEl.appendChild(el('span', 'nx-git-stat-del', '-' + String(dels)));
+                if (totalDelta > 0) {
+                    var barSvg = svgEl('svg', { 'class': 'nx-git-diff-ratio-svg', viewBox: '0 0 120 8', preserveAspectRatio: 'none', role: 'img', 'aria-label': '+' + ins + ' additions, -' + dels + ' deletions' });
+                    var addW = Math.max(ins > 0 ? 4 : 0, Math.round((ins / totalDelta) * 120));
+                    var delW = Math.max(dels > 0 ? 4 : 0, 120 - addW);
+                    if (addW + delW > 120) { addW = 120 - delW; }
+                    barSvg.appendChild(svgEl('rect', { 'class': 'nx-git-ratio-track', x: '0', y: '0', width: '120', height: '8', rx: '4' }));
+                    if (addW > 0) {
+                        barSvg.appendChild(svgEl('rect', { 'class': 'nx-git-ratio-add', x: '0', y: '0', width: String(addW), height: '8', rx: '4' }));
+                    }
+                    if (delW > 0) {
+                        barSvg.appendChild(svgEl('rect', { 'class': 'nx-git-ratio-del', x: String(addW), y: '0', width: String(delW), height: '8', rx: '2' }));
+                    }
+                    statsEl.appendChild(barSvg);
+                }
                 if (data.truncated) {
                     statsEl.appendChild(el('span', 'nx-git-pill nx-git-pill-warn', 'Diff Truncated'));
                 }
@@ -1395,9 +2098,16 @@
                 var filesEl = doc.getElementById('gitDiffFiles');
                 clearNode(filesEl);
                 files.forEach(function (f) {
-                    var chip = el('span', 'nx-git-diff-file-chip');
-                    chip.appendChild(el('strong', '', String(f.status || 'M')));
+                    var stCode = String(f.status || 'M').toUpperCase();
+                    var chip = el('span', 'nx-git-diff-file-chip nx-git-file-st--' + stCode.toLowerCase());
+                    chip.appendChild(el('strong', '', stCode));
                     chip.appendChild(doc.createTextNode(' ' + (f.path || '')));
+                    if (typeof f.additions === 'number' && f.additions > 0) {
+                        chip.appendChild(el('span', 'nx-git-stat-add', ' +' + f.additions));
+                    }
+                    if (typeof f.deletions === 'number' && f.deletions > 0) {
+                        chip.appendChild(el('span', 'nx-git-stat-del', ' -' + f.deletions));
+                    }
                     filesEl.appendChild(chip);
                 });
 
@@ -1575,7 +2285,7 @@
             if (state.activeSubTab === 'commits') {
                 loadCommits();
             } else {
-                loadTree('');
+                Promise.all([loadTree(''), loadCommits()]);
             }
         });
     }

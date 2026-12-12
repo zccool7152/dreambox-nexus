@@ -37,6 +37,13 @@
                         <div>
                             <span class="pm-key-badge"><?= htmlspecialchars((string)$project['project_key'], ENT_QUOTES, 'UTF-8') ?></span>
                             <span class="brand-badge">NEXUS PM // SPRINT 2</span>
+                            <?php if (!empty($linkedGitRepo) && !empty($linkedGitRepo['id'])): ?>
+                                <a href="<?= htmlspecialchars($appBase . '/git?repo=' . rawurlencode((string)$linkedGitRepo['id']), ENT_QUOTES, 'UTF-8') ?>"
+                                   class="pm-quick-chip pm-quick-chip--git"
+                                   title="Open linked Git repository: <?= htmlspecialchars((string)$linkedGitRepo['remote_url'], ENT_QUOTES, 'UTF-8') ?>">
+                                    ⎇ <?= htmlspecialchars((string)$linkedGitRepo['name'], ENT_QUOTES, 'UTF-8') ?> (<?= htmlspecialchars((string)$linkedGitRepo['default_branch'], ENT_QUOTES, 'UTF-8') ?>)
+                                </a>
+                            <?php endif; ?>
                         </div>
                         <h1 class="h4 mt-1 mb-0"><?= htmlspecialchars((string)$project['name'], ENT_QUOTES, 'UTF-8') ?></h1>
                         <span class="small text-muted">Kanban Workflow, Dependency DAG, Optimistic Concurrency &amp; AI-Ready Work Items</span>
@@ -96,6 +103,10 @@
                         <button type="button" id="pmOpenProjectActivityBtn" class="pm-btn pm-btn-ghost">
                             Activity Log
                         </button>
+                        <div class="pm-density-switch" role="group" aria-label="Card density">
+                            <button type="button" class="pm-density-btn is-active" data-pm-density="comfortable" aria-pressed="true" title="Comfortable card spacing">Comfortable</button>
+                            <button type="button" class="pm-density-btn" data-pm-density="compact" aria-pressed="false" title="Compact card spacing">Compact</button>
+                        </div>
                         <?php if (!empty($canManage)): ?>
                             <button type="button" id="pmOpenCreateTaskBtn" class="pm-btn pm-btn-primary">
                                 + New Work Item
@@ -154,6 +165,15 @@
                                     </button>
                                 </span>
                             </div>
+                            <?php if ($wipLimit > 0): ?>
+                                <?php
+                                    $wipRatio = count($colTasks) / max(1, $wipLimit);
+                                    $wipState = $wipRatio > 1 ? 'over' : ($wipRatio >= 0.85 ? 'warn' : 'ok');
+                                ?>
+                                <div class="pm-wip-meter" title="WIP Capacity: <?= count($colTasks) ?> / <?= $wipLimit ?>">
+                                    <progress class="pm-wip-progress pm-wip-progress--<?= $wipState ?>" value="<?= min(count($colTasks), $wipLimit) ?>" max="<?= $wipLimit ?>" aria-label="WIP limit usage"></progress>
+                                </div>
+                            <?php endif; ?>
                             <div class="pm-column-cards" data-pm-dropzone="<?= htmlspecialchars($slug, ENT_QUOTES, 'UTF-8') ?>">
                                 <div class="pm-column-empty" data-pm-col-empty<?= !empty($colTasks) ? ' hidden' : '' ?>><?= $isVettingCol ? 'No pending issues' : 'No items' ?></div>
                                 <?php foreach ($colTasks as $t): ?>
@@ -183,6 +203,11 @@
                                             <span class="pm-type-chip"><?= $isLockedCard ? 'VETTING' : htmlspecialchars($type, ENT_QUOTES, 'UTF-8') ?></span>
                                         </div>
                                         <h3 class="pm-task-title"><?= htmlspecialchars((string)$t['title'], ENT_QUOTES, 'UTF-8') ?></h3>
+                                        <?php if (!empty($t['git_branch'])): ?>
+                                            <div class="pm-card-branch-row" data-pm-card-branch>
+                                                <span class="pm-branch-chip" title="Git branch: <?= htmlspecialchars((string)$t['git_branch'], ENT_QUOTES, 'UTF-8') ?>">⎇ <?= htmlspecialchars((string)$t['git_branch'], ENT_QUOTES, 'UTF-8') ?></span>
+                                            </div>
+                                        <?php endif; ?>
                                         <?php if ($isLockedCard && !empty($canVet)): ?>
                                             <div class="pm-vet-actions" data-pm-vet-bar>
                                                 <button type="button" class="pm-vet-btn pm-vet-btn--approve" data-pm-vet-action="approve" data-task-id="<?= htmlspecialchars($tid, ENT_QUOTES, 'UTF-8') ?>">Approve</button>
@@ -244,6 +269,9 @@
                                     <td><span class="pm-type-chip"><?= htmlspecialchars($type, ENT_QUOTES, 'UTF-8') ?></span></td>
                                     <td>
                                         <?= htmlspecialchars((string)$t['title'], ENT_QUOTES, 'UTF-8') ?>
+                                        <?php if (!empty($t['git_branch'])): ?>
+                                            <span class="pm-branch-chip" title="Git branch: <?= htmlspecialchars((string)$t['git_branch'], ENT_QUOTES, 'UTF-8') ?>">⎇ <?= htmlspecialchars((string)$t['git_branch'], ENT_QUOTES, 'UTF-8') ?></span>
+                                        <?php endif; ?>
                                         <?php if (!empty($t['is_blocked'])): ?>
                                             <span class="pm-blocked-chip">Blocked</span>
                                         <?php endif; ?>
@@ -464,7 +492,11 @@
     <div id="pmTaskDrawer" class="pm-drawer-backdrop" hidden>
         <div id="pmTaskDialog" class="pm-drawer" role="dialog" aria-modal="true" aria-labelledby="pmDrawerTitle">
             <div class="pm-modal-head pm-ticket-modal-head">
-                <h2 id="pmDrawerTitle" class="h5 mb-0">Work Item</h2>
+                <div class="pm-ticket-head-id">
+                    <span id="pmTicketIdBadge" class="pm-ticket-id-pill" title="Ticket ID (also usable as Git branch name)">—</span>
+                    <button type="button" id="pmCopyTicketIdBtn" class="pm-btn pm-btn-ghost pm-btn-sm" title="Copy Ticket ID">Copy ID</button>
+                    <h2 id="pmDrawerTitle" class="h5 mb-0">Work Item</h2>
+                </div>
                 <div class="pm-ticket-head-actions">
                     <button type="button" id="pmTaskTimerBtn" class="pm-btn pm-btn-ghost pm-btn-sm" data-timer-running="0" title="Start or stop live work timer for this ticket">▶ Timer</button>
                     <button type="button" id="pmTaskWatchBtn" class="pm-btn pm-btn-ghost pm-btn-sm" aria-pressed="false" title="Watch this ticket for comment notifications">Watch</button>
@@ -476,6 +508,18 @@
             <div id="pmDrawerError" class="pm-alert pm-alert-error" role="alert" aria-live="assertive" hidden></div>
 
             <div class="pm-ticket-modal-body">
+                <nav id="pmStatusStepper" class="pm-status-stepper" aria-label="Workflow status stepper">
+                    <?php foreach ($statuses as $st): ?>
+                        <?php $stSlug = (string)$st['slug']; ?>
+                        <button type="button"
+                                class="pm-stepper-step"
+                                data-pm-step-status="<?= htmlspecialchars($stSlug, ENT_QUOTES, 'UTF-8') ?>"
+                                aria-pressed="false">
+                            <span class="pm-stepper-dot" aria-hidden="true"></span>
+                            <span class="pm-stepper-label"><?= htmlspecialchars((string)$st['name'], ENT_QUOTES, 'UTF-8') ?></span>
+                        </button>
+                    <?php endforeach; ?>
+                </nav>
                 <form id="pmEditTaskForm" class="pm-ticket-grid">
                     <div class="pm-ticket-main">
                         <div class="pm-field">
@@ -638,6 +682,48 @@
                             <div id="pmEditLabelChips" class="pm-label-chips"></div>
                             <input id="pmEditLabels" name="labels" class="pm-input" placeholder="backend, security, sprint-01">
                         </div>
+
+                        <div id="pmGitBranchSection" class="pm-git-box" aria-label="Git branch integration">
+                            <div class="pm-git-box-head">
+                                <span class="pm-git-box-title">⎇ Git &amp; Branch</span>
+                                <span id="pmGitTicketId" class="pm-key-badge">—</span>
+                            </div>
+                            <div id="pmGitRepoLabel" class="small text-muted">No Git repository linked to this project.</div>
+                            <div id="pmGitActiveBranchWrap" class="pm-git-active-branch" hidden>
+                                <div class="pm-git-branch-pill-row">
+                                    <span id="pmGitActiveBranchName" class="pm-branch-chip"></span>
+                                    <span id="pmGitActiveBranchBase" class="small text-muted"></span>
+                                </div>
+                                <div class="pm-git-branch-actions">
+                                    <button type="button" id="pmCopyCheckoutBtn" class="pm-btn pm-btn-ghost pm-btn-sm">Copy Checkout</button>
+                                    <a id="pmOpenGitWorkspaceLink" href="<?= htmlspecialchars($appBase . '/git', ENT_QUOTES, 'UTF-8') ?>" class="pm-btn pm-btn-ghost pm-btn-sm">Git Workspace</a>
+                                    <a id="pmOpenGitRemoteLink" href="#" target="_blank" rel="noopener noreferrer" class="pm-btn pm-btn-ghost pm-btn-sm" hidden>Remote ↗</a>
+                                </div>
+                            </div>
+                            <?php if (!empty($canManage)): ?>
+                                <div id="pmGitBranchControls" class="pm-git-branch-controls" hidden>
+                                    <div class="pm-form-row">
+                                        <div class="pm-field">
+                                            <label for="pmGitBranchInput">Branch Name</label>
+                                            <input id="pmGitBranchInput" type="text" class="pm-input pm-mono-input" placeholder="NEXUS-1" autocomplete="off">
+                                        </div>
+                                        <div class="pm-field">
+                                            <label for="pmGitBaseBranchInput">Base Branch</label>
+                                            <input id="pmGitBaseBranchInput" type="text" class="pm-input pm-mono-input" placeholder="main" autocomplete="off">
+                                        </div>
+                                    </div>
+                                    <div class="pm-git-branch-actions">
+                                        <button type="button" id="pmGenerateBranchBtn" class="pm-btn pm-btn-primary pm-btn-sm">Generate Branch</button>
+                                        <button type="button" id="pmLinkBranchOnlyBtn" class="pm-btn pm-btn-ghost pm-btn-sm" title="Record branch name on this ticket without pushing to remote">Link Name Only</button>
+                                    </div>
+                                </div>
+                            <?php endif; ?>
+                            <div id="pmGitBranchUnlinkedHint" class="small text-muted" hidden>
+                                Tie a Git repository to this project in <a href="<?= htmlspecialchars($appBase . '/projects/', ENT_QUOTES, 'UTF-8') ?>">Project Settings</a> to generate ticket branches.
+                            </div>
+                            <div id="pmGitBranchMsg" class="small" role="status" aria-live="polite" hidden></div>
+                        </div>
+
                         <?php if (!empty($canManage)): ?>
                             <div class="pm-modal-foot pm-ticket-sidebar-foot">
                                 <button type="button" id="pmDeleteTaskBtn" class="pm-btn pm-btn-danger">Delete Item</button>

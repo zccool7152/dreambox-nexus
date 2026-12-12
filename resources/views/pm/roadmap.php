@@ -150,12 +150,24 @@
                                         $shortLabel = strlen($row['label']) > 24 ? substr($row['label'], 0, 23) . '…' : $row['label'];
                                     ?>
                                     <text class="pm-svg-row-label" x="6" y="<?= $y + 14 ?>"><?= htmlspecialchars($row['kind'] . ': ' . $shortLabel, ENT_QUOTES, 'UTF-8') ?></text>
-                                    <rect class="pm-gantt-track" x="<?= round($x, 1) ?>" y="<?= $y ?>" width="<?= round($w, 1) ?>" height="18" rx="4"></rect>
+                                    <rect class="pm-gantt-track" x="<?= round($x, 1) ?>" y="<?= $y ?>" width="<?= round($w, 1) ?>" height="18" rx="9"></rect>
                                     <?php if ($fillW > 0): ?>
-                                        <rect class="<?= htmlspecialchars($row['cssClass'], ENT_QUOTES, 'UTF-8') ?>" x="<?= round($x, 1) ?>" y="<?= $y ?>" width="<?= $fillW ?>" height="18" rx="4"></rect>
+                                        <rect class="<?= htmlspecialchars($row['cssClass'], ENT_QUOTES, 'UTF-8') ?>" x="<?= round($x, 1) ?>" y="<?= $y ?>" width="<?= $fillW ?>" height="18" rx="9"></rect>
                                     <?php endif; ?>
-                                    <text class="pm-svg-pct" x="<?= round($x + $w + 6, 1) ?>" y="<?= $y + 13 ?>"><?= (int)$row['pct'] ?>%</text>
+                                    <?php if ($row['kind'] === 'Milestone'): ?>
+                                        <?php $dx = round($x + $w, 1); $dy = $y + 9; ?>
+                                        <polygon class="pm-gantt-diamond" points="<?= $dx ?>,<?= $dy - 7 ?> <?= $dx + 7 ?>,<?= $dy ?> <?= $dx ?>,<?= $dy + 7 ?> <?= $dx - 7 ?>,<?= $dy ?>"></polygon>
+                                    <?php endif; ?>
+                                    <text class="pm-svg-pct" x="<?= round($x + $w + 11, 1) ?>" y="<?= $y + 13 ?>"><?= (int)$row['pct'] ?>%</text>
                                 <?php endforeach; ?>
+                                <?php
+                                    $todayTs = (int)strtotime($today . ' 00:00:00 UTC');
+                                    $todayClamped = max($minTs, min($maxTs, $todayTs));
+                                    $todayX = round($leftW + (($todayClamped - $minTs) / $spanSec) * $plotW, 1);
+                                ?>
+                                <line class="pm-gantt-today-line" x1="<?= $todayX ?>" y1="<?= $topPad - 4 ?>" x2="<?= $todayX ?>" y2="<?= $svgHeight - 8 ?>" stroke-dasharray="4 3"></line>
+                                <rect class="pm-gantt-today-pill" x="<?= max($leftW, $todayX - 24) ?>" y="4" width="48" height="16" rx="8"></rect>
+                                <text class="pm-gantt-today-text" x="<?= max($leftW, $todayX - 24) + 24 ?>" y="15" text-anchor="middle">TODAY</text>
                             </svg>
                         </div>
                     <?php endif; ?>

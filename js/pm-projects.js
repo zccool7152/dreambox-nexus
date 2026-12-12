@@ -443,6 +443,7 @@
                 name: name,
                 description: String(fd.get('description') || '').trim(),
                 visibility: String(fd.get('visibility') || 'private'),
+                git_repo_id: String(fd.get('git_repo_id') || '').trim() || null,
                 agent_policy: {
                     allow_agent_claims: fd.get('allow_agent_claims') === 'on',
                     require_human_approval: fd.get('require_human_approval') === 'on',
@@ -541,6 +542,9 @@
                     detailForm.elements['description'].value = p.description || '';
                     detailForm.elements['status'].value = p.status || 'active';
                     detailForm.elements['visibility'].value = p.visibility || 'private';
+                    if (detailForm.elements['git_repo_id']) {
+                        detailForm.elements['git_repo_id'].value = p.git_repo_id || '';
+                    }
                     var ap = p.agent_policy || {};
                     detailForm.elements['allow_agent_claims'].checked = ap.allow_agent_claims !== false;
                     detailForm.elements['require_human_approval'].checked = Boolean(ap.require_human_approval);
@@ -593,6 +597,7 @@
                 description: String(fd.get('description') || '').trim(),
                 status: String(fd.get('status') || 'active'),
                 visibility: String(fd.get('visibility') || 'private'),
+                git_repo_id: String(fd.get('git_repo_id') || '').trim() || null,
                 agent_policy: {
                     allow_agent_claims: fd.get('allow_agent_claims') === 'on',
                     require_human_approval: fd.get('require_human_approval') === 'on',
@@ -677,6 +682,11 @@
             }).catch(function (err) {
                 showBoxError(detailError, err.message);
             }).then(function () {
+                setBtnLoading(archiveBtn, false);
+            });
+        });
+    }
+
     // ── Searchable Principal Directory & Workflow Columns/WIP Editor ─────────
     var directoryListEl = document.getElementById('pmDirectoryList');
     var memberUserIdInput = document.getElementById('pmMemberUserId');

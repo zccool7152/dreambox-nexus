@@ -177,10 +177,35 @@
                                             <?php endforeach; ?>
                                         <?php endif; ?>
                                     </svg>
+                                    <div class="pm-card-meta-strip">
+                                        <div class="pm-avatar-stack" aria-label="Workspace contributors">
+                                            <?php
+                                                $projInitials = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $pKey) ?: 'NX', 0, 2));
+                                            ?>
+                                            <span class="pm-avatar-pill pm-avatar-pill--pri" title="Workspace Lead"><?= htmlspecialchars($projInitials, ENT_QUOTES, 'UTF-8') ?></span>
+                                            <?php if (!empty($pPolicy['allow_agent_claims'])): ?>
+                                                <span class="pm-avatar-pill pm-avatar-pill--ai" title="AI Agent Enabled">AI</span>
+                                            <?php endif; ?>
+                                        </div>
+                                        <div class="pm-card-status-chips">
+                                            <span class="pm-mini-chip pm-mini-chip--prog"><?= $stProg ?> Active</span>
+                                            <span class="pm-mini-chip pm-mini-chip--todo"><?= $stTodo ?> To Do</span>
+                                            <?php if ($stReview > 0): ?>
+                                                <span class="pm-mini-chip pm-mini-chip--rev"><?= $stReview ?> Review</span>
+                                            <?php endif; ?>
+                                        </div>
+                                    </div>
                                     <div class="pm-card-quicklinks">
                                         <a href="<?= htmlspecialchars($appBase . '/projects/' . rawurlencode($pId) . '/roadmap', ENT_QUOTES, 'UTF-8') ?>" class="pm-quick-chip">Gantt</a>
                                         <a href="<?= htmlspecialchars($appBase . '/projects/' . rawurlencode($pId) . '/workload', ENT_QUOTES, 'UTF-8') ?>" class="pm-quick-chip">Workload</a>
                                         <a href="<?= htmlspecialchars($appBase . '/projects/' . rawurlencode($pId) . '/mission-control', ENT_QUOTES, 'UTF-8') ?>" class="pm-quick-chip">Mission Control</a>
+                                        <?php if (!empty($proj['git_repo']) && !empty($proj['git_repo']['id'])): ?>
+                                            <a href="<?= htmlspecialchars($appBase . '/git?repo=' . rawurlencode((string)$proj['git_repo']['id']), ENT_QUOTES, 'UTF-8') ?>"
+                                               class="pm-quick-chip pm-quick-chip--git"
+                                               title="Open linked Git repository: <?= htmlspecialchars((string)$proj['git_repo']['remote_url'], ENT_QUOTES, 'UTF-8') ?>">
+                                                ⎇ <?= htmlspecialchars((string)$proj['git_repo']['name'], ENT_QUOTES, 'UTF-8') ?>
+                                            </a>
+                                        <?php endif; ?>
                                     </div>
                                 </div>
                             </div>
@@ -240,6 +265,17 @@
                     <label for="pmCreateDesc">Description</label>
                     <textarea id="pmCreateDesc" name="description" class="pm-textarea" rows="3" placeholder="Scope, goals, and guardrails for humans and AI agents..."></textarea>
                 </div>
+                <div class="pm-field">
+                    <label for="pmCreateGitRepo">Linked Git Repository (Optional)</label>
+                    <select id="pmCreateGitRepo" name="git_repo_id" class="pm-select">
+                        <option value="">None (Not linked to a repository)</option>
+                        <?php foreach (($gitRepos ?? []) as $gr): ?>
+                            <option value="<?= htmlspecialchars((string)$gr['id'], ENT_QUOTES, 'UTF-8') ?>">
+                                <?= htmlspecialchars((string)$gr['name'] . ' (' . strtoupper((string)$gr['provider']) . ' • ' . (string)$gr['default_branch'] . ')', ENT_QUOTES, 'UTF-8') ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
                 <div class="pm-form-row">
                     <label class="pm-checkbox-row">
                         <input type="checkbox" name="allow_agent_claims" checked>
@@ -279,6 +315,17 @@
                 <div class="pm-field">
                     <label for="pmEditDesc">Description</label>
                     <textarea id="pmEditDesc" name="description" class="pm-textarea" rows="2"></textarea>
+                </div>
+                <div class="pm-field">
+                    <label for="pmEditGitRepo">Linked Git Repository</label>
+                    <select id="pmEditGitRepo" name="git_repo_id" class="pm-select">
+                        <option value="">None (Not linked to a repository)</option>
+                        <?php foreach (($gitRepos ?? []) as $gr): ?>
+                            <option value="<?= htmlspecialchars((string)$gr['id'], ENT_QUOTES, 'UTF-8') ?>">
+                                <?= htmlspecialchars((string)$gr['name'] . ' (' . strtoupper((string)$gr['provider']) . ' • ' . (string)$gr['default_branch'] . ')', ENT_QUOTES, 'UTF-8') ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
                 </div>
                 <div class="pm-form-row">
                     <div class="pm-field">
