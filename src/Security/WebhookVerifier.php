@@ -15,6 +15,9 @@ class WebhookVerifier
 
     public function __construct(string $signingSecret, int $toleranceSeconds = 300)
     {
+        if (trim($signingSecret) === '') {
+            throw new \InvalidArgumentException('Webhook signing secret must not be empty.');
+        }
         $this->signingSecret = $signingSecret;
         $this->toleranceSeconds = $toleranceSeconds;
     }

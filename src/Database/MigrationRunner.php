@@ -124,10 +124,11 @@ class MigrationRunner
 
             // Execute migration statements
             $this->db->transaction(function (Database $db) use ($sql, $filename, $nextBatch): void {
-                // Split multi-statement SQL if needed
+                // Strip line comments safely before splitting multi-statement SQL
+                $strippedSql = preg_replace('/^\s*--.*$/m', '', $sql) ?? $sql;
                 $statements = array_filter(
-                    array_map('trim', explode(';', $sql)),
-                    fn($s) => $s !== '' && !str_starts_with($s, '--')
+                    array_map('trim', explode(';', $strippedSql)),
+                    static fn(string $s): bool => $s !== ''
                 );
 
                 foreach ($statements as $statement) {

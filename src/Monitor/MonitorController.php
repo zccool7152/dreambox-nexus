@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Nexus\Monitor;
 
+use Nexus\Core\ErrorHandler;
 use Nexus\Core\Request;
 use Nexus\Core\Response;
 use Nexus\Core\Router;
@@ -13,6 +14,7 @@ use Nexus\Schedule\Scheduler;
 use Nexus\Cache\Cache;
 use Nexus\Compliance\ConsentManager;
 use Nexus\Mail\MailRepository;
+use Nexus\Security\DataMasker;
 
 /**
  * 360-Degree Real-Time Framework Telemetry Controller
@@ -47,8 +49,47 @@ class MonitorController
         $metrics = $this->systemProfiler->getMetrics();
         $anomalies = $this->anomalyDetector->analyze();
         $metrics['threat_radar'] = $anomalies;
+        $metrics['pm_health'] = $this->collectPmHealth();
 
         return Response::json($metrics, 'System vitals retrieved.', 200, [], $request->getTraceId());
+    }
+
+    /**
+     * Collect live Nexus PM governance & AI agent health telemetry for the SecOps Cockpit.
+     *
+     * @return array<string, mixed>
+     */
+    private function collectPmHealth(): array
+    {
+        $pendingApprovals = 0;
+        $agentCalls = 0;
+        $totalCostUsd = 0.0;
+
+        try {
+            $govRepo = new \Nexus\Pm\GovernanceRepository($this->db);
+            $pendingApprovals = $govRepo->countPendingApprovals();
+            if ($this->db->isAlive()) {
+                if ($this->db->isSql()) {
+                    $row = $this->db->fetch('SELECT COUNT(*) AS c, COALESCE(SUM(cost_usd), 0) AS cost FROM pm_agent_usage_logs');
+                    $agentCalls = (int)($row['c'] ?? 0);
+                    $totalCostUsd = round((float)($row['cost'] ?? 0.0), 6);
+                } else {
+                    foreach ($this->db->mongoFind('pm_agent_usage_logs', []) as $doc) {
+                        $agentCalls++;
+                        $totalCostUsd += (float)($doc['cost_usd'] ?? 0.0);
+                    }
+                    $totalCostUsd = round($totalCostUsd, 6);
+                }
+            }
+        } catch (\Throwable) {
+        }
+
+        return [
+            'status' => $pendingApprovals > 0 ? 'attention' : 'healthy',
+            'pending_approvals' => $pendingApprovals,
+            'agent_calls' => $agentCalls,
+            'total_ai_cost_usd' => $totalCostUsd,
+        ];
     }
 
     public function security(Request $request): Response
@@ -141,10 +182,11 @@ class MonitorController
                 }
             }
 
+            $dbName = (string)($this->db->getConfig()['database'] ?? 'dreambox_nexus');
             $data = [
                 'connection_alive' => $isAlive,
                 'driver' => 'MongoDB v7.0',
-                'database' => $this->db->getConfig()['database'] ?? 'dreambox_nexus',
+                'database' => basename($dbName),
                 'migrations_total' => count($collections),
                 'migrations_applied' => count($collections),
                 'migrations' => $collections,
@@ -189,19 +231,23 @@ class MonitorController
         if ($this->db->isAlive()) {
             if ($this->db->isSql()) {
                 $pending = (int)($this->db->fetch("SELECT COUNT(*) as c FROM queue_jobs")['c'] ?? 0);
-                $failed = $this->db->fetchAll("SELECT id, queue, payload, exception, failed_at FROM failed_jobs ORDER BY id DESC LIMIT 10");
+                $rawFailed = $this->db->fetchAll("SELECT id, queue, payload, exception, failed_at FROM failed_jobs ORDER BY id DESC LIMIT 10");
             } else {
                 $pending = $this->db->mongoCount('queue_jobs');
                 $rawFailed = $this->db->mongoFind('failed_jobs', [], ['sort' => ['failed_at' => -1], 'limit' => 10]);
-                foreach ($rawFailed as $f) {
-                    $failed[] = [
-                        'id' => (string)($f['job_id'] ?? $f['id'] ?? $f['_id'] ?? ''),
-                        'queue' => $f['queue'] ?? 'default',
-                        'payload' => $f['payload'] ?? '',
-                        'exception' => $f['exception'] ?? '',
-                        'failed_at' => $f['failed_at'] ?? '',
-                    ];
-                }
+            }
+            foreach ($rawFailed as $f) {
+                $decodedPayload = json_decode((string)($f['payload'] ?? ''), true);
+                $jobName = is_array($decodedPayload) ? (string)($decodedPayload['job'] ?? 'UnknownJob') : 'UnknownJob';
+                $rawException = (string)($f['exception'] ?? '');
+                $firstLine = strtok($rawException, "\n") ?: '';
+                $failed[] = [
+                    'id' => (string)($f['job_id'] ?? $f['id'] ?? $f['_id'] ?? ''),
+                    'queue' => $f['queue'] ?? 'default',
+                    'payload' => json_encode(['job' => $jobName]),
+                    'exception' => ErrorHandler::redactSensitiveData($firstLine),
+                    'failed_at' => $f['failed_at'] ?? '',
+                ];
             }
         }
 
@@ -219,6 +265,20 @@ class MonitorController
         ];
         try {
             $mailQueue = (new MailRepository($this->db))->getMailQueueTelemetry(25);
+            if (!empty($mailQueue['items']) && is_array($mailQueue['items'])) {
+                foreach ($mailQueue['items'] as &$item) {
+                    if (!empty($item['from_address']) && is_string($item['from_address'])) {
+                        $item['from_address'] = DataMasker::maskEmail($item['from_address']);
+                    }
+                    if (!empty($item['to_address']) && is_string($item['to_address'])) {
+                        $item['to_address'] = DataMasker::maskEmail($item['to_address']);
+                    }
+                    if (!empty($item['subject']) && is_string($item['subject'])) {
+                        $item['subject'] = '[Encrypted/Redacted]';
+                    }
+                }
+                unset($item);
+            }
         } catch (\Throwable) {}
 
         $data = [
@@ -258,6 +318,10 @@ class MonitorController
             ]);
             $this->db->mongoDelete('failed_jobs', isset($doc['job_id']) ? ['job_id' => $doc['job_id']] : ['id' => $rawId]);
 
+            try {
+                (new AuditLogger($this->db))->log($request->getTraceId(), 'SECOPS', 'QUEUE_JOB_RETRY', 'queue_jobs', $rawId, $request->getClientIp(), $request->getUserAgent());
+            } catch (\Throwable) {}
+
             return Response::json(['retried_job_id' => $rawId], 'Job returned to active queue.', 200, [], $request->getTraceId());
         }
 
@@ -278,6 +342,10 @@ class MonitorController
             );
             $db->execute("DELETE FROM failed_jobs WHERE id = ?", [$jobId]);
         });
+
+        try {
+            (new AuditLogger($this->db))->log($request->getTraceId(), 'SECOPS', 'QUEUE_JOB_RETRY', 'queue_jobs', (string)$jobId, $request->getClientIp(), $request->getUserAgent());
+        } catch (\Throwable) {}
 
         return Response::json(['retried_job_id' => $jobId], 'Job returned to active queue.', 200, [], $request->getTraceId());
     }
@@ -307,6 +375,9 @@ class MonitorController
     public function flushCache(Request $request): Response
     {
         $this->cache->flush();
+        try {
+            (new AuditLogger($this->db))->log($request->getTraceId(), 'SECOPS', 'CACHE_FLUSH', 'cache_store', 'all', $request->getClientIp(), $request->getUserAgent());
+        } catch (\Throwable) {}
         return Response::json(['flushed' => true], 'Cache flushed successfully.', 200, [], $request->getTraceId());
     }
 

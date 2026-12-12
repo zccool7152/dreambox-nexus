@@ -61,6 +61,15 @@ class Storage
             throw new RuntimeException("Storage base directory could not be resolved.");
         }
 
+        // Verify no existing path segment inside base root is a symlink pointing outside root
+        $cursor = $baseReal;
+        foreach ($cleanSegments as $segment) {
+            $cursor .= DIRECTORY_SEPARATOR . $segment;
+            if (is_link($cursor)) {
+                throw new InvalidArgumentException("Symlink traversal rejected in storage path: '{$path}'");
+            }
+        }
+
         $relativePath = implode(DIRECTORY_SEPARATOR, $cleanSegments);
         $fullPath = $baseReal . DIRECTORY_SEPARATOR . $relativePath;
 
@@ -88,7 +97,7 @@ class Storage
 
         $dir = dirname($fullPath);
         if (!is_dir($dir)) {
-            mkdir($dir, 0755, true);
+            mkdir($dir, $isPublic ? 0755 : 0700, true);
         }
 
         $targetDir = $isPublic ? $this->publicPath : $this->privatePath;
@@ -98,9 +107,10 @@ class Storage
             throw new InvalidArgumentException("Storage destination escapes root boundary: '{$path}'");
         }
 
-        if (file_put_contents($fullPath, $contents) === false) {
+        if (file_put_contents($fullPath, $contents, LOCK_EX) === false) {
             throw new RuntimeException("Failed to write file to storage: '{$fullPath}'");
         }
+        @chmod($fullPath, $isPublic ? 0644 : 0600);
 
         return $fullPath;
     }

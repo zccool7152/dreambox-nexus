@@ -8,6 +8,7 @@ use InvalidArgumentException;
 use Nexus\Cache\Lock;
 use Nexus\Console\ConsoleKernel;
 use Nexus\Core\App;
+use Nexus\Core\Container;
 use Nexus\Core\Logger;
 use Nexus\Database\Database;
 use Throwable;
@@ -21,6 +22,7 @@ class Scheduler
         'php bin/nexus cache:clear' => ['nexus', 'cache:clear'],
         'php bin/nexus compliance:verify' => ['nexus', 'compliance:verify'],
         'php bin/nexus mail:prune-jails' => ['nexus', 'mail:prune-jails'],
+        'php bin/nexus pm:snapshot-sprints' => ['nexus', 'pm:snapshot-sprints'],
         'php bin/nexus migrate' => ['nexus', 'migrate'],
         'php bin/nexus migrate:rollback' => ['nexus', 'migrate:rollback'],
         'php bin/nexus queue:work' => ['nexus', 'queue:work'],
@@ -28,6 +30,7 @@ class Scheduler
         'cache:clear' => ['nexus', 'cache:clear'],
         'compliance:verify' => ['nexus', 'compliance:verify'],
         'mail:prune-jails' => ['nexus', 'mail:prune-jails'],
+        'pm:snapshot-sprints' => ['nexus', 'pm:snapshot-sprints'],
         'migrate' => ['nexus', 'migrate'],
         'migrate:rollback' => ['nexus', 'migrate:rollback'],
         'queue:work' => ['nexus', 'queue:work'],
@@ -49,7 +52,14 @@ class Scheduler
     public static function registerDefaultTasks(self $scheduler): self
     {
         $scheduler->command('php bin/nexus cache:clear', 'Prune Temporary Files')->daily();
+        $scheduler->command('php bin/nexus mail:prune-jails', 'Prune Expired Webmail Jails')->hourly();
         $scheduler->command('php bin/nexus compliance:verify', 'Compliance Audit')->weekly();
+        return $scheduler;
+    }
+
+    public static function registerPmTasks(self $scheduler): self
+    {
+        $scheduler->command('php bin/nexus pm:snapshot-sprints', 'Capture Daily PM Sprint Burndown Snapshots')->daily();
         return $scheduler;
     }
 
@@ -141,12 +151,27 @@ class Scheduler
         return $events;
     }
 
-    public function run(): array
+    public function run(bool $enforceSchedule = true): array
     {
         $executed = [];
         $state = $this->loadState();
+        $baseDir = dirname(__DIR__, 2);
+        $kernelContainer = null;
 
         foreach ($this->events as &$event) {
+            $recordedLast = $state[$event['name']]['last_run'] ?? ($event['last_run'] ?? null);
+            $lastRun = $recordedLast !== null ? (int)$recordedLast : null;
+            if ($enforceSchedule && !$this->isEventDue($event, $lastRun, time())) {
+                $executed[] = [
+                    'name' => $event['name'],
+                    'success' => true,
+                    'skipped' => true,
+                    'duration_ms' => 0.0,
+                    'output' => 'Skipped: schedule interval not due yet.',
+                ];
+                continue;
+            }
+
             $lock = new Lock($this->db, 'schedule:' . md5($event['name']), 300, $this->lockPath);
             if (!$lock->acquire()) {
                 $executed[] = [
@@ -171,9 +196,17 @@ class Scheduler
                 } else {
                     $this->assertSafeCommand((string)$event['handler']);
                     $argv = self::ALLOWED_COMMANDS[trim((string)$event['handler'])];
-                    $baseDir = dirname(__DIR__, 2);
-                    $app = new App($baseDir);
-                    $kernel = new ConsoleKernel($app->getContainer(), $baseDir);
+                    if ($kernelContainer === null) {
+                        $existing = Container::getInstance();
+                        try {
+                            $existing->make(Database::class);
+                            $kernelContainer = $existing;
+                        } catch (Throwable) {
+                            $app = new App($baseDir);
+                            $kernelContainer = $app->getContainer();
+                        }
+                    }
+                    $kernel = new ConsoleKernel($kernelContainer, $baseDir);
                     ob_start();
                     try {
                         $exitCode = $kernel->handle($argv);
@@ -217,10 +250,25 @@ class Scheduler
         return $executed;
     }
 
+    private function isEventDue(array $event, ?int $lastRun, int $now): bool
+    {
+        if ($lastRun === null || $lastRun <= 0) {
+            return true;
+        }
+
+        return match ((string)($event['interval'] ?? '* * * * *')) {
+            '0 * * * *' => gmdate('Y-m-d H', $lastRun) !== gmdate('Y-m-d H', $now),
+            '0 0 * * *' => gmdate('Y-m-d', $lastRun) !== gmdate('Y-m-d', $now),
+            '0 0 * * 0' => gmdate('o-W', $lastRun) !== gmdate('o-W', $now),
+            '0 0 1 * *' => gmdate('Y-m', $lastRun) !== gmdate('Y-m', $now),
+            default => ($now - $lastRun) >= 60,
+        };
+    }
+
     private function loadState(): array
     {
         $stateFile = $this->lockPath . '/scheduler_state.json';
-        if (!file_exists($stateFile)) {
+        if (!file_exists($stateFile) || is_link($stateFile) || !is_readable($stateFile)) {
             return [];
         }
         $raw = (string)@file_get_contents($stateFile);
@@ -231,10 +279,17 @@ class Scheduler
     private function saveState(array $state): void
     {
         if (!is_dir($this->lockPath)) {
-            @mkdir($this->lockPath, 0755, true);
+            @mkdir($this->lockPath, 0750, true);
         }
         $stateFile = $this->lockPath . '/scheduler_state.json';
+        if (is_link($stateFile)) {
+            return;
+        }
+        $isNew = !file_exists($stateFile);
         @file_put_contents($stateFile, json_encode($state, JSON_PRETTY_PRINT), LOCK_EX);
+        if ($isNew) {
+            @chmod($stateFile, 0640);
+        }
     }
 }
 

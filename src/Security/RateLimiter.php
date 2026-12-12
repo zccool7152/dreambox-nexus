@@ -33,10 +33,18 @@ class RateLimiter implements MiddlewareInterface
     public function resolveBucketScope(string $path): string
     {
         $normalized = '/' . ltrim(strtolower($path), '/');
+        if (str_starts_with($normalized, '/api/v1/auth/') || $normalized === '/api/v1/auth') {
+            return 'auth';
+        }
         if (str_starts_with($normalized, '/api/') || $normalized === '/api') {
             return 'api';
         }
-        if (str_starts_with($normalized, '/auth/') || $normalized === '/auth') {
+        if (
+            str_starts_with($normalized, '/auth/')
+            || $normalized === '/auth'
+            || str_starts_with($normalized, '/login')
+            || str_starts_with($normalized, '/logout')
+        ) {
             return 'auth';
         }
         if (str_starts_with($normalized, '/admin/') || $normalized === '/admin') {
@@ -145,14 +153,25 @@ class RateLimiter implements MiddlewareInterface
             }
         }
 
-        $sql = "INSERT INTO rate_limits (key_id, hits, reset_at)
-                VALUES (?, 1, ?)
-                ON DUPLICATE KEY UPDATE
-                    hits = IF(reset_at < {$now}, 1, hits + 1),
-                    reset_at = IF(reset_at < {$now}, {$resetAt}, reset_at)";
+        $driver = strtolower($this->db->getDriver());
+        if ($driver === 'sqlite') {
+            $sql = "INSERT INTO rate_limits (key_id, hits, reset_at)
+                    VALUES (?, 1, ?)
+                    ON CONFLICT(key_id) DO UPDATE SET
+                        hits = CASE WHEN rate_limits.reset_at < ? THEN 1 ELSE rate_limits.hits + 1 END,
+                        reset_at = CASE WHEN rate_limits.reset_at < ? THEN excluded.reset_at ELSE rate_limits.reset_at END";
+            $sqlParams = [$key, $resetAt, $now, $now];
+        } else {
+            $sql = "INSERT INTO rate_limits (key_id, hits, reset_at)
+                    VALUES (?, 1, ?)
+                    ON DUPLICATE KEY UPDATE
+                        hits = IF(reset_at < {$now}, 1, hits + 1),
+                        reset_at = IF(reset_at < {$now}, {$resetAt}, reset_at)";
+            $sqlParams = [$key, $resetAt];
+        }
 
         try {
-            $this->db->execute($sql, [$key, $resetAt]);
+            $this->db->execute($sql, $sqlParams);
             $row = $this->db->fetch("SELECT hits, reset_at FROM rate_limits WHERE key_id = ?", [$key]);
 
             if ($row) {
@@ -171,7 +190,7 @@ class RateLimiter implements MiddlewareInterface
     private function fileIncrement(string $key, int $now): array
     {
         if (!is_dir($this->storagePath)) {
-            mkdir($this->storagePath, 0755, true);
+            @mkdir($this->storagePath, 0750, true);
         }
 
         $filePath = $this->storagePath . '/' . $key . '.rate';

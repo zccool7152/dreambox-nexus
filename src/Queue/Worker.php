@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Nexus\Queue;
 
+use Nexus\Core\ErrorHandler;
 use Nexus\Database\Database;
 use Nexus\Core\Logger;
 use Throwable;
@@ -115,11 +116,12 @@ class Worker
         $isMongo = $this->db->getDriver() === 'mongodb';
 
         try {
-            if ($jobClass !== null && class_exists($jobClass)) {
+            if (is_string($jobClass) && $jobClass !== '' && class_exists($jobClass) && is_subclass_of($jobClass, JobInterface::class)) {
+                /** @var JobInterface $instance */
                 $instance = new $jobClass();
-                if (method_exists($instance, 'handle')) {
-                    $instance->handle($jobData);
-                }
+                $instance->handle(is_array($jobData) ? $jobData : []);
+            } else {
+                throw new \RuntimeException('Disallowed or invalid job class in queue payload.');
             }
 
             // Job succeeded: delete from queue
@@ -132,8 +134,8 @@ class Worker
             $attempts = (int)$job['attempts'];
 
             if ($attempts >= 3) {
-                // Route to Dead-Letter Queue (failed_jobs)
-                $exceptionText = $e->getMessage() . "\n" . $e->getTraceAsString();
+                // Route to Dead-Letter Queue (failed_jobs) with redacted diagnostics
+                $exceptionText = ErrorHandler::redactSensitiveData($e->getMessage() . "\n" . $e->getTraceAsString());
                 if ($isMongo) {
                     $this->db->mongoInsert('failed_jobs', [
                         'job_id' => $job['id'],

@@ -9,19 +9,15 @@ $frameworks = $report['frameworks'] ?? [];
 $passedLive = $summary['live_runtime_checks']['passed'] ?? count($liveChecks);
 $totalLive = $summary['live_runtime_checks']['total'] ?? count($liveChecks);
 $totalControls = $summary['total_evaluated_controls'] ?? 24;
+$livePct = $totalLive > 0 ? round(($passedLive / $totalLive) * 100, 1) : 100.0;
+require_once __DIR__ . '/partials/svg_icon.php';
+$pageTitle = 'Dreambox Nexus // Regulatory Compliance Matrix';
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Dreambox Nexus // Regulatory Compliance Matrix</title>
-    <link rel="icon" type="image/x-icon" href="<?= htmlspecialchars($appBase) ?>/favicon.ico">
-    <link rel="icon" type="image/png" sizes="32x32" href="<?= htmlspecialchars($appBase) ?>/brand/favicon-32x32.png">
-    <link rel="icon" type="image/png" sizes="16x16" href="<?= htmlspecialchars($appBase) ?>/brand/favicon-16x16.png">
-    <link rel="apple-touch-icon" sizes="180x180" href="<?= htmlspecialchars($appBase) ?>/brand/apple-touch-icon.png">
-    <link rel="manifest" href="<?= htmlspecialchars($appBase) ?>/brand/site.webmanifest">
-    <link rel="stylesheet" href="<?= htmlspecialchars($appBase) ?>/css/theme.css">
+    <?php include __DIR__ . '/partials/head.php'; ?>
+    <link rel="stylesheet" href="<?= $escBase ?>/css/theme.css?v=<?= $nxThemeVer ?>">
 </head>
 <body>
     <?php include __DIR__ . '/partials/topbar.php'; ?>
@@ -35,27 +31,47 @@ $totalControls = $summary['total_evaluated_controls'] ?? 24;
             </p>
         </div>
 
-        <!-- 4 Scorecards -->
+        <!-- 4 Graphical Scorecards -->
         <div class="scorecard-grid">
-            <div class="score-card">
-                <div class="score-label">Compliance Score</div>
-                <div class="score-value text-success"><?= $score ?>%</div>
-                <div class="score-sub">Full regulatory posture</div>
+            <div class="score-card nx-score-card-visual">
+                <div class="nx-score-meta">
+                    <div class="nx-score-label-row">
+                        <span class="score-label">Compliance Score</span>
+                    </div>
+                    <div class="score-value text-success"><?= (int)$score ?>%</div>
+                    <div class="score-sub">Full regulatory posture</div>
+                </div>
+                <?= nx_svg_ring((float)$score, (int)$score . '%', 'success', 'Compliance score gauge') ?>
             </div>
-            <div class="score-card">
-                <div class="score-label">Audit Status</div>
-                <div class="score-value text-cyan"><?= htmlspecialchars($status) ?></div>
-                <div class="score-sub">Production verified</div>
+            <div class="score-card nx-score-card-visual">
+                <div class="nx-score-meta">
+                    <div class="nx-score-label-row">
+                        <span class="score-label">Audit Status</span>
+                    </div>
+                    <div class="score-value text-cyan"><?= htmlspecialchars($status) ?></div>
+                    <div class="score-sub">Production verified</div>
+                </div>
+                <span class="nx-icon-chip" aria-hidden="true"><?= nx_icon('shield-check', 20) ?></span>
             </div>
-            <div class="score-card">
-                <div class="score-label">Active Mandates</div>
-                <div class="score-value text-purple"><?= $totalControls ?></div>
-                <div class="score-sub">Controls mapped across 5 frameworks</div>
+            <div class="score-card nx-score-card-visual">
+                <div class="nx-score-meta">
+                    <div class="nx-score-label-row">
+                        <span class="score-label">Active Mandates</span>
+                    </div>
+                    <div class="score-value text-purple"><?= (int)$totalControls ?></div>
+                    <div class="score-sub">Controls mapped across 5 frameworks</div>
+                </div>
+                <span class="nx-icon-chip nx-icon-chip--purple" aria-hidden="true"><?= nx_icon('layers', 20) ?></span>
             </div>
-            <div class="score-card">
-                <div class="score-label">Live Verification</div>
-                <div class="score-value text-success"><?= $passedLive ?> / <?= $totalLive ?></div>
-                <div class="score-sub">10-point automated checks</div>
+            <div class="score-card nx-score-card-visual">
+                <div class="nx-score-meta">
+                    <div class="nx-score-label-row">
+                        <span class="score-label">Live Verification</span>
+                    </div>
+                    <div class="score-value text-success"><?= (int)$passedLive ?> / <?= (int)$totalLive ?></div>
+                    <div class="score-sub">10-point automated checks</div>
+                </div>
+                <?= nx_svg_ring($livePct, (int)$passedLive . '/' . (int)$totalLive, 'primary', 'Live verification checks gauge') ?>
             </div>
         </div>
 

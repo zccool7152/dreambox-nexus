@@ -48,36 +48,76 @@ class MonitorAccessMiddleware implements MiddlewareInterface
         $clientIp = $request->getClientIp();
         $isLocal = in_array($clientIp, ['127.0.0.1', '::1'], true) || in_array($clientIp, $this->allowedIps, true);
         $isProduction = (string)Env::get('APP_ENV', 'local') === 'production';
-        $strictAuth = (bool)Env::get('MONITOR_REQUIRE_AUTH', false);
+        $strictAuth = (bool)Env::get('MONITOR_REQUIRE_AUTH', true);
 
         $isAuthorized = false;
+        $authenticatedUser = null;
 
-        // Layer 1: In local/staging environments with allowLocal enabled, allow authorized IPs
+        // Layer 1: Only permit local IP bypass when explicitly opted out of strict auth in non-production
         if ($isLocal && $this->allowLocal && !$isProduction && !$strictAuth) {
             $isAuthorized = true;
         }
 
-        // Layer 2: In production or strict mode, require authenticated admin session/token
+        // Layer 2: Enforce authenticated session/token & granular RBAC
         if (!$isAuthorized) {
+            $container = \Nexus\Core\Container::getInstance();
+            $db = $container->has(\Nexus\Database\Database::class)
+                ? $container->make(\Nexus\Database\Database::class)
+                : null;
+
             $auth = $this->auth;
             if ($auth === null) {
-                $container = \Nexus\Core\Container::getInstance();
-                $db = $container->has(\Nexus\Database\Database::class)
-                    ? $container->make(\Nexus\Database\Database::class)
-                    : null;
                 $session = new Session($db);
                 $auth = new Auth($session, new \Nexus\Crypto\Hasher(), $db);
             }
 
             $user = $auth->user($request);
-            if ($user !== null) {
+            if ($user !== null && empty($user['must_change_password'])) {
+                $authenticatedUser = $user;
+                $path = $request->getPath();
+                $method = $request->getMethod();
+
                 if ($this->gate !== null) {
                     $isAuthorized = $this->gate->allows('view-telemetry', $user);
                 } else {
                     $roles = (array)($user['roles'] ?? []);
-                    $hasAdminRole = !empty(array_intersect($roles, ['SuperAdmin', 'SecurityOfficer', 'Admin']));
-                    $roleMgr = new \Nexus\Auth\Rbac\RoleManager();
-                    $isAuthorized = $hasAdminRole || $roleMgr->userHasPermission($user, 'telemetry.view');
+                    $roleMgr = new \Nexus\Auth\Rbac\RoleManager($db);
+
+                    if ($method === 'DELETE' && str_starts_with($path, '/api/v1/monitor/cache')) {
+                        $isAuthorized = in_array('SuperAdmin', $roles, true);
+                    } elseif ($method === 'POST' && str_starts_with($path, '/api/v1/monitor/queue/retry')) {
+                        $isAuthorized = in_array('SuperAdmin', $roles, true)
+                            || $roleMgr->userHasPermission($user, 'jobs.manage');
+                    } else {
+                        $hasAdminRole = !empty(array_intersect($roles, ['SuperAdmin', 'SecurityOfficer', 'Admin']));
+                        $isAuthorized = $hasAdminRole || $roleMgr->userHasPermission($user, 'telemetry.view');
+                    }
+                }
+            }
+        }
+
+        // Enforce CSRF on mutating requests when authenticated via session cookie
+        if ($isAuthorized && in_array($request->getMethod(), ['POST', 'PUT', 'PATCH', 'DELETE'], true)) {
+            $allowBearer = $authenticatedUser !== null && ($authenticatedUser['guard'] ?? '') === 'bearer';
+            if (!$allowBearer) {
+                $appKey = (string)Env::get('APP_KEY', '');
+                if ($appKey !== '') {
+                    $container = \Nexus\Core\Container::getInstance();
+                    $db = $container->has(\Nexus\Database\Database::class)
+                        ? $container->make(\Nexus\Database\Database::class)
+                        : null;
+                    $sess = new Session($db);
+                    $sess->start();
+                    $csrf = new Csrf($appKey);
+                    if (!$csrf->verifyRequest($request, $sess->getId(), false)) {
+                        return Response::error(
+                            'CSRF token validation failed.',
+                            ['csrf' => ['Invalid or missing CSRF token.']],
+                            419,
+                            [],
+                            $request->getTraceId()
+                        );
+                    }
                 }
             }
         }

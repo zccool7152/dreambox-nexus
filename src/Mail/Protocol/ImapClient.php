@@ -1,0 +1,611 @@
+<?php
+declare(strict_types=1);
+
+namespace Nexus\Mail\Protocol;
+
+use InvalidArgumentException;
+use Nexus\Mail\MailScanner;
+use RuntimeException;
+
+/**
+ * Lightweight Pure-PHP IMAP4rev1 Socket Client
+ *
+ * Implements stream socket connections over SSL or STARTTLS, command tagging,
+ * SEARCH UNSEEN / FETCH BODY.PEEK[], and recursive RFC 2822 multipart MIME parsing
+ * without requiring the native ext-imap extension.
+ */
+class ImapClient
+{
+    private const MAX_LITERAL_BYTES = 15728640; // 15 MiB
+
+    private string $host;
+    private int $port;
+    private string $encryption;
+    private string $username;
+    private string $password;
+    private float $timeout;
+    private bool $allowSelfSigned;
+    private mixed $socket = null;
+    private int $tagCounter = 0;
+
+    public function __construct(
+        string $host,
+        int $port = 993,
+        string $encryption = 'ssl',
+        string $username = '',
+        string $password = '',
+        float $timeout = 4.0,
+        bool $allowSelfSigned = false
+    ) {
+        $this->host = trim($host);
+        $this->port = $port > 0 ? $port : 993;
+        $this->encryption = strtolower(trim($encryption));
+        $this->username = $username;
+        $this->password = $password;
+        $this->timeout = $timeout > 0 ? $timeout : 4.0;
+        $this->allowSelfSigned = $allowSelfSigned;
+    }
+
+    public function __destruct()
+    {
+        $this->disconnect();
+    }
+
+    /**
+     * Connect to IMAP server, negotiate TLS if required, and authenticate.
+     */
+    public function connect(): void
+    {
+        if (is_resource($this->socket)) {
+            return;
+        }
+
+        if ($this->host === '') {
+            throw new InvalidArgumentException('IMAP host cannot be empty.');
+        }
+
+        $sslOptions = [
+            'verify_peer' => !$this->allowSelfSigned,
+            'verify_peer_name' => !$this->allowSelfSigned,
+            'allow_self_signed' => $this->allowSelfSigned,
+        ];
+
+        $remote = ($this->encryption === 'ssl' ? 'ssl://' : 'tcp://') . $this->host . ':' . $this->port;
+        $context = stream_context_create(['ssl' => $sslOptions]);
+
+        $errno = 0;
+        $errstr = '';
+        $sock = @stream_socket_client($remote, $errno, $errstr, $this->timeout, STREAM_CLIENT_CONNECT, $context);
+        if ($sock === false) {
+            $this->socket = null;
+            throw new RuntimeException("Failed to connect to IMAP server {$this->host}:{$this->port}: {$errstr} ({$errno})");
+        }
+        $this->socket = $sock;
+
+        stream_set_timeout($this->socket, (int)$this->timeout, (int)(($this->timeout - (int)$this->timeout) * 1000000));
+
+        $greeting = $this->readLine();
+        $isPreauth = (bool)preg_match('/^\*\s+PREAUTH\b/i', $greeting);
+        if (!preg_match('/^\*\s+(OK|PREAUTH)\b/i', $greeting)) {
+            $this->disconnect();
+            throw new RuntimeException("Invalid IMAP greeting from {$this->host}: " . trim($greeting));
+        }
+
+        if (in_array($this->encryption, ['tls', 'starttls'], true)) {
+            $tag = $this->nextTag();
+            $this->sendLine("{$tag} STARTTLS");
+            $resp = $this->readUntilTagged($tag);
+            if (!self::isOkStatus($resp['status'])) {
+                $this->disconnect();
+                throw new RuntimeException('IMAP STARTTLS negotiation failed: ' . $resp['status']);
+            }
+            $crypto = @stream_socket_enable_crypto(
+                $this->socket,
+                true,
+                STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT | STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT
+            );
+            if (!$crypto) {
+                $this->disconnect();
+                throw new RuntimeException('IMAP TLS handshake failed after STARTTLS.');
+            }
+        }
+
+        if (!$isPreauth && $this->username !== '') {
+            $tag = $this->nextTag();
+            $safeUser = $this->escapeImapString($this->username);
+            $safePass = $this->escapeImapString($this->password);
+            $this->sendLine("{$tag} LOGIN {$safeUser} {$safePass}");
+            $loginResp = $this->readUntilTagged($tag);
+            if (!self::isOkStatus($loginResp['status'])) {
+                $this->disconnect();
+                throw new RuntimeException('IMAP authentication failed: ' . trim($loginResp['status']));
+            }
+        }
+    }
+
+    /**
+     * Test connection and credentials without retrieving messages.
+     *
+     * @return array{success: bool, message: string}
+     */
+    public function testConnection(): array
+    {
+        try {
+            $this->connect();
+            $this->selectMailbox('INBOX');
+            $this->disconnect();
+            return ['success' => true, 'message' => 'IMAP connection and authentication successful.'];
+        } catch (\Throwable $e) {
+            $this->disconnect();
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Select a mailbox (e.g. INBOX).
+     */
+    public function selectMailbox(string $mailbox = 'INBOX'): array
+    {
+        $this->ensureConnected();
+        $tag = $this->nextTag();
+        $this->sendLine("{$tag} SELECT {$this->escapeImapString($mailbox)}");
+        $res = $this->readUntilTagged($tag);
+        if (!self::isOkStatus($res['status'])) {
+            throw new RuntimeException("IMAP SELECT {$mailbox} failed: " . $res['status']);
+        }
+        return $res;
+    }
+
+    /**
+     * Search for message sequence numbers.
+     *
+     * @param string $criteria E.g. 'UNSEEN' or 'ALL'
+     * @return list<int>
+     */
+    public function search(string $criteria = 'UNSEEN'): array
+    {
+        $this->ensureConnected();
+        $cleanCriteria = preg_replace('/[\r\n\0]+/', '', trim($criteria)) ?: 'UNSEEN';
+        $tag = $this->nextTag();
+        $this->sendLine("{$tag} SEARCH {$cleanCriteria}");
+        $res = $this->readUntilTagged($tag);
+        if (!self::isOkStatus($res['status'])) {
+            return [];
+        }
+
+        $ids = [];
+        foreach ($res['lines'] as $line) {
+            if (preg_match('/^\*\s+SEARCH(?:\s+(.*))?$/i', $line, $m)) {
+                $parts = preg_split('/\s+/', trim((string)($m[1] ?? ''))) ?: [];
+                foreach ($parts as $p) {
+                    if ($p !== '' && ctype_digit($p)) {
+                        $ids[] = (int)$p;
+                    }
+                }
+            }
+        }
+
+        return $ids;
+    }
+
+    /**
+     * Fetch message by sequence number and parse into structured representation.
+     *
+     * @param int $msgNum
+     * @return array<string, mixed>|null
+     */
+    public function fetchMessage(int $msgNum): ?array
+    {
+        $this->ensureConnected();
+        $tag = $this->nextTag();
+        $this->sendLine("{$tag} FETCH {$msgNum} (BODY.PEEK[])");
+
+        $rawMime = '';
+        while (is_resource($this->socket) && !feof($this->socket)) {
+            $line = fgets($this->socket, 4096);
+            if ($line === false) {
+                break;
+            }
+
+            if ($rawMime === '' && preg_match('/\{(\d+)\}\r?\n?$/', $line, $matches)) {
+                $bytesRemaining = (int)$matches[1];
+                if ($bytesRemaining > self::MAX_LITERAL_BYTES) {
+                    throw new RuntimeException('IMAP message exceeds maximum literal size.');
+                }
+                while ($bytesRemaining > 0 && is_resource($this->socket) && !feof($this->socket)) {
+                    $chunk = fread($this->socket, min(8192, $bytesRemaining));
+                    if ($chunk === false || $chunk === '') {
+                        break;
+                    }
+                    $rawMime .= $chunk;
+                    $bytesRemaining -= strlen($chunk);
+                }
+                continue;
+            }
+
+            if (str_starts_with($line, $tag . ' ')) {
+                break;
+            }
+        }
+
+        if (trim($rawMime) === '') {
+            return null;
+        }
+
+        return $this->parseMimeMessage($rawMime, $msgNum);
+    }
+
+    /**
+     * Parse raw RFC 2822 / MIME text into normalized email fields.
+     */
+    public function parseMimeMessage(string $rawMime, int $msgNum = 0): array
+    {
+        $rawMime = str_replace(["\r\n", "\r"], "\n", $rawMime);
+        $headerBodySplit = explode("\n\n", $rawMime, 2);
+        $rawHeaders = $headerBodySplit[0] ?? '';
+        $rawBody = $headerBodySplit[1] ?? '';
+
+        $headers = self::parseHeaderBlock($rawHeaders);
+
+        $subject = isset($headers['subject']) ? $this->decodeMimeHeader($headers['subject']) : '(No Subject)';
+        $fromRaw = isset($headers['from']) ? $this->decodeMimeHeader($headers['from']) : '';
+        $toRaw = isset($headers['to']) ? $this->decodeMimeHeader($headers['to']) : '';
+        $messageIdHeader = trim((string)($headers['message-id'] ?? ''));
+        $dateRaw = $headers['date'] ?? gmdate('Y-m-d H:i:s');
+
+        [$fromName, $fromAddress] = $this->parseAddressHeader($fromRaw);
+        [, $toAddress] = $this->parseAddressHeader($toRaw);
+
+        $contentType = $headers['content-type'] ?? 'text/plain';
+        $transferEncoding = strtolower(trim($headers['content-transfer-encoding'] ?? ''));
+
+        $bodyText = '';
+        $bodyHtml = '';
+        $attachments = [];
+        $inlineImages = [];
+        $contentIdHeader = trim((string)($headers['content-id'] ?? ''), "<> \t\r\n");
+
+        $this->extractMimeParts($contentType, $transferEncoding, '', $contentIdHeader, $rawBody, $bodyText, $bodyHtml, $attachments, $inlineImages);
+
+        if ($bodyHtml !== '' && !empty($inlineImages)) {
+            $bodyHtml = preg_replace_callback('/\bcid:([^"\'\s>]+)/i', static function (array $m) use ($inlineImages): string {
+                $cid = strtolower(trim($m[1], "<> \t\r\n"));
+                return $inlineImages[$cid] ?? $m[0];
+            }, $bodyHtml) ?? $bodyHtml;
+        }
+
+        if ($bodyHtml === '' && $bodyText !== '') {
+            $bodyHtml = nl2br(htmlspecialchars($bodyText, ENT_QUOTES, 'UTF-8'));
+        }
+        if ($bodyText === '' && $bodyHtml !== '') {
+            $bodyText = trim(strip_tags($bodyHtml));
+        }
+
+        $authHeader = (string)($headers['authentication-results'] ?? $headers['arc-authentication-results'] ?? '');
+        $receivedSpfHeader = (string)($headers['received-spf'] ?? '');
+        $authResults = self::parseAuthenticationResults($authHeader, $receivedSpfHeader);
+
+        $createdAt = gmdate('Y-m-d H:i:s', strtotime($dateRaw) ?: time());
+        $dedupSeed = $messageIdHeader !== '' ? $messageIdHeader : ($fromAddress . '|' . $subject . '|' . $createdAt . '|' . $msgNum);
+
+        return [
+            'id' => 'msg_ext_' . md5($dedupSeed),
+            'message_id' => $messageIdHeader,
+            'subject' => $subject,
+            'from_name' => $fromName !== '' ? $fromName : $fromAddress,
+            'from_address' => $fromAddress,
+            'to_address' => $toAddress,
+            'body_text' => $bodyText,
+            'body_html' => $bodyHtml,
+            'attachments' => $attachments,
+            'auth_results' => $authResults,
+            'created_at' => $createdAt,
+            'raw_sequence' => $msgNum,
+        ];
+    }
+
+    public function disconnect(): void
+    {
+        if (is_resource($this->socket)) {
+            try {
+                $tag = $this->nextTag();
+                $this->sendLine("{$tag} LOGOUT");
+            } catch (\Throwable) {}
+            @fclose($this->socket);
+        }
+        $this->socket = null;
+    }
+
+    private function extractMimeParts(
+        string $contentType,
+        string $transferEncoding,
+        string $contentDisposition,
+        string $contentId,
+        string $body,
+        string &$bodyText,
+        string &$bodyHtml,
+        array &$attachments,
+        array &$inlineImages,
+        int $depth = 0
+    ): void {
+        if ($depth > 10) {
+            return;
+        }
+
+        if (str_contains(strtolower($contentType), 'multipart/')) {
+            if (!preg_match('/boundary\s*=\s*(?:"([^"]+)"|([^;\s]+))/i', $contentType, $m)) {
+                return;
+            }
+            $boundary = trim($m[1] !== '' ? $m[1] : ($m[2] ?? ''));
+            if ($boundary === '') {
+                return;
+            }
+
+            $parts = explode('--' . $boundary, $body);
+            foreach ($parts as $part) {
+                $cleanPart = ltrim($part, "\n");
+                if ($cleanPart === '' || str_starts_with(trim($cleanPart), '--')) {
+                    continue;
+                }
+                $cleanPart = preg_replace('/\n--$/', '', rtrim($cleanPart)) ?? $cleanPart;
+
+                $partSplit = explode("\n\n", $cleanPart, 2);
+                $partHead = $partSplit[0] ?? '';
+                $partBody = $partSplit[1] ?? '';
+                $pHeaders = self::parseHeaderBlock($partHead);
+
+                $pType = $pHeaders['content-type'] ?? 'text/plain';
+                $pEnc = strtolower(trim($pHeaders['content-transfer-encoding'] ?? ''));
+                $pDisp = $pHeaders['content-disposition'] ?? '';
+                $pCid = trim((string)($pHeaders['content-id'] ?? ''), "<> \t\r\n");
+
+                $this->extractMimeParts($pType, $pEnc, $pDisp, $pCid, $partBody, $bodyText, $bodyHtml, $attachments, $inlineImages, $depth + 1);
+            }
+            return;
+        }
+
+        $decodedPart = $this->decodeBodyContent($body, $transferEncoding);
+        $mimeType = strtolower(trim(explode(';', $contentType)[0]));
+
+        if ($contentId !== '' && str_starts_with($mimeType, 'image/')) {
+            if (str_contains($decodedPart, MailScanner::EICAR_SIGNATURE)) {
+                $attachments[] = [
+                    'name' => 'cid_' . preg_replace('/[^a-zA-Z0-9._-]/', '_', $contentId) . '.bin',
+                    'size' => strlen($decodedPart),
+                    'content_type' => $mimeType,
+                    'content' => $decodedPart,
+                ];
+                return;
+            }
+            $verifiedRaster = MailScanner::verifyRasterImage($decodedPart);
+            if ($verifiedRaster !== null) {
+                $inlineImages[strtolower($contentId)] = 'data:' . $verifiedRaster['mime'] . ';base64,' . base64_encode($verifiedRaster['bytes']);
+                return;
+            }
+            if ($mimeType === 'image/svg+xml') {
+                $attachments[] = [
+                    'name' => 'inline_blocked.svg',
+                    'size' => strlen($decodedPart),
+                    'content_type' => $mimeType,
+                ];
+            }
+            return;
+        }
+
+        $hasFilename = (bool)preg_match('/(?:filename|name)\s*=\s*(?:"([^"]+)"|([^;\s]+))/i', $contentDisposition . ';' . $contentType, $fm);
+        $isAttachment = str_contains(strtolower($contentDisposition), 'attachment') || $hasFilename;
+
+        if ($isAttachment) {
+            $rawName = ($fm[1] ?? '') !== '' ? $fm[1] : ($fm[2] ?? '');
+            $attName = $rawName !== '' ? $this->decodeMimeHeader(trim($rawName)) : 'attachment_' . bin2hex(random_bytes(3));
+            $attachments[] = [
+                'name' => $attName,
+                'size' => strlen($decodedPart),
+                'content_type' => $mimeType,
+            ];
+            return;
+        }
+
+        $charset = '';
+        if (preg_match('/charset\s*=\s*(?:"([^"]+)"|([^;\s]+))/i', $contentType, $cm)) {
+            $charset = trim($cm[1] !== '' ? $cm[1] : ($cm[2] ?? ''));
+        }
+        $utf8Body = $this->normalizeToUtf8($decodedPart, $charset);
+
+        if (str_contains($mimeType, 'text/html') && $bodyHtml === '') {
+            $bodyHtml = $utf8Body;
+        } elseif (str_contains($mimeType, 'text/plain') && $bodyText === '') {
+            $bodyText = $utf8Body;
+        }
+    }
+
+    private function normalizeToUtf8(string $text, string $declaredCharset = ''): string
+    {
+        if ($text === '') {
+            return '';
+        }
+        $charset = strtolower(trim($declaredCharset));
+        if ($charset === 'us-ascii' || $charset === 'ascii' || $charset === 'iso-8859-1' || $charset === 'latin1' || $charset === 'latin-1') {
+            $charset = 'Windows-1252';
+        }
+        if ($charset !== '' && $charset !== 'utf-8' && $charset !== 'utf8') {
+            $converted = @mb_convert_encoding($text, 'UTF-8', $charset);
+            if (is_string($converted) && $converted !== '') {
+                return $converted;
+            }
+            if (function_exists('iconv')) {
+                $ic = @iconv($charset, 'UTF-8//IGNORE', $text);
+                if (is_string($ic) && $ic !== '') {
+                    return $ic;
+                }
+            }
+        }
+        if (!mb_check_encoding($text, 'UTF-8')) {
+            $converted = @mb_convert_encoding($text, 'UTF-8', 'Windows-1252');
+            if (is_string($converted)) {
+                return $converted;
+            }
+        }
+        return $text;
+    }
+
+    private static function parseHeaderBlock(string $rawHeaders): array
+    {
+        $unfoldedHeaders = preg_replace('/\n[ \t]+/', ' ', $rawHeaders) ?? $rawHeaders;
+        $headers = [];
+        foreach (explode("\n", $unfoldedHeaders) as $line) {
+            if (str_contains($line, ':')) {
+                [$key, $val] = explode(':', $line, 2);
+                $lower = strtolower(trim($key));
+                // Preserve only the topmost Authentication-Results / Received-SPF added by the receiving MTA
+                // so lower forged headers from untrusted senders cannot overwrite verification verdicts.
+                if (in_array($lower, ['authentication-results', 'arc-authentication-results', 'received-spf'], true)) {
+                    if (!isset($headers[$lower])) {
+                        $headers[$lower] = trim($val);
+                    }
+                    continue;
+                }
+                $headers[$lower] = trim($val);
+            }
+        }
+        return $headers;
+    }
+
+    /**
+     * Extract SPF, DKIM, and DMARC verdicts from an RFC 8601 Authentication-Results header
+     * (with topmost Received-SPF fallback when spf is absent from Authentication-Results).
+     *
+     * @return array{spf: string, dkim: string, dmarc: string, sender_verified: bool}
+     */
+    public static function parseAuthenticationResults(string $headerVal, string $receivedSpfHeader = ''): array
+    {
+        $clean = strtolower(trim($headerVal));
+        $spf = 'none';
+        $dkim = 'none';
+        $dmarc = 'none';
+
+        if ($clean !== '') {
+            if (preg_match('/(?:^|[;\s])spf\s*=\s*([a-z0-9_-]+)/', $clean, $m)) {
+                $spf = $m[1];
+            }
+            if (preg_match_all('/(?:^|[;\s])dkim\s*=\s*([a-z0-9_-]+)/', $clean, $dm)) {
+                if (in_array('pass', $dm[1], true)) {
+                    $dkim = 'pass';
+                } elseif (!empty($dm[1][0])) {
+                    $dkim = $dm[1][0];
+                }
+            }
+            if (preg_match('/(?:^|[;\s])dmarc\s*=\s*([a-z0-9_-]+)/', $clean, $m)) {
+                $dmarc = $m[1];
+            }
+        }
+
+        if ($spf === 'none' && trim($receivedSpfHeader) !== '') {
+            if (preg_match('/^\s*(pass|fail|softfail|neutral|none|temperror|permerror)\b/i', $receivedSpfHeader, $sm)) {
+                $spf = strtolower($sm[1]);
+            }
+        }
+
+        $verified = ($dmarc === 'pass') || ($spf === 'pass' && $dkim === 'pass');
+
+        return [
+            'spf' => $spf,
+            'dkim' => $dkim,
+            'dmarc' => $dmarc,
+            'sender_verified' => $verified,
+        ];
+    }
+
+    private static function isOkStatus(string $status): bool
+    {
+        return (bool)preg_match('/^OK\b/i', trim($status));
+    }
+
+    private function ensureConnected(): void
+    {
+        if (!is_resource($this->socket)) {
+            $this->connect();
+        }
+    }
+
+    private function nextTag(): string
+    {
+        $this->tagCounter++;
+        return sprintf('NX%04d', $this->tagCounter);
+    }
+
+    private function sendLine(string $cmd): void
+    {
+        if (!is_resource($this->socket)) {
+            throw new RuntimeException('Socket is not connected.');
+        }
+        $written = @fwrite($this->socket, $cmd . "\r\n");
+        if ($written === false) {
+            throw new RuntimeException('Failed to write command to IMAP stream.');
+        }
+    }
+
+    private function readLine(): string
+    {
+        if (!is_resource($this->socket)) {
+            return '';
+        }
+        $line = fgets($this->socket, 4096);
+        return $line !== false ? $line : '';
+    }
+
+    private function readUntilTagged(string $tag): array
+    {
+        $lines = [];
+        $status = '';
+        while (is_resource($this->socket) && !feof($this->socket)) {
+            $line = $this->readLine();
+            if ($line === '') {
+                break;
+            }
+            $lines[] = trim($line);
+            if (str_starts_with($line, $tag . ' ')) {
+                $status = substr(trim($line), strlen($tag) + 1);
+                break;
+            }
+        }
+        return ['status' => $status, 'lines' => $lines];
+    }
+
+    private function escapeImapString(string $val): string
+    {
+        $clean = str_replace(["\r", "\n", "\0"], '', $val);
+        return '"' . str_replace(['\\', '"'], ['\\\\', '\\"'], $clean) . '"';
+    }
+
+    private function decodeMimeHeader(string $header): string
+    {
+        if (function_exists('mb_decode_mimeheader')) {
+            return mb_decode_mimeheader($header);
+        }
+        if (function_exists('iconv_mime_decode')) {
+            return (string)iconv_mime_decode($header, ICONV_MIME_DECODE_CONTINUE_ON_ERROR, 'UTF-8');
+        }
+        return $header;
+    }
+
+    private function parseAddressHeader(string $raw): array
+    {
+        $raw = trim($raw);
+        if (preg_match('/^(.*?)\s*<([^>]+)>$/', $raw, $m)) {
+            $name = trim(trim($m[1]), '"\'');
+            $address = trim($m[2]);
+            return [$name, $address];
+        }
+        return ['', trim($raw, '<>')];
+    }
+
+    private function decodeBodyContent(string $body, string $encoding): string
+    {
+        return match (strtolower(trim($encoding))) {
+            'base64' => (string)base64_decode(str_replace(["\r", "\n", ' '], '', $body), true) ?: base64_decode(str_replace(["\r", "\n"], '', $body)),
+            'quoted-printable' => quoted_printable_decode($body),
+            default => $body,
+        };
+    }
+}

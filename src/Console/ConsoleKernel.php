@@ -12,6 +12,7 @@ use Nexus\Schedule\Scheduler;
 use Nexus\Cache\Cache;
 use Nexus\Core\Router;
 use Nexus\Mail\MailJail;
+use Nexus\Security\ServerSecurityAuditor;
 
 /**
  * Terminal Command Dispatcher & Scaffolding Engine
@@ -37,11 +38,17 @@ class ConsoleKernel
             'migrate:rollback' => $this->handleRollback(),
             'db:seed' => $this->handleSeed($arg1),
             'compliance:verify' => $this->handleComplianceVerify(),
+            'server:audit' => $this->handleServerAudit(),
             'queue:work' => $this->handleQueueWork($argv),
             'schedule:run' => $this->handleScheduleRun(),
             'routes:list' => $this->handleRoutesList(),
             'cache:clear' => $this->handleCacheClear(),
             'mail:prune-jails' => $this->handlePruneJails(),
+            'pm:snapshot-sprints' => $this->handlePmSnapshotSprints(),
+            'pm:run-recurring' => $this->handlePmRunRecurring(),
+            'pm:reap-leases' => $this->handlePmReapLeases(),
+            'pm:notify-overdue' => $this->handlePmNotifyOverdue(),
+            'pm:send-digest' => $this->handlePmSendDigest(),
             'down' => $this->handleDown($arg1),
             'up' => $this->handleUp(),
             'make:model' => $this->handleMakeModel($arg1),
@@ -92,7 +99,7 @@ class ConsoleKernel
 
         /** @var Database $db */
         $db = $this->container->make(Database::class);
-        if (class_exists($class)) {
+        if (class_exists($class) && is_subclass_of($class, \Nexus\Database\Seeder::class)) {
             $instance = new $class();
             $instance->run($db);
             echo "\033[0;32m✔\033[0m Database seeded successfully.\n";
@@ -131,6 +138,51 @@ class ConsoleKernel
 
         echo "\033[1;31m✘ COMPLIANCE DEFICIT: Resolve failing items above before audit.\033[0m\n";
         return 1;
+    }
+
+    private function handleServerAudit(): int
+    {
+        echo "\033[1;36m════════════════════════════════════════════════════════════════\033[0m\n";
+        echo "\033[1;36m  DREAMBOX NEXUS LIVE SERVER SECURITY POSTURE AUDITOR           \033[0m\n";
+        echo "\033[1;36m  Domains: PHP | Nginx | TLS | Filesystem | Kernel | Ports      \033[0m\n";
+        echo "\033[1;36m════════════════════════════════════════════════════════════════\033[0m\n\n";
+
+        $auditor = new ServerSecurityAuditor($this->basePath);
+        $report = $auditor->audit();
+        $host = $report['host'] ?? [];
+
+        echo "Host: \033[1;37m" . ($host['hostname'] ?? 'localhost') . "\033[0m | OS: " . ($host['os_name'] ?? '') . " (" . ($host['kernel'] ?? '') . ")\n";
+        echo "PHP: " . ($host['php_version'] ?? PHP_VERSION) . " (" . ($host['php_sapi'] ?? PHP_SAPI) . ") | User: " . ($host['process_user'] ?? 'unknown') . " | Env: " . ($host['app_env'] ?? 'local') . "\n\n";
+
+        $grouped = [];
+        foreach ($report['checks'] as $check) {
+            $grouped[$check['category']][] = $check;
+        }
+
+        foreach ($report['categories'] as $catId => $catMeta) {
+            echo "\033[1;35m[{$catMeta['label']}] ({$catMeta['score']}% | {$catMeta['passed']}/{$catMeta['total']} passed)\033[0m\n";
+            foreach ($grouped[$catId] ?? [] as $check) {
+                $badge = match ($check['status']) {
+                    'pass' => "\033[0;32m[PASS]\033[0m",
+                    'warn' => "\033[0;33m[WARN]\033[0m",
+                    default => "\033[0;31m[FAIL]\033[0m",
+                };
+                $sev = strtoupper($check['severity']);
+                echo "  {$badge} [{$sev}] {$check['title']}\n";
+                echo "         └─ \033[0;90mObserved: {$check['actual']} | Expected: {$check['expected']}\033[0m\n";
+                if ($check['status'] !== 'pass') {
+                    echo "         └─ \033[0;36mFix: {$check['remediation']}\033[0m\n";
+                }
+            }
+            echo "\n";
+        }
+
+        $summary = $report['summary'];
+        $color = $report['status'] === 'HARDENED' ? "\033[1;32m" : ($report['status'] === 'CRITICAL EXPOSURE' ? "\033[1;31m" : "\033[1;33m");
+        echo "{$color}SCORE: {$report['score']}% (Grade {$report['grade']}) — {$report['status']}\033[0m ";
+        echo "({$summary['passed']} passed, {$summary['warned']} warned, {$summary['failed']} failed, {$summary['listening_ports_total']} listening sockets)\n";
+
+        return $summary['failed'] > 0 ? 1 : 0;
     }
 
     private function handleQueueWork(array $argv): int
@@ -194,21 +246,131 @@ class ConsoleKernel
         return 0;
     }
 
+    private function handlePmSnapshotSprints(): int
+    {
+        /** @var Database $db */
+        $db = $this->container->make(Database::class);
+        $projectRepo = new \Nexus\Pm\ProjectRepository($db);
+        $taskRepo = new \Nexus\Pm\TaskRepository($db);
+        $sprintRepo = new \Nexus\Pm\SprintRepository($db);
+        $service = new \Nexus\Pm\SprintService($sprintRepo, $taskRepo, $projectRepo);
+        $res = $service->captureAllActiveSnapshots();
+        echo "\033[0;32m✔\033[0m PM Sprint burndown snapshots captured for {$res['date']}: {$res['captured']} active sprint(s).\n";
+        return 0;
+    }
+
+    private function handlePmRunRecurring(): int
+    {
+        /** @var Database $db */
+        $db = $this->container->make(Database::class);
+        $svc = new \Nexus\Pm\RecurringTaskService(
+            new \Nexus\Pm\ProjectRepository($db),
+            new \Nexus\Pm\TaskRepository($db),
+            $db
+        );
+        $res = $svc->runDueRules(null, null, 'system');
+        echo "\033[0;32m✔\033[0m PM Recurring tasks executed: {$res['count']} task(s) spawned.\n";
+        return 0;
+    }
+
+    private function handlePmReapLeases(): int
+    {
+        /** @var Database $db */
+        $db = $this->container->make(Database::class);
+        $agentRepo = new \Nexus\Pm\AgentRepository($db);
+        $reaped = $agentRepo->expireStaleLeases();
+        echo "\033[0;32m✔\033[0m PM Stale lease reaper completed: {$reaped} expired lease(s) released.\n";
+        return 0;
+    }
+
+    private function handlePmNotifyOverdue(): int
+    {
+        /** @var Database $db */
+        $db = $this->container->make(Database::class);
+        $projectRepo = new \Nexus\Pm\ProjectRepository($db);
+        $taskRepo = new \Nexus\Pm\TaskRepository($db);
+        $notif = new \Nexus\Pm\NotificationService(new \Nexus\Pm\CollaborationRepository($db));
+        $projects = $projectRepo->listAccessible(['id' => 'system'], true, 'active');
+        $today = gmdate('Y-m-d');
+        $sent = 0;
+
+        foreach ($projects as $p) {
+            $tasks = $taskRepo->listByProject((string)$p['id'], [], 500, 0)['tasks'];
+            foreach ($tasks as $t) {
+                $slug = strtolower((string)($t['status_slug'] ?? ''));
+                if (in_array($slug, ['done', 'completed', 'closed', 'declined', 'vetting'], true)) {
+                    continue;
+                }
+                $due = substr((string)($t['due_date'] ?? ''), 0, 10);
+                if ($due === '' || $due > $today) {
+                    continue;
+                }
+                $recipient = trim((string)($t['assignee_id'] ?? $p['owner_id'] ?? ''));
+                if ($recipient === '') {
+                    continue;
+                }
+                $notif->notify(
+                    $recipient,
+                    str_starts_with($recipient, 'agt_') ? 'agent' : 'human',
+                    (string)$p['id'],
+                    (string)$t['id'],
+                    'task.overdue',
+                    'Overdue Work Item: ' . (string)$t['task_key'],
+                    '"' . (string)$t['title'] . '" was due on ' . $due . '.',
+                    'system',
+                    'human'
+                );
+                $sent++;
+            }
+        }
+
+        echo "\033[0;32m✔\033[0m PM Overdue alert scan completed: {$sent} notification(s) dispatched.\n";
+        return 0;
+    }
+
+    private function handlePmSendDigest(): int
+    {
+        /** @var Database $db */
+        $db = $this->container->make(Database::class);
+        $projectRepo = new \Nexus\Pm\ProjectRepository($db);
+        $taskRepo = new \Nexus\Pm\TaskRepository($db);
+        $govRepo = new \Nexus\Pm\GovernanceRepository($db);
+        $planning = new \Nexus\Pm\PlanningService($projectRepo, $taskRepo, $govRepo, $db);
+        $projects = $projectRepo->listAccessible(['id' => 'system'], true, 'active');
+        $overview = $planning->buildPortfolioOverview($projects);
+        $shareSvc = new \Nexus\Pm\ShareAndNotifyService($db);
+        $digest = $shareSvc->buildWeeklyDigest($overview);
+
+        $dir = $this->basePath . '/storage/app/private/pm/digests';
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0700, true);
+        }
+        $file = $dir . '/digest_' . gmdate('Y-m-d') . '.md';
+        @file_put_contents($file, (string)($digest['markdown'] ?? ''), LOCK_EX);
+        @chmod($file, 0600);
+
+        echo "\033[0;32m✔\033[0m PM Weekly Portfolio Digest generated (" . count($projects) . " active projects) -> {$file}\n";
+        return 0;
+    }
+
     private function handleDown(string $secret): int
     {
         $downDir = $this->basePath . '/storage/framework';
         if (!is_dir($downDir)) {
-            mkdir($downDir, 0755, true);
+            mkdir($downDir, 0750, true);
         }
 
         $token = $secret ?: bin2hex(random_bytes(16));
+        $appKey = (string)\Nexus\Core\Env::get('APP_KEY', '');
         $data = [
             'down_at' => time(),
-            'secret' => $token,
+            'secret_hmac' => hash_hmac('sha256', $token, $appKey),
             'message' => 'Service Unavailable for Maintenance.',
         ];
 
-        file_put_contents($downDir . '/down', json_encode($data, JSON_PRETTY_PRINT));
+        $downFile = $downDir . '/down';
+        file_put_contents($downFile, json_encode($data, JSON_PRETTY_PRINT), LOCK_EX);
+        @chmod($downFile, 0644);
         echo "\033[0;33mApplication is now in maintenance mode.\033[0m\n";
         echo "Bypass Secret Cookie: \033[1;37mnexus_maintenance_bypass={$token}\033[0m\n";
         return 0;
@@ -230,6 +392,10 @@ class ConsoleKernel
             echo "\033[0;31mPlease provide a model name: php bin/nexus make:model User\033[0m\n";
             return 1;
         }
+        if (!preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $name)) {
+            echo "\033[0;31mInvalid model name. Only letters, numbers, and underscores starting with a letter/underscore are allowed.\033[0m\n";
+            return 1;
+        }
 
         $file = $this->basePath . "/src/Models/{$name}.php";
         $dir = dirname($file);
@@ -249,6 +415,10 @@ class ConsoleKernel
             echo "\033[0;31mPlease provide a controller name: php bin/nexus make:controller UserController\033[0m\n";
             return 1;
         }
+        if (!preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $name)) {
+            echo "\033[0;31mInvalid controller name. Only letters, numbers, and underscores starting with a letter/underscore are allowed.\033[0m\n";
+            return 1;
+        }
 
         $file = $this->basePath . "/src/Controllers/{$name}.php";
         $dir = dirname($file);
@@ -265,6 +435,10 @@ class ConsoleKernel
     {
         if (trim($name) === '') {
             echo "\033[0;31mPlease provide a migration name: php bin/nexus make:migration create_orders_table\033[0m\n";
+            return 1;
+        }
+        if (!preg_match('/^[a-zA-Z_][a-zA-Z0-9_]*$/', $name)) {
+            echo "\033[0;31mInvalid migration name. Only letters, numbers, and underscores starting with a letter/underscore are allowed.\033[0m\n";
             return 1;
         }
 
@@ -287,10 +461,16 @@ class ConsoleKernel
         echo "  \033[0;32mmigrate:rollback\033[0m        Undo the last database migration batch\n";
         echo "  \033[0;32mdb:seed\033[0m                 Run database seeders\n";
         echo "  \033[0;32mcompliance:verify\033[0m       Execute 10-point regulatory audit (PCI/HIPAA/NIST/GDPR)\n";
+        echo "  \033[0;32mserver:audit\033[0m            Execute 6-domain host & server security posture audit\n";
         echo "  \033[0;32mqueue:work\033[0m              Start background queue worker daemon\n";
         echo "  \033[0;32mschedule:run\033[0m            Run scheduled recurring tasks\n";
         echo "  \033[0;32mroutes:list\033[0m             Display registered route directory and middleware map\n";
         echo "  \033[0;32mcache:clear\033[0m             Flush application cache store\n";
+        echo "  \033[0;32mpm:snapshot-sprints\033[0m     Capture daily burndown snapshots for active sprints\n";
+        echo "  \033[0;32mpm:run-recurring\033[0m        Spawn due recurring PM tasks across active projects\n";
+        echo "  \033[0;32mpm:reap-leases\033[0m          Release expired AI agent task leases\n";
+        echo "  \033[0;32mpm:notify-overdue\033[0m       Dispatch in-app alerts for overdue PM tasks\n";
+        echo "  \033[0;32mpm:send-digest\033[0m          Generate weekly portfolio health digest snapshot\n";
         echo "  \033[0;32mdown / up\033[0m               Toggle zero-downtime maintenance mode\n";
         echo "  \033[0;32mmake:model\033[0m              Generate new mass-assignment safe model\n";
         echo "  \033[0;32mmake:controller\033[0m         Generate new HTTP controller\n";

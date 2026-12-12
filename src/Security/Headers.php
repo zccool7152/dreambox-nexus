@@ -46,16 +46,23 @@ class Headers implements MiddlewareInterface
             'X-Content-Type-Options' => 'nosniff',
             'Referrer-Policy' => 'strict-origin-when-cross-origin',
             'Permissions-Policy' => 'camera=(), microphone=(), geolocation=()',
-            'Content-Security-Policy' => "default-src 'self'; {$scriptSrc} style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; frame-src 'self' about:; frame-ancestors 'none'; object-src 'none'; base-uri 'self';",
+            'Content-Security-Policy' => "default-src 'self'; {$scriptSrc} style-src 'self' 'unsafe-inline'; img-src 'self' data: https://lh3.googleusercontent.com https://avatars.githubusercontent.com; font-src 'self'; frame-src 'self' about:; frame-ancestors 'none'; form-action 'self'; object-src 'none'; base-uri 'self';",
             'X-Permitted-Cross-Domain-Policies' => 'none',
             'X-CSP-Nonce' => self::$currentNonce,
         ];
 
-        // Enable HSTS if request arrived over HTTPS
+        // Enable HSTS if request arrived over HTTPS (honor proxy header only from TRUSTED_PROXIES)
+        $trustedRaw = (string)\Nexus\Core\Env::get('TRUSTED_PROXIES', '127.0.0.1,::1');
+        $trustedProxies = array_filter(array_map('trim', explode(',', $trustedRaw)));
+        $remoteAddr = $_SERVER['REMOTE_ADDR'] ?? '';
+        $trustedProxyForward = $remoteAddr !== ''
+            && in_array($remoteAddr, $trustedProxies, true)
+            && strtolower((string)$request->getHeader('x-forwarded-proto', '')) === 'https';
+
         if (
             (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ||
             ($_SERVER['SERVER_PORT'] ?? 80) == 443 ||
-            ($request->getHeader('x-forwarded-proto') === 'https')
+            $trustedProxyForward
         ) {
             $headers['Strict-Transport-Security'] = 'max-age=63072000; includeSubDomains; preload';
         }

@@ -24,14 +24,46 @@ class Crypto
     {
         // Decode base64 key if prefixed
         if (str_starts_with($key, 'base64:')) {
-            $key = base64_decode(substr($key, 7), true);
+            $decoded = base64_decode(substr($key, 7), true);
+            $key = $decoded === false ? '' : $decoded;
         }
 
-        if ($key === false || strlen($key) < 32) {
+        if (strlen($key) < 32) {
             throw new InvalidArgumentException("Encryption key must be at least 32 bytes (256 bits).");
         }
 
-        $this->key = substr($key, 0, 32);
+        $this->key = strlen($key) === 32
+            ? $key
+            : hash_hkdf('sha256', $key, 32, 'nexus-crypto-default-v1');
+    }
+
+    /**
+     * Derive a domain-separated subkey from a master secret using HKDF-SHA256.
+     */
+    public static function deriveSubkey(string $masterKey, string $context, int $length = 32): string
+    {
+        $rawMaster = $masterKey;
+        if (str_starts_with($masterKey, 'base64:')) {
+            $decoded = base64_decode(substr($masterKey, 7), true);
+            if ($decoded === false) {
+                throw new InvalidArgumentException("Invalid base64 master key material.");
+            }
+            $rawMaster = $decoded;
+        }
+
+        if (strlen($rawMaster) < 16) {
+            throw new InvalidArgumentException("Master key material must be at least 16 bytes.");
+        }
+
+        return hash_hkdf('sha256', $rawMaster, $length, $context);
+    }
+
+    /**
+     * Convenience constructor returning a domain-separated Crypto instance via HKDF.
+     */
+    public static function fromMasterKey(string $masterKey, string $context): self
+    {
+        return new self('base64:' . base64_encode(self::deriveSubkey($masterKey, $context, 32)));
     }
 
     public function encrypt(string $plaintext, string $associatedData = ''): string

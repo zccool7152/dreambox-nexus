@@ -39,17 +39,17 @@ class Env
             $key = trim($key);
             $value = trim($value);
 
-            // Strip enclosing quotes
-            if (
-                (str_starts_with($value, '"') && str_ends_with($value, '"')) ||
-                (str_starts_with($value, "'") && str_ends_with($value, "'"))
-            ) {
-                $value = substr($value, 1, -1);
-            }
-
-            // Strip trailing inline comment if not quoted
-            if (str_contains($value, ' #')) {
-                $value = trim(explode(' #', $value, 2)[0]);
+            // Strip enclosing quotes or unquoted inline comments safely
+            if (preg_match('/^"([^"]*)"(?:\s+#.*)?$/', $value, $matches)) {
+                $value = $matches[1];
+            } elseif (preg_match("/^'([^']*)'(?:\s+#.*)?$/", $value, $matches)) {
+                $value = $matches[1];
+            } else {
+                if (str_contains($value, ' #')) {
+                    $value = trim(explode(' #', $value, 2)[0]);
+                } elseif (str_starts_with($value, '#')) {
+                    $value = '';
+                }
             }
 
             $castValue = match (strtolower($value)) {

@@ -39,18 +39,18 @@ class App
             Env::load($envFile);
         }
 
-        $appKey = (string)Env::get('APP_KEY', '');
-        if (trim($appKey) === '' || $appKey === 'default_secret' || strlen($appKey) < 16) {
-            throw new RuntimeException('Insecure or missing APP_KEY configuration. A high-entropy APP_KEY of at least 16 characters is required.');
-        }
-
-        // 2. Register Logger & Error Containment
+        // 2. Register Logger & Error Containment before strict validation so startup failures are safely masked
         $logPath = $this->basePath . '/storage/logs/nexus.log';
         $logger = new Logger($logPath);
         $this->container->instance(Logger::class, $logger);
 
         $debug = (bool)Env::get('APP_DEBUG', false);
         ErrorHandler::register($logger, $debug);
+
+        $appKey = (string)Env::get('APP_KEY', '');
+        if (trim($appKey) === '' || $appKey === 'default_secret' || strlen($appKey) < 16) {
+            throw new RuntimeException('Insecure or missing APP_KEY configuration. A high-entropy APP_KEY of at least 16 characters is required.');
+        }
 
         // 3. Register Database Layer
         $dbConfig = require $this->basePath . '/config/database.php';
@@ -118,10 +118,23 @@ class App
         $downFile = $this->basePath . '/storage/framework/down';
         if (file_exists($downFile)) {
             $downData = json_decode((string)file_get_contents($downFile), true) ?: [];
-            $secret = $downData['secret'] ?? null;
-            $cookieBypass = $_COOKIE['nexus_maintenance_bypass'] ?? null;
+            $secretHmac = is_string($downData['secret_hmac'] ?? null) ? $downData['secret_hmac'] : null;
+            $legacySecret = is_string($downData['secret'] ?? null) ? $downData['secret'] : null;
+            $cookieBypass = is_string($_COOKIE['nexus_maintenance_bypass'] ?? null)
+                ? $_COOKIE['nexus_maintenance_bypass']
+                : '';
 
-            if ($secret === null || $cookieBypass !== $secret) {
+            $appKey = (string)Env::get('APP_KEY', '');
+            $bypassValid = false;
+            if ($cookieBypass !== '') {
+                if ($secretHmac !== null) {
+                    $bypassValid = hash_equals($secretHmac, hash_hmac('sha256', $cookieBypass, $appKey));
+                } elseif ($legacySecret !== null) {
+                    $bypassValid = hash_equals($legacySecret, $cookieBypass);
+                }
+            }
+
+            if (!$bypassValid) {
                 return Response::error(
                     $downData['message'] ?? 'Service Unavailable for Maintenance.',
                     ['retry_after' => 60],

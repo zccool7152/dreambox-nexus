@@ -22,9 +22,13 @@ class Queue
 
     public function push(string $jobClass, array $data = [], int $delaySeconds = 0, ?string $queue = null): string
     {
+        if (!class_exists($jobClass) || !is_subclass_of($jobClass, JobInterface::class)) {
+            throw new \InvalidArgumentException("Job class '{$jobClass}' must exist and implement " . JobInterface::class . '.');
+        }
+
         $targetQueue = $queue ?? $this->defaultQueue;
         $now = time();
-        $availableAt = $now + $delaySeconds;
+        $availableAt = $now + max(0, $delaySeconds);
 
         $payload = json_encode([
             'job' => $jobClass,

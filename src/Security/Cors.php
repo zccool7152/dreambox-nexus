@@ -18,12 +18,34 @@ class Cors implements MiddlewareInterface
     private bool $allowCredentials;
 
     public function __construct(
-        array $allowedOrigins = ['http://localhost'],
+        ?array $allowedOrigins = null,
         array $allowedMethods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
         array $allowedHeaders = ['Content-Type', 'Authorization', 'X-Requested-With', 'X-CSRF-Token', 'X-Request-Id'],
         bool $allowCredentials = true
     ) {
-        $this->allowedOrigins = $allowedOrigins;
+        if ($allowedOrigins !== null) {
+            $this->allowedOrigins = $allowedOrigins;
+        } else {
+            $configured = trim((string)\Nexus\Core\Env::get('CORS_ALLOWED_ORIGINS', ''));
+            if ($configured !== '') {
+                $this->allowedOrigins = array_values(array_filter(array_map('trim', explode(',', $configured))));
+            } else {
+                $isProd = (string)\Nexus\Core\Env::get('APP_ENV', 'local') === 'production';
+                $appUrl = trim((string)\Nexus\Core\Env::get('APP_URL', ''));
+                $parsedOrigin = '';
+                if ($appUrl !== '') {
+                    $parts = parse_url($appUrl);
+                    if (is_array($parts) && isset($parts['scheme'], $parts['host'])) {
+                        $parsedOrigin = $parts['scheme'] . '://' . $parts['host'] . (isset($parts['port']) ? ':' . $parts['port'] : '');
+                    }
+                }
+                if ($parsedOrigin !== '') {
+                    $this->allowedOrigins = [$parsedOrigin];
+                } else {
+                    $this->allowedOrigins = $isProd ? [] : ['http://localhost'];
+                }
+            }
+        }
         $this->allowedMethods = $allowedMethods;
         $this->allowedHeaders = $allowedHeaders;
         $this->allowCredentials = $allowCredentials;

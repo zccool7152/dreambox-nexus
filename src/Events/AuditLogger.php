@@ -19,6 +19,7 @@ class AuditLogger
 
     private ?Database $db;
     private string $ledgerFile;
+    private bool $inLock = false;
 
     public function __construct(?Database $db = null, ?string $ledgerFile = null)
     {
@@ -149,62 +150,64 @@ class AuditLogger
      */
     public function verifyChain(): array
     {
-        $rows = $this->getAllLogsAscending();
-        if (empty($rows)) {
-            $this->ensureSeedLedger();
+        return $this->withExclusiveLock(function (): array {
             $rows = $this->getAllLogsAscending();
-        }
-
-        $expectedPrevHash = self::GENESIS_HASH;
-        $verifiedCount = 0;
-
-        foreach ($rows as $row) {
-            $rowId = (int)($row['id'] ?? ($verifiedCount + 1));
-            $rowPrev = (string)($row['previous_hash'] ?? '');
-
-            // Check previous hash link
-            if ($rowPrev !== $expectedPrevHash) {
-                return [
-                    'intact' => false,
-                    'broken_at_id' => $rowId,
-                    'error' => "Hash chain broken at record ID {$rowId}: previous_hash mismatch.",
-                    'total_verified' => $verifiedCount,
-                ];
+            if (empty($rows)) {
+                $this->ensureSeedLedger();
+                $rows = $this->getAllLogsAscending();
             }
 
-            // Recompute row hash
-            $recalculated = self::computeHash(
-                $rowPrev,
-                (string)($row['trace_id'] ?? ''),
-                (string)($row['user_id'] ?? ''),
-                (string)($row['action'] ?? ''),
-                (string)($row['resource'] ?? ''),
-                (string)($row['resource_id'] ?? ''),
-                (string)($row['ip_address'] ?? ''),
-                $row['payload_before'] !== null ? (string)$row['payload_before'] : null,
-                $row['payload_after'] !== null ? (string)$row['payload_after'] : null,
-                (string)($row['created_at'] ?? '')
-            );
+            $expectedPrevHash = self::GENESIS_HASH;
+            $verifiedCount = 0;
 
-            if (!hash_equals($recalculated, (string)($row['hash'] ?? ''))) {
-                return [
-                    'intact' => false,
-                    'broken_at_id' => $rowId,
-                    'error' => "Row integrity violation at ID {$rowId}: record contents were tampered with.",
-                    'total_verified' => $verifiedCount,
-                ];
+            foreach ($rows as $row) {
+                $rowId = (int)($row['id'] ?? ($verifiedCount + 1));
+                $rowPrev = (string)($row['previous_hash'] ?? '');
+
+                // Check previous hash link
+                if ($rowPrev !== $expectedPrevHash) {
+                    return [
+                        'intact' => false,
+                        'broken_at_id' => $rowId,
+                        'error' => "Hash chain broken at record ID {$rowId}: previous_hash mismatch.",
+                        'total_verified' => $verifiedCount,
+                    ];
+                }
+
+                // Recompute row hash
+                $recalculated = self::computeHash(
+                    $rowPrev,
+                    (string)($row['trace_id'] ?? ''),
+                    (string)($row['user_id'] ?? ''),
+                    (string)($row['action'] ?? ''),
+                    (string)($row['resource'] ?? ''),
+                    (string)($row['resource_id'] ?? ''),
+                    (string)($row['ip_address'] ?? ''),
+                    $row['payload_before'] !== null ? (string)$row['payload_before'] : null,
+                    $row['payload_after'] !== null ? (string)$row['payload_after'] : null,
+                    (string)($row['created_at'] ?? '')
+                );
+
+                if (!hash_equals($recalculated, (string)($row['hash'] ?? ''))) {
+                    return [
+                        'intact' => false,
+                        'broken_at_id' => $rowId,
+                        'error' => "Row integrity violation at ID {$rowId}: record contents were tampered with.",
+                        'total_verified' => $verifiedCount,
+                    ];
+                }
+
+                $expectedPrevHash = (string)$row['hash'];
+                $verifiedCount++;
             }
 
-            $expectedPrevHash = (string)$row['hash'];
-            $verifiedCount++;
-        }
-
-        return [
-            'intact' => true,
-            'broken_at_id' => null,
-            'error' => null,
-            'total_verified' => $verifiedCount,
-        ];
+            return [
+                'intact' => true,
+                'broken_at_id' => null,
+                'error' => null,
+                'total_verified' => $verifiedCount,
+            ];
+        });
     }
 
     /**
@@ -212,14 +215,16 @@ class AuditLogger
      */
     public function getRecentLogs(int $limit = 15): array
     {
-        $all = $this->getAllLogsAscending();
-        if (empty($all)) {
-            $this->ensureSeedLedger();
+        return $this->withExclusiveLock(function () use ($limit): array {
             $all = $this->getAllLogsAscending();
-        }
+            if (empty($all)) {
+                $this->ensureSeedLedger();
+                $all = $this->getAllLogsAscending();
+            }
 
-        $reversed = array_reverse($all);
-        return array_slice($reversed, 0, $limit);
+            $reversed = array_reverse($all);
+            return array_slice($reversed, 0, $limit);
+        });
     }
 
     /**
@@ -309,8 +314,8 @@ class AuditLogger
                     return $dbLogs;
                 }
 
-                // Sync file ledger up to DB state if DB is ahead
-                if ($maxDbId > $maxFileId && !empty($dbLogs)) {
+                // Sync file ledger up to DB state if DB is ahead or counts differ at same tip
+                if (!empty($dbLogs) && ($maxDbId > $maxFileId || ($maxDbId === $maxFileId && count($fileLogs) !== count($dbLogs)))) {
                     $this->saveFileLedger($dbLogs);
                 }
 
@@ -375,24 +380,40 @@ class AuditLogger
     {
         $this->withExclusiveLock(function (): void {
             $existing = $this->getFileLedger();
-            if (!empty($existing)) {
-                // Synchronize database if active but currently empty
-                if ($this->db !== null && $this->db->isAlive()) {
-                    $hasDbLogs = false;
-                    try {
-                        if ($this->db->getDriver() === 'mongodb') {
-                            $hasDbLogs = $this->db->mongoCount('audit_logs') > 0;
-                        } elseif ($this->db->isSql()) {
-                            $hasDbLogs = !empty($this->db->fetch("SELECT id FROM audit_logs LIMIT 1"));
-                        }
-                    } catch (\Throwable) {}
+            $dbOnline = $this->db !== null && $this->db->isAlive();
+            $hasDbLogs = false;
+            $dbChecked = false;
 
-                    if (!$hasDbLogs) {
-                        foreach ($existing as $entry) {
-                            $this->persistToDatabase($entry);
-                        }
+            if ($dbOnline) {
+                try {
+                    if ($this->db->getDriver() === 'mongodb') {
+                        $hasDbLogs = $this->db->mongoCount('audit_logs') > 0;
+                        $dbChecked = true;
+                    } elseif ($this->db->isSql()) {
+                        $hasDbLogs = !empty($this->db->fetch("SELECT id FROM audit_logs LIMIT 1"));
+                        $dbChecked = true;
+                    }
+                } catch (\Throwable) {
+                    $dbChecked = false;
+                }
+            }
+
+            if (!empty($existing)) {
+                // Synchronize database only when active, verified reachable, and currently empty
+                if ($dbOnline && $dbChecked && !$hasDbLogs) {
+                    foreach ($existing as $entry) {
+                        unset($entry['_id']);
+                        $this->persistToDatabase($entry);
                     }
                 }
+                return;
+            }
+
+            if ($dbOnline && ($hasDbLogs || !$dbChecked)) {
+                return;
+            }
+
+            if (file_exists($this->ledgerFile) && !is_readable($this->ledgerFile)) {
                 return;
             }
 
@@ -510,26 +531,41 @@ class AuditLogger
      */
     private function withExclusiveLock(callable $callback): mixed
     {
+        if ($this->inLock) {
+            return $callback();
+        }
+
         $dir = dirname($this->ledgerFile);
         if (!is_dir($dir)) {
             @mkdir($dir, 0750, true);
         }
 
         $lockFile = $this->ledgerFile . '.lock';
-        $fp = @fopen($lockFile, 'c+');
+        if (is_link($lockFile) || (file_exists($lockFile) && !is_writable($lockFile))) {
+            $uid = function_exists('posix_geteuid') ? posix_geteuid() : getmyuid();
+            $tmpLockDir = rtrim(sys_get_temp_dir(), '/\\') . '/nexus_audit_lock_' . $uid;
+            if (!is_dir($tmpLockDir)) {
+                @mkdir($tmpLockDir, 0700, true);
+            }
+            $lockFile = is_link($tmpLockDir) ? '' : ($tmpLockDir . '/' . basename($lockFile));
+        }
+
+        $fp = $lockFile !== '' && !is_link($lockFile) ? @fopen($lockFile, 'c+') : false;
         if ($fp === false) {
             return $callback();
         }
-        @chmod($lockFile, 0666);
+        @chmod($lockFile, 0640);
 
         if (!@flock($fp, LOCK_EX)) {
             fclose($fp);
             return $callback();
         }
 
+        $this->inLock = true;
         try {
             return $callback();
         } finally {
+            $this->inLock = false;
             @flock($fp, LOCK_UN);
             @fclose($fp);
         }
@@ -540,11 +576,11 @@ class AuditLogger
      */
     private function getFileLedger(): array
     {
-        if (!file_exists($this->ledgerFile)) {
+        if (!file_exists($this->ledgerFile) || is_link($this->ledgerFile) || !is_readable($this->ledgerFile)) {
             return [];
         }
 
-        $content = (string)file_get_contents($this->ledgerFile);
+        $content = (string)@file_get_contents($this->ledgerFile);
         if (trim($content) === '') {
             return [];
         }
@@ -563,11 +599,24 @@ class AuditLogger
             @mkdir($dir, 0750, true);
         }
 
-        file_put_contents(
+        if (is_link($this->ledgerFile)) {
+            return;
+        }
+        if (file_exists($this->ledgerFile) && !is_writable($this->ledgerFile)) {
+            return;
+        }
+        if (!file_exists($this->ledgerFile) && !is_writable($dir)) {
+            return;
+        }
+
+        $isNew = !file_exists($this->ledgerFile);
+        @file_put_contents(
             $this->ledgerFile,
-            json_encode($entries, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+            json_encode($entries, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE),
             LOCK_EX
         );
-        @chmod($this->ledgerFile, 0666);
+        if ($isNew) {
+            @chmod($this->ledgerFile, 0640);
+        }
     }
 }

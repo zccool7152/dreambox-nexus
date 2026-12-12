@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Nexus\Mail;
 
+use Nexus\Core\HttpClient;
+
 /**
  * Controlled Ephemeral Reader Jail
  *
@@ -16,12 +18,22 @@ class MailJail
 
     private string $jailRoot;
     private int $ttlSeconds;
+    private ?HttpClient $imageHttpClient;
 
-    public function __construct(?string $jailRoot = null, int $ttlSeconds = self::DEFAULT_TTL_SECONDS)
-    {
+    public function __construct(
+        ?string $jailRoot = null,
+        int $ttlSeconds = self::DEFAULT_TTL_SECONDS,
+        ?HttpClient $imageHttpClient = null
+    ) {
         $configuredRoot = $jailRoot ?? (dirname(__DIR__, 2) . '/storage/cache/jails');
         $this->jailRoot = $this->resolveJailRoot(rtrim($configuredRoot, '/'));
         $this->ttlSeconds = max(60, $ttlSeconds);
+        $this->imageHttpClient = $imageHttpClient;
+    }
+
+    public function setImageHttpClient(?HttpClient $client): void
+    {
+        $this->imageHttpClient = $client;
     }
 
     /**
@@ -52,8 +64,17 @@ class MailJail
 
         $uid = function_exists('posix_geteuid') ? (string)posix_geteuid() : 'default';
         $fallbackDir = rtrim(sys_get_temp_dir(), '/') . '/nexus_jails_' . $uid;
+        if (is_link($fallbackDir)) {
+            throw new \RuntimeException('Insecure symlink detected in fallback jail directory.');
+        }
         if (!is_dir($fallbackDir)) {
             @mkdir($fallbackDir, 0700, true);
+        }
+        if (function_exists('posix_geteuid')) {
+            $owner = @fileowner($fallbackDir);
+            if ($owner !== false && $owner !== posix_geteuid()) {
+                throw new \RuntimeException('Fallback jail directory is not owned by the current process user.');
+            }
         }
         @chmod($fallbackDir, 0700);
         return $fallbackDir;
@@ -62,8 +83,13 @@ class MailJail
     /**
      * Open a controlled isolated jail container for reading a single scanned email.
      */
-    public function open(string $userId, array $message, array $scanReport): array
-    {
+    public function open(
+        string $userId,
+        array $message,
+        array $scanReport,
+        ?MailScanner $scanner = null,
+        bool $fetchRemoteImages = false
+    ): array {
         $this->pruneExpired();
 
         if (!is_dir($this->jailRoot)) {
@@ -80,6 +106,15 @@ class MailJail
             @mkdir($dir, 0700, true);
         }
         @chmod($dir, 0700);
+
+        $hydrateStats = ['asset_count' => 0, 'infected_count' => 0];
+        if (
+            $fetchRemoteImages
+            && $scanner !== null
+            && strtolower((string)($scanReport['status'] ?? 'clean')) !== 'infected'
+        ) {
+            $hydrateStats = $this->hydrateRemoteImagesIntoDir($dir, $jailId, $message, $scanReport, $scanner);
+        }
 
         $sandboxHtml = $this->buildSandboxedDocument($message, $scanReport);
 
@@ -98,6 +133,8 @@ class MailJail
             'rspamd' => (array)($scanReport['rspamd'] ?? []),
             'spam_score' => (float)($scanReport['spam_score'] ?? 0.0),
             'spam_action' => (string)($scanReport['spam_action'] ?? 'no action'),
+            'allow_remote_images' => !empty($scanReport['allow_remote_images']),
+            'jailed_assets_count' => (int)($scanReport['jailed_assets_count'] ?? $hydrateStats['asset_count']),
         ];
 
         $metaPath = $dir . '/meta.json';
@@ -118,6 +155,8 @@ class MailJail
             'isolated_path' => 'storage/cache/jails/' . $jailId,
             'scan_report' => $scanReport,
             'sandbox_html' => $sandboxHtml,
+            'asset_count' => $hydrateStats['asset_count'],
+            'infected_image_count' => $hydrateStats['infected_count'],
         ];
     }
 
@@ -153,6 +192,303 @@ class MailJail
     }
 
     /**
+     * Refresh the sandboxed content inside an existing active jail owned by $userId
+     * (e.g., after downloading, ClamAV-scanning, and jailing remote email images).
+     */
+    public function updateContent(string $userId, string $jailId, array $message, array $scanReport): ?array
+    {
+        $existing = $this->get($userId, $jailId);
+        $dir = $this->resolveContainedJailDir($jailId);
+        if ($existing === null || $dir === null) {
+            return null;
+        }
+
+        $sandboxHtml = $this->buildSandboxedDocument($message, $scanReport);
+
+        $existing['scan_status'] = (string)($scanReport['status'] ?? ($existing['scan_status'] ?? 'clean'));
+        $existing['threats'] = (array)($scanReport['threats'] ?? ($existing['threats'] ?? []));
+        $existing['clamav'] = (array)($scanReport['clamav'] ?? ($existing['clamav'] ?? []));
+        $existing['allow_remote_images'] = !empty($scanReport['allow_remote_images']);
+        $existing['jailed_assets_count'] = (int)($scanReport['jailed_assets_count'] ?? 0);
+        unset($existing['sandbox_html']);
+
+        $metaPath = $dir . '/meta.json';
+        $contentPath = $dir . '/content.html';
+        file_put_contents($metaPath, json_encode($existing, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), LOCK_EX);
+        @chmod($metaPath, 0600);
+        file_put_contents($contentPath, $sandboxHtml, LOCK_EX);
+        @chmod($contentPath, 0600);
+
+        return [
+            'jail_id' => $jailId,
+            'message_id' => (string)($existing['message_id'] ?? ''),
+            'ttl_seconds' => (int)($existing['ttl_seconds'] ?? $this->ttlSeconds),
+            'expires_at' => (int)($existing['expires_at'] ?? 0),
+            'expires_iso' => (string)($existing['expires_iso'] ?? ''),
+            'isolated_path' => 'storage/cache/jails/' . $jailId,
+            'scan_report' => $scanReport,
+            'sandbox_html' => $sandboxHtml,
+        ];
+    }
+
+    /**
+     * Download, ClamAV-scan, and save remote images inside an existing active jail owned by $userId.
+     *
+     * @param array<string, mixed> $message
+     * @param array<string, mixed> $scanReport
+     * @return array{jail: array<string, mixed>, asset_count: int, infected_image_count: int}|null
+     */
+    public function loadRemoteImages(string $userId, string $jailId, array $message, array &$scanReport, MailScanner $scanner): ?array
+    {
+        $existing = $this->get($userId, $jailId);
+        $dir = $this->resolveContainedJailDir($jailId);
+        if ($existing === null || $dir === null) {
+            return null;
+        }
+
+        $stats = $this->hydrateRemoteImagesIntoDir($dir, $jailId, $message, $scanReport, $scanner);
+        $updated = $this->updateContent($userId, $jailId, $message, $scanReport);
+        if ($updated === null) {
+            return null;
+        }
+
+        return [
+            'jail' => $updated,
+            'asset_count' => $stats['asset_count'],
+            'infected_image_count' => $stats['infected_count'],
+        ];
+    }
+
+    /**
+     * Persist a ClamAV-scanned, magic-byte-verified image binary inside <jail_id>/assets/<hash>.bin (0600).
+     *
+     * @return array{id: string, mime: string, ext: string, size: int}|null
+     */
+    public function saveAsset(string $userId, string $jailId, string $sourceUrl, string $bytes, string $mimeType, string $ext): ?array
+    {
+        if ($this->get($userId, $jailId) === null) {
+            return null;
+        }
+        $dir = $this->resolveContainedJailDir($jailId);
+        if ($dir === null) {
+            return null;
+        }
+
+        return $this->writeAssetToJailDir($dir, $jailId, $sourceUrl, $bytes, $mimeType, $ext);
+    }
+
+    /**
+     * @return array{id: string, mime: string, ext: string, size: int}
+     */
+    private function writeAssetToJailDir(string $jailDir, string $jailId, string $sourceUrl, string $bytes, string $mimeType, string $ext): array
+    {
+        $assetsDir = $jailDir . '/assets';
+        if (!is_dir($assetsDir)) {
+            @mkdir($assetsDir, 0700, true);
+        }
+        @chmod($assetsDir, 0700);
+
+        $assetId = hash('sha256', $sourceUrl . '|' . $jailId);
+        $binPath = $assetsDir . '/' . $assetId . '.bin';
+        $metaPath = $assetsDir . '/' . $assetId . '.json';
+
+        $meta = [
+            'id' => $assetId,
+            'mime' => $mimeType,
+            'ext' => preg_replace('/[^a-z0-9]/i', '', $ext) ?: 'bin',
+            'size' => strlen($bytes),
+        ];
+
+        file_put_contents($binPath, $bytes, LOCK_EX);
+        @chmod($binPath, 0600);
+        file_put_contents($metaPath, json_encode($meta, JSON_UNESCAPED_SLASHES), LOCK_EX);
+        @chmod($metaPath, 0600);
+
+        return $meta;
+    }
+
+    /**
+     * Extract unique non-tracking remote HTTP(S) image URLs held in blocked placeholders or HTML tags.
+     *
+     * @return list<string>
+     */
+    public static function extractBlockedImageUrls(string $html): array
+    {
+        if (trim($html) === '') {
+            return [];
+        }
+
+        $urls = [];
+        $dom = new \DOMDocument('1.0', 'UTF-8');
+        $prevErr = libxml_use_internal_errors(true);
+        $wrapped = '<!DOCTYPE html><html><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8"></head><body>'
+            . mb_encode_numericentity($html, [0x80, 0x10FFFF, 0, ~0], 'UTF-8')
+            . '</body></html>';
+        $dom->loadHTML($wrapped, LIBXML_NONET | LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD);
+        libxml_clear_errors();
+        libxml_use_internal_errors($prevErr);
+
+        $xpath = new \DOMXPath($dom);
+        foreach ($xpath->query('//*[@data-blocked-src or @data-nx-remote-img or self::img]') ?: [] as $el) {
+            if (!($el instanceof \DOMElement)) {
+                continue;
+            }
+            $classes = preg_split('/\s+/', trim($el->getAttribute('class'))) ?: [];
+            if (in_array('nx-tracking-pixel', $classes, true)) {
+                continue;
+            }
+            $raw = $el->getAttribute('data-blocked-src')
+                ?: $el->getAttribute('data-nx-remote-img')
+                ?: ($el->tagName === 'img' ? $el->getAttribute('src') : '');
+            $raw = trim($raw);
+            if ($raw === '' || str_starts_with(strtolower($raw), 'data:')) {
+                continue;
+            }
+            $scheme = strtolower((string)(parse_url($raw, PHP_URL_SCHEME) ?? ''));
+            $host = parse_url($raw, PHP_URL_HOST);
+            if (!in_array($scheme, ['http', 'https'], true) || !is_string($host) || $host === '') {
+                continue;
+            }
+            if (!in_array($raw, $urls, true)) {
+                $urls[] = $raw;
+                if (count($urls) >= 20) {
+                    break;
+                }
+            }
+        }
+
+        return $urls;
+    }
+
+    /**
+     * Download remote images via SSRF-safe HttpClient, scan through ClamAV, verify magic bytes/dimensions
+     * (<=4096x4096, <=5MB), store 0600 files in <jailDir>/assets/, and rebuild sanitized_html.
+     *
+     * @param array<string, mixed> $message
+     * @param array<string, mixed> $scanReport
+     * @return array{asset_count: int, infected_count: int}
+     */
+    private function hydrateRemoteImagesIntoDir(string $jailDir, string $jailId, array $message, array &$scanReport, MailScanner $scanner): array
+    {
+        $sourceHtml = trim((string)($message['body_html'] ?? '')) !== ''
+            ? (string)$message['body_html']
+            : '<p>' . nl2br(htmlspecialchars((string)($message['body_text'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8')) . '</p>';
+
+        $htmlToInspect = (string)($scanReport['sanitized_html'] ?? '') !== '' ? (string)$scanReport['sanitized_html'] : $sourceHtml;
+        $candidateUrls = self::extractBlockedImageUrls($htmlToInspect);
+        $hasBlockedInline = str_contains($htmlToInspect, 'data-blocked-inline');
+        if ($candidateUrls === [] && !$hasBlockedInline) {
+            return ['asset_count' => 0, 'infected_count' => 0];
+        }
+
+        $client = $this->imageHttpClient ?? new HttpClient(8, 4, false);
+        $downloaded = [];
+        foreach ($candidateUrls as $url) {
+            try {
+                $resp = $client->fetchBinary($url, MailScanner::MAX_IMAGE_BYTES, 5, true);
+                if ($resp['status'] >= 200 && $resp['status'] < 400 && $resp['body'] !== '') {
+                    $downloaded[$url] = $resp['body'];
+                }
+            } catch (\Throwable) {
+                // Keep individual failed/SSRF-blocked image safely neutralized without breaking the message
+            }
+        }
+
+        $resolvedAssets = [];
+        $infectedCount = 0;
+
+        if ($downloaded !== []) {
+            $avReport = $scanner->scanBinaryAssets($downloaded);
+            foreach ($downloaded as $url => $rawBytes) {
+                $avEntry = $avReport['results'][$url] ?? ['clean' => true, 'signature' => null];
+                if (empty($avEntry['clean'])) {
+                    $infectedCount++;
+                    continue;
+                }
+                $verified = MailScanner::verifyRasterImage($rawBytes);
+                if ($verified === null) {
+                    continue;
+                }
+                $saved = $this->writeAssetToJailDir($jailDir, $jailId, $url, $verified['bytes'], $verified['mime'], $verified['ext']);
+                $resolvedAssets[$url] = [
+                    'src' => 'data:' . $verified['mime'] . ';base64,' . base64_encode($verified['bytes']),
+                    'asset_id' => $saved['id'],
+                ];
+            }
+
+            if ($avReport['infected_count'] > 0) {
+                $scanReport['status'] = 'infected';
+                $scanReport['threats'] = array_values(array_unique(array_merge((array)($scanReport['threats'] ?? []), $avReport['threats'])));
+                if (is_array($scanReport['clamav'] ?? null)) {
+                    $scanReport['clamav']['infected'] = true;
+                    $scanReport['clamav']['signature'] = $scanReport['clamav']['signature'] ?? ($avReport['threats'][0] ?? 'Remote.Image.Threat');
+                }
+            }
+        }
+
+        $scanReport['jailed_assets_count'] = count($resolvedAssets);
+        $scanReport['allow_remote_images'] = count($resolvedAssets) > 0;
+        $scanReport['sanitized_html'] = $scanner->sanitizeHtml($sourceHtml, true, $resolvedAssets);
+
+        return [
+            'asset_count' => count($resolvedAssets),
+            'infected_count' => $infectedCount,
+        ];
+    }
+
+    /**
+     * Retrieve a scanned raster asset binary owned by $userId from an active reader jail.
+     *
+     * @return array{id: string, mime: string, ext: string, size: int, bytes: string}|null
+     */
+    public function getAsset(string $userId, string $jailId, string $assetId): ?array
+    {
+        if (!preg_match('/^[a-f0-9]{16,64}$/', $assetId)) {
+            return null;
+        }
+        if ($this->get($userId, $jailId) === null) {
+            return null;
+        }
+        $dir = $this->resolveContainedJailDir($jailId);
+        if ($dir === null) {
+            return null;
+        }
+
+        $assetsReal = realpath($dir . '/assets');
+        if ($assetsReal === false) {
+            return null;
+        }
+
+        $binPath = $assetsReal . '/' . $assetId . '.bin';
+        $metaPath = $assetsReal . '/' . $assetId . '.json';
+        if (!is_file($binPath) || is_link($binPath) || !is_file($metaPath) || is_link($metaPath)) {
+            return null;
+        }
+        $binReal = realpath($binPath);
+        if ($binReal === false || !str_starts_with($binReal, $assetsReal . DIRECTORY_SEPARATOR)) {
+            return null;
+        }
+
+        $meta = json_decode((string)file_get_contents($metaPath), true);
+        if (!is_array($meta) || empty($meta['mime'])) {
+            return null;
+        }
+
+        $bytes = file_get_contents($binReal);
+        if (!is_string($bytes)) {
+            return null;
+        }
+
+        return [
+            'id' => $assetId,
+            'mime' => (string)$meta['mime'],
+            'ext' => (string)($meta['ext'] ?? 'bin'),
+            'size' => strlen($bytes),
+            'bytes' => $bytes,
+        ];
+    }
+
+    /**
      * Immediately shred and tear down the reader jail when the user closes or exits the message.
      */
     public function destroy(string $userId, string $jailId): bool
@@ -163,11 +499,12 @@ class MailJail
         }
 
         $metaPath = $dir . '/meta.json';
-        if (is_file($metaPath) && !is_link($metaPath)) {
-            $meta = json_decode((string)file_get_contents($metaPath), true);
-            if (!is_array($meta) || ($meta['user_id'] ?? '') !== $userId) {
-                return false;
-            }
+        if (!is_file($metaPath) || is_link($metaPath)) {
+            return false;
+        }
+        $meta = json_decode((string)file_get_contents($metaPath), true);
+        if (!is_array($meta) || ($meta['user_id'] ?? '') !== $userId) {
+            return false;
         }
 
         return $this->shredDirectory($dir);
@@ -229,25 +566,11 @@ class MailJail
         return $pruned;
     }
 
-    private function buildSandboxedDocument(array $message, array $scanReport): string
+    public function buildSandboxedDocument(array $message, array $scanReport): string
     {
         $status = (string)($scanReport['status'] ?? 'clean');
         $threats = (array)($scanReport['threats'] ?? []);
         $sanitizedBody = (string)($scanReport['sanitized_html'] ?? '<p>(Empty message)</p>');
-
-        $clam = is_array($scanReport['clamav'] ?? null) ? $scanReport['clamav'] : [];
-        $rspamd = is_array($scanReport['rspamd'] ?? null) ? $scanReport['rspamd'] : [];
-        $clamState = !empty($clam['infected']) ? 'INFECTED' : 'CLEAN';
-        $clamDriver = (string)($clam['driver'] ?? 'builtin_signatures');
-        $spamScore = number_format((float)($scanReport['spam_score'] ?? ($rspamd['score'] ?? 0.0)), 1);
-        $reqScore = number_format((float)($rspamd['required_score'] ?? 6.0), 1);
-        $spamAction = (string)($scanReport['spam_action'] ?? ($rspamd['action'] ?? 'no action'));
-        $rspamdDriver = (string)($rspamd['driver'] ?? 'heuristic_fallback');
-
-        $telemetryHtml = '<div style="margin:0 0 12px 0;padding:6px 10px;border-radius:6px;background:#f8fafc;border:1px solid #e2e8f0;color:#475569;font-size:11.5px;font-family:Consolas,Menlo,monospace;">'
-            . '<strong>Engines:</strong> ClamAV (' . htmlspecialchars($clamState . ' / ' . $clamDriver, ENT_QUOTES | ENT_HTML5, 'UTF-8') . ')'
-            . ' &middot; Rspamd (' . htmlspecialchars($spamScore . ' / ' . $reqScore . ' [' . $spamAction . '] / ' . $rspamdDriver, ENT_QUOTES | ENT_HTML5, 'UTF-8') . ')'
-            . '</div>';
 
         $warningHtml = '';
         if ($status !== 'clean' && !empty($threats)) {
@@ -288,17 +611,22 @@ class MailJail
 
         return '<!DOCTYPE html><html lang="en"><head>'
             . '<meta charset="UTF-8">'
-            . '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; base-uri \'none\'; form-action \'none\';">'
+            . '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src \'self\' data:; base-uri \'none\'; form-action \'none\';">'
             . '<style>'
             . 'body{margin:0;padding:20px 24px;font-family:"Segoe UI",system-ui,-apple-system,sans-serif;font-size:14.5px;line-height:1.62;color:#0f172a;background:#ffffff;word-break:break-word;}'
-            . 'a{color:#0369a1;text-decoration:underline;}'
+            . ':where(.nx-mail-content a){color:#0369a1;text-decoration:underline;}'
             . 'pre,code{font-family:Consolas,Menlo,monospace;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:2px 6px;font-size:13px;}'
             . 'pre{padding:12px;overflow-x:auto;}'
             . 'blockquote{margin:12px 0;padding:8px 14px;border-left:3px solid #94a3b8;color:#475569;background:#f8fafc;}'
+            . '.nx-mail-content{overflow-x:auto;}'
+            . '.nx-mail-content img{max-width:100%;height:auto;border:0;}'
+            . '.nx-mail-content img.nx-blocked-img{min-width:24px;min-height:24px;background:#f8fafc;border:1px dashed #cbd5e1;border-radius:6px;padding:4px;}'
+            . '.nx-mail-content table{border-collapse:collapse;max-width:100%;}'
+            . '.nx-remote-img-chip{display:inline-flex;align-items:center;padding:3px 9px;margin:2px 0;border-radius:6px;background:#f8fafc;border:1px dashed #cbd5e1;color:#64748b;font-size:12px;}'
+            . '.nx-tracking-pixel{display:none;}'
             . '</style></head><body>'
-            . $telemetryHtml
             . $warningHtml
-            . $sanitizedBody
+            . '<div class="nx-mail-content">' . $sanitizedBody . '</div>'
             . $attHtml
             . '</body></html>';
     }
@@ -347,6 +675,10 @@ class MailJail
             $path = $dirReal . DIRECTORY_SEPARATOR . $entry;
             if (is_link($path)) {
                 @unlink($path);
+                continue;
+            }
+            if (is_dir($path)) {
+                $this->shredDirectory($path);
                 continue;
             }
             if (is_file($path)) {

@@ -32,22 +32,48 @@ class Lock
 
         if ($this->db !== null && $this->db->isAlive()) {
             if ($this->db->getDriver() === 'mongodb') {
-                $row = $this->db->mongoFindOne('cache_store', ['cache_key' => $lockKey]);
-                if ($row && (int)($row['expiration'] ?? 0) > $now) {
-                    return false; // Already locked
+                try {
+                    // Atomically claim unlocked or expired mutex via findAndModify
+                    $res = $this->db->mongoCommand([
+                        'findAndModify' => 'cache_store',
+                        'query' => [
+                            'cache_key' => $lockKey,
+                            'expiration' => ['$lte' => $now],
+                        ],
+                        'update' => [
+                            '$set' => [
+                                'cache_key' => $lockKey,
+                                'cache_value' => 'locked',
+                                'expiration' => $expiresAt,
+                            ],
+                        ],
+                        'new' => true,
+                    ]);
+                    if (isset($res[0]->value) && $res[0]->value !== null) {
+                        return true;
+                    }
+                    $existing = $this->db->mongoFindOne('cache_store', ['cache_key' => $lockKey]);
+                    if ($existing !== null) {
+                        return false;
+                    }
+                    $resInsert = $this->db->mongoCommand([
+                        'findAndModify' => 'cache_store',
+                        'query' => ['cache_key' => $lockKey],
+                        'update' => [
+                            '$setOnInsert' => [
+                                'cache_key' => $lockKey,
+                                'cache_value' => 'locked',
+                                'expiration' => $expiresAt,
+                            ],
+                        ],
+                        'upsert' => true,
+                        'new' => true,
+                    ]);
+                    $doc = isset($resInsert[0]->value) && $resInsert[0]->value !== null ? (array)$resInsert[0]->value : [];
+                    return (int)($doc['expiration'] ?? 0) === $expiresAt;
+                } catch (\Throwable) {
+                    return false;
                 }
-
-                $this->db->mongoUpdate(
-                    'cache_store',
-                    ['cache_key' => $lockKey],
-                    ['$set' => [
-                        'cache_key' => $lockKey,
-                        'cache_value' => 'locked',
-                        'expiration' => $expiresAt,
-                    ]],
-                    ['upsert' => true]
-                );
-                return true;
             }
 
             $row = $this->db->fetch("SELECT expiration FROM cache_store WHERE cache_key = ?", [$lockKey]);
@@ -55,11 +81,19 @@ class Lock
                 return false; // Already locked
             }
 
-            $sql = "INSERT INTO cache_store (cache_key, cache_value, expiration)
-                    VALUES (?, 'locked', ?)
-                    ON DUPLICATE KEY UPDATE
-                        expiration = IF(expiration < {$now}, {$expiresAt}, expiration)";
-            $this->db->execute($sql, [$lockKey, $expiresAt]);
+            if ($this->db->getDriver() === 'sqlite') {
+                $sql = "INSERT INTO cache_store (cache_key, cache_value, expiration)
+                        VALUES (?, 'locked', ?)
+                        ON CONFLICT(cache_key) DO UPDATE SET
+                            expiration = CASE WHEN cache_store.expiration <= ? THEN ? ELSE cache_store.expiration END";
+                $this->db->execute($sql, [$lockKey, $expiresAt, $now, $expiresAt]);
+            } else {
+                $sql = "INSERT INTO cache_store (cache_key, cache_value, expiration)
+                        VALUES (?, 'locked', ?)
+                        ON DUPLICATE KEY UPDATE
+                            expiration = IF(expiration <= ?, ?, expiration)";
+                $this->db->execute($sql, [$lockKey, $expiresAt, $now, $expiresAt]);
+            }
 
             $check = $this->db->fetch("SELECT expiration FROM cache_store WHERE cache_key = ?", [$lockKey]);
             return (int)($check['expiration'] ?? 0) === $expiresAt;

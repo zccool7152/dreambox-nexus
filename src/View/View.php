@@ -21,9 +21,21 @@ class View
 
     public function render(string $view, array $data = [], ?string $cspNonce = null): string
     {
+        if (!preg_match('/^[a-zA-Z0-9_.-]+$/', $view) || str_contains($view, '..')) {
+            throw new \InvalidArgumentException("Invalid view template identifier.");
+        }
+
         $file = $this->viewsPath . '/' . str_replace('.', '/', $view) . '.php';
-        if (!file_exists($file)) {
-            throw new RuntimeException("View template [{$view}] not found at '{$file}'.");
+        $baseReal = realpath($this->viewsPath);
+        $fileReal = realpath($file);
+        if (
+            $baseReal === false
+            || $fileReal === false
+            || is_link($file)
+            || !str_starts_with($fileReal, $baseReal . DIRECTORY_SEPARATOR)
+            || !is_file($fileReal)
+        ) {
+            throw new RuntimeException("View template [{$view}] not found.");
         }
 
         $data['nonce'] = $cspNonce ?? \Nexus\Security\Headers::getNonce();
@@ -31,7 +43,7 @@ class View
         extract($data, EXTR_SKIP);
 
         ob_start();
-        include $file;
+        include $fileReal;
         return (string)ob_get_clean();
     }
 

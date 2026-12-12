@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="104" viewBox="0 0 120 104">
+  <defs>
+    <linearGradient id="hexSky" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0369a1" stop-opacity="0.055"/>
+      <stop offset="100%" stop-color="#0ea5e9" stop-opacity="0.015"/>
+    </linearGradient>
+    <linearGradient id="hexMint" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#059669" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#0284c7" stop-opacity="0.01"/>
+    </linearGradient>
+    <linearGradient id="hexIndigo" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1d4ed8" stop-opacity="0.028"/>
+      <stop offset="100%" stop-color="#0369a1" stop-opacity="0.008"/>
+    </linearGradient>
+  </defs>
+  <polygon points="30,0 60,17.333 60,52 30,69.333 0,52 0,17.333" fill="url(#hexSky)"/>
+  <polygon points="90,0 120,17.333 120,52 90,69.333 60,52 60,17.333" fill="url(#hexIndigo)"/>
+  <polygon points="60,52 90,69.333 90,104 60,121.333 30,104 30,69.333" fill="url(#hexMint)"/>
+  <polygon points="60,-52 90,-34.667 90,0 60,17.333 30,0 30,-34.667" fill="url(#hexMint)"/>
+  <path d="M30 0 L60 17.333 L60 52 L30 69.333 L0 52 L0 17.333 Z M60 17.333 L90 0 L120 17.333 L120 52 L90 69.333 L60 52 M30 -34.667 L30 0 M90 -34.667 L90 0 M30 69.333 L30 104 L60 121.333 M30 104 L0 121.333 M90 69.333 L90 104 L60 121.333 M90 104 L120 121.333" fill="none" stroke="#0369a1" stroke-opacity="0.075" stroke-width="0.85" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="30" cy="0" r="1.15" fill="#0369a1" fill-opacity="0.14"/>
+  <circle cx="30" cy="104" r="1.15" fill="#0369a1" fill-opacity="0.14"/>
+  <circle cx="60" cy="52" r="1.15" fill="#0369a1" fill-opacity="0.14"/>
+  <circle cx="90" cy="69.333" r="1.15" fill="#059669" fill-opacity="0.13"/>
+  <circle cx="0" cy="17.333" r="1.05" fill="#0284c7" fill-opacity="0.13"/>
+  <circle cx="120" cy="17.333" r="1.05" fill="#0284c7" fill-opacity="0.13"/>
+</svg>

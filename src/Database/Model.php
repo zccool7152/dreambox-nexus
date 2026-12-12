@@ -15,6 +15,7 @@ abstract class Model
     protected string $primaryKey = 'id';
     protected array $fillable = [];
     protected array $guarded = ['id'];
+    protected bool $allowAllFillable = false;
     protected array $casts = [];
     protected array $hidden = [];
     protected bool $timestamps = true;
@@ -73,10 +74,13 @@ abstract class Model
 
     public function isFillable(string $key): bool
     {
+        if (in_array($key, $this->guarded, true)) {
+            return false;
+        }
         if (in_array($key, $this->fillable, true)) {
             return true;
         }
-        if (empty($this->fillable) && !in_array($key, $this->guarded, true)) {
+        if (empty($this->fillable) && $this->allowAllFillable) {
             return true;
         }
         return false;

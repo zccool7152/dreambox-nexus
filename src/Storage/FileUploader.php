@@ -39,12 +39,11 @@ class FileUploader
             throw new RuntimeException("Upload failed with error code: " . $fileArray['error']);
         }
 
-        $size = (int)($fileArray['size'] ?? 0);
-        if ($size > $this->maxBytes) {
-            throw new InvalidArgumentException("File exceeds maximum allowed size of {$this->maxBytes} bytes.");
-        }
-
         $tmpPath = $fileArray['tmp_name'];
+        $actualSize = @filesize($tmpPath);
+        if ($actualSize === false || $actualSize <= 0 || $actualSize > $this->maxBytes) {
+            throw new InvalidArgumentException("Uploaded file size is invalid or exceeds {$this->maxBytes} bytes.");
+        }
 
         // 1. Inspect binary magic bytes using finfo_file (never trust client MIME)
         $finfo = finfo_open(FILEINFO_MIME_TYPE);
@@ -81,7 +80,7 @@ class FileUploader
             'stored_filename' => $storedFilename,
             'original_filename' => basename((string)($fileArray['name'] ?? 'file')),
             'mime_type' => $detectedMime,
-            'size' => $size,
+            'size' => $actualSize,
             'path' => $savedPath,
         ];
     }
@@ -92,6 +91,15 @@ class FileUploader
      */
     public static function sanitizeSvg(string $svgContent): string
     {
+        if (
+            str_starts_with($svgContent, "\xFF\xFE")
+            || str_starts_with($svgContent, "\xFE\xFF")
+            || str_starts_with($svgContent, "\x00\x00\xFE\xFF")
+            || !mb_check_encoding($svgContent, 'UTF-8')
+        ) {
+            throw new InvalidArgumentException("SVG payload must be valid UTF-8 without alternate byte-order BOMs.");
+        }
+
         if (preg_match('/<!(?:ENTITY|DOCTYPE)\b/i', $svgContent)) {
             throw new InvalidArgumentException("Disallowed XML external entity or DOCTYPE declaration detected in SVG.");
         }
@@ -111,8 +119,14 @@ class FileUploader
 
         $dom = new \DOMDocument();
         $prevErrors = libxml_use_internal_errors(true);
+        if (function_exists('libxml_set_external_entity_loader')) {
+            libxml_set_external_entity_loader(static fn() => null);
+        }
         try {
-            $loaded = $dom->loadXML($svgContent, LIBXML_NONET | LIBXML_NOENT);
+            $loaded = $dom->loadXML($svgContent, LIBXML_NONET);
+            if ($dom->doctype !== null) {
+                throw new InvalidArgumentException("Disallowed XML DOCTYPE declaration detected in SVG.");
+            }
             $root = $dom->documentElement;
             if (!$loaded || $root === null || strtolower($root->localName ?: $root->nodeName) !== 'svg') {
                 throw new InvalidArgumentException("Invalid or malformed SVG XML document.");

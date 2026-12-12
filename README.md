@@ -13,6 +13,7 @@ Dreambox Nexus is a 100% custom, ground-up PHP framework written with zero exter
 * **Interactive Cyber-Noir Observability HUD:** Real-time system telemetry cockpit at `/nexus/monitor` gated behind loopback IP allowlists and administrative RBAC.
 * **Cryptographic Tamper-Evident Audit Trail:** SHA-256 hash-chained compliance audit log ensuring non-repudiation and immutable transaction records.
 * **Military-Grade Cryptography:** AES-256-GCM AEAD authenticated encryption, Argon2id password hashing, and dynamic CSP Nonce lifecycle injection.
+* **Command Layer (keyboard-first UX):** Press `Ctrl/⌘ K` or `/` anywhere for a fuzzy-search command palette (pages, actions, and "on this page" section jumps), `g` + letter chords (e.g. `g u` → Users), a unified RBAC-grouped workspace rail for every admin console, and a hardened confirm dialog with type-to-confirm for destructive actions. Implemented in `js/nexus-command.js` with zero dependencies, no `innerHTML`/`eval`, same-origin-only navigation, and nonce-bound CSP-safe loading.
 * **Built-in Resilience Subsystems:** Sliding-window rate limiting, 5-strike account lockouts, SSRF-blocked outbound HTTP client, transactional migration runner, and CLI tooling via `php bin/nexus`.
 
 ---

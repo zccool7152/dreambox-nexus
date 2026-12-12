@@ -36,20 +36,34 @@ class Auth
             return $this->currentUser;
         }
 
-        // 1. Check Bearer Token Guard (Stateless API)
+        // 1. Check Bearer Token Guard (Stateless API — never fall back to session cookie if Bearer header sent)
         $bearer = $request->getBearerToken();
-        if ($bearer !== null && $this->db !== null && $this->db->isAlive()) {
+        if ($bearer !== null) {
+            // 1a. Scoped Nexus PM AI Agent Token (nxpm_...)
+            if (str_starts_with($bearer, \Nexus\Pm\AgentTokenService::TOKEN_PREFIX)) {
+                $agentService = new \Nexus\Pm\AgentTokenService(new \Nexus\Pm\AgentRepository($this->db));
+                $agentPrincipal = $agentService->authenticate($bearer);
+                if ($agentPrincipal !== null) {
+                    $this->currentUser = $agentPrincipal;
+                    return $this->currentUser;
+                }
+                return null;
+            }
+
+            if ($this->db === null || !$this->db->isAlive()) {
+                return null;
+            }
             $tokenHash = hash('sha256', $bearer);
             $tokenRow = null;
             try {
                 if (!$this->db->isSql()) {
                     $tokenRow = $this->db->mongoFindOne('cache_store', [
                         'cache_key' => 'token:' . $tokenHash,
-                        'expiration' => ['$gt' => time()]
+                        'expiration' => ['$gt' => time()],
                     ]);
                 } else {
                     $tokenRow = $this->db->fetch(
-                        "SELECT user_id FROM cache_store WHERE cache_key = ? AND expiration > ?",
+                        "SELECT cache_value FROM cache_store WHERE cache_key = ? AND expiration > ?",
                         ['token:' . $tokenHash, time()]
                     );
                 }
@@ -57,13 +71,27 @@ class Auth
                 $tokenRow = null;
             }
 
-            if ($tokenRow) {
-                $this->currentUser = [
-                    'id' => $tokenRow['user_id'],
-                    'guard' => 'bearer',
-                ];
-                return $this->currentUser;
+            if (!$tokenRow) {
+                return null;
             }
+
+            $tokenUserId = $tokenRow['user_id'] ?? null;
+            if ($tokenUserId === null && isset($tokenRow['cache_value'])) {
+                $decoded = json_decode((string)$tokenRow['cache_value'], true);
+                $tokenUserId = is_array($decoded) ? ($decoded['user_id'] ?? null) : (string)$tokenRow['cache_value'];
+            }
+            if (!is_string($tokenUserId) || $tokenUserId === '') {
+                return null;
+            }
+
+            $userRepo = new UserRepository($this->db, $this->hasher);
+            $fresh = $userRepo->findById($tokenUserId);
+            if ($fresh === null || ($fresh['status'] ?? '') !== 'active') {
+                return null;
+            }
+
+            $this->currentUser = array_merge(UserRepository::toPublicArray($fresh), ['guard' => 'bearer']);
+            return $this->currentUser;
         }
 
         // 2. Check Stateful Session Guard
@@ -71,6 +99,22 @@ class Auth
         $userId = $this->session->get('user_id');
 
         if ($userId !== null) {
+            if ($this->db !== null && $this->db->isAlive()) {
+                $userRepo = new UserRepository($this->db, $this->hasher);
+                $fresh = $userRepo->findById((string)$userId);
+                $sessVer = (int)($this->session->get('session_version') ?? 0);
+                if (
+                    $fresh === null
+                    || ($fresh['status'] ?? '') !== 'active'
+                    || $sessVer !== (int)($fresh['session_version'] ?? 1)
+                ) {
+                    $this->logout();
+                    return null;
+                }
+                $this->currentUser = array_merge(UserRepository::toPublicArray($fresh), ['guard' => 'session']);
+                return $this->currentUser;
+            }
+
             $this->currentUser = [
                 'id' => $userId,
                 'email' => $this->session->get('user_email', ''),
@@ -84,6 +128,7 @@ class Auth
                 'must_change_password' => !empty($this->session->get('must_change_password')),
                 'mail_access' => !empty($this->session->get('mail_access')),
                 'mailbox_address' => $this->session->get('mailbox_address'),
+                'session_version' => (int)($this->session->get('session_version') ?? 1),
                 'guard' => 'session',
             ];
             return $this->currentUser;
@@ -104,8 +149,15 @@ class Auth
         string $displayPreference = 'name',
         array $groups = [],
         bool $mailAccess = false,
-        ?string $mailboxAddress = null
+        ?string $mailboxAddress = null,
+        ?int $sessionVersion = null
     ): void {
+        if ($sessionVersion === null && $this->db !== null && $this->db->isAlive()) {
+            $fresh = (new UserRepository($this->db, $this->hasher))->findById($userId);
+            $sessionVersion = (int)($fresh['session_version'] ?? 1);
+        }
+        $resolvedVersion = max(1, (int)($sessionVersion ?? 1));
+
         $this->session->start();
         $this->session->regenerate();
         $this->session->set('user_id', $userId);
@@ -120,6 +172,7 @@ class Auth
         $this->session->set('user_groups', $groups);
         $this->session->set('mail_access', $mailAccess);
         $this->session->set('mailbox_address', $mailboxAddress);
+        $this->session->set('session_version', $resolvedVersion);
 
         $this->currentUser = [
             'id' => $userId,
@@ -134,7 +187,8 @@ class Auth
             'must_change_password' => $mustChangePassword,
             'mail_access' => $mailAccess,
             'mailbox_address' => $mailboxAddress,
-            'guard' => 'session'
+            'session_version' => $resolvedVersion,
+            'guard' => 'session',
         ];
     }
 

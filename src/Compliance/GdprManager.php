@@ -42,10 +42,22 @@ class GdprManager
                 'created_at' => $r['created_at'] ?? '',
             ], $rawLogs);
             $mfaRecord = $this->db->mongoFindOne('user_mfa', ['user_id' => $userId]);
+            $pmComments = $this->db->mongoFind('pm_comments', ['author_id' => $userId]);
+            $pmTasks = $this->db->mongoFind('pm_tasks', ['assignee_id' => $userId]);
+            $pmTimeEntries = $this->db->mongoFind('pm_time_entries', ['actor_id' => $userId]);
+            $pmNotifications = $this->db->mongoFind('pm_notifications', ['recipient_id' => $userId]);
         } else {
             $userConsents = $this->db->fetchAll("SELECT * FROM user_consents WHERE user_id = ?", [$userId]);
             $auditLogs = $this->db->fetchAll("SELECT id, action, resource, ip_address, created_at FROM audit_logs WHERE user_id = ?", [$userId]);
             $mfaRecord = $this->db->fetch("SELECT is_enabled, created_at FROM user_mfa WHERE user_id = ?", [$userId]);
+            $pmComments = [];
+            $pmTasks = [];
+            $pmTimeEntries = [];
+            $pmNotifications = [];
+            try { $pmComments = $this->db->fetchAll("SELECT id, project_id, task_id, body_raw, created_at FROM pm_comments WHERE author_id = ?", [$userId]); } catch (\Throwable) {}
+            try { $pmTasks = $this->db->fetchAll("SELECT id, project_id, task_key, title, status_slug, created_at FROM pm_tasks WHERE assignee_id = ? OR created_by = ?", [$userId, $userId]); } catch (\Throwable) {}
+            try { $pmTimeEntries = $this->db->fetchAll("SELECT id, project_id, task_id, minutes, logged_date, note FROM pm_time_entries WHERE actor_id = ?", [$userId]); } catch (\Throwable) {}
+            try { $pmNotifications = $this->db->fetchAll("SELECT id, project_id, event_type, title, created_at FROM pm_notifications WHERE recipient_id = ?", [$userId]); } catch (\Throwable) {}
         }
 
         $exportData = [
@@ -54,12 +66,19 @@ class GdprManager
             'mfa_status' => $mfaRecord ? ['is_enabled' => $mfaRecord['is_enabled'] ?? 0, 'created_at' => $mfaRecord['created_at'] ?? null] : ['is_enabled' => 0],
             'consents' => $userConsents,
             'audit_events' => $auditLogs,
+            'pm_data' => [
+                'comments' => $pmComments,
+                'tasks' => $pmTasks,
+                'time_entries' => $pmTimeEntries,
+                'notifications' => $pmNotifications,
+            ],
         ];
 
-        // 2. Persist to secure storage
+        // 2. Persist to non-predictable private storage path
         $safeId = preg_replace('/[^a-zA-Z0-9_-]/', '_', $userId);
-        $filename = "exports/gdpr_export_{$safeId}_" . time() . ".json";
-        $this->storage->put($filename, json_encode($exportData, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+        $token = bin2hex(random_bytes(8));
+        $filename = "exports/gdpr_export_{$safeId}_{$token}.json";
+        $this->storage->put($filename, json_encode($exportData, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), false);
 
         // 3. Record completed request
         if ($isMongo) {
@@ -81,19 +100,45 @@ class GdprManager
         return $exportData;
     }
 
-    public function eraseData(string $userId, bool $anonymizeAudit = true): bool
+    public function eraseData(string $userId, bool $anonymizeAudit = true, string $clientIp = '127.0.0.1', string $userAgent = 'Nexus-GDPR'): bool
     {
         $anonUserId = $this->anonymizer->anonymizeString($userId);
+        $anonEmail = $this->anonymizer->anonymizeEmail($userId);
+        $safeId = preg_replace('/[^a-zA-Z0-9_-]/', '_', $userId);
 
         if ($this->db->getDriver() === 'mongodb') {
             $this->db->mongoDelete('sessions', ['user_id' => $userId]);
             $this->db->mongoDelete('user_mfa', ['user_id' => $userId]);
+            $this->db->mongoDelete('mail_messages', ['owner_user_id' => $userId]);
+            $this->db->mongoDelete('mailboxes', ['user_id' => $userId]);
+            $this->db->mongoUpdate(
+                'users',
+                ['id' => $userId],
+                ['$set' => [
+                    'name' => $anonUserId,
+                    'email' => $anonEmail,
+                    'username' => strtolower($anonUserId),
+                    'password_hash' => null,
+                    'avatar_url' => '',
+                    'totp_secret' => null,
+                    'recovery_codes' => [],
+                    'is_2fa_enabled' => 0,
+                    'status' => 'erased',
+                    'session_version' => 999999,
+                ]]
+            );
             $this->db->mongoUpdate(
                 'user_consents',
                 ['user_id' => $userId],
                 ['$set' => ['status' => 'revoked', 'revoked_at' => gmdate('Y-m-d H:i:s')]],
                 ['multi' => true]
             );
+            // GDPR Art 17: Anonymize Nexus PM comments, tasks, time entries & purge personal notifications
+            $this->db->mongoUpdate('pm_comments', ['author_id' => $userId], ['$set' => ['author_id' => $anonUserId, 'body_raw' => '[REDACTED BY GDPR ERASURE]', 'body_html' => '<p>[REDACTED BY GDPR ERASURE]</p>']], ['multi' => true]);
+            $this->db->mongoUpdate('pm_tasks', ['assignee_id' => $userId], ['$set' => ['assignee_id' => null]], ['multi' => true]);
+            $this->db->mongoUpdate('pm_tasks', ['created_by' => $userId], ['$set' => ['created_by' => $anonUserId]], ['multi' => true]);
+            $this->db->mongoUpdate('pm_time_entries', ['actor_id' => $userId], ['$set' => ['actor_id' => $anonUserId, 'note' => '[REDACTED]']], ['multi' => true]);
+            $this->db->mongoDelete('pm_notifications', ['recipient_id' => $userId]);
             $this->db->mongoInsert('gdpr_requests', [
                 'user_id' => $anonUserId,
                 'type' => 'erase',
@@ -102,17 +147,24 @@ class GdprManager
                 'completed_at' => gmdate('Y-m-d H:i:s'),
             ]);
         } else {
-            $this->db->transaction(function (Database $db) use ($userId, $anonUserId): bool {
-                // 1. Remove active sessions
+            $this->db->transaction(function (Database $db) use ($userId, $anonUserId, $anonEmail): bool {
                 $db->execute("DELETE FROM sessions WHERE user_id = ?", [$userId]);
-
-                // 2. Remove MFA credentials
                 $db->execute("DELETE FROM user_mfa WHERE user_id = ?", [$userId]);
-
-                // 3. Mark consents as revoked
+                try {
+                    $db->execute("DELETE FROM mail_messages WHERE owner_user_id = ?", [$userId]);
+                    $db->execute("DELETE FROM mailboxes WHERE user_id = ?", [$userId]);
+                } catch (\Throwable) {}
+                $db->execute(
+                    "UPDATE users SET name = ?, email = ?, password_hash = NULL, avatar_url = '', is_2fa_enabled = 0, status = 'erased' WHERE id = ?",
+                    [$anonUserId, $anonEmail, $userId]
+                );
                 $db->execute("UPDATE user_consents SET status = 'revoked', revoked_at = CURRENT_TIMESTAMP WHERE user_id = ?", [$userId]);
-
-                // 4. Log completed request under anonymized subject identifier
+                // GDPR Art 17: Anonymize Nexus PM records cleanly without failing if PM tables are absent
+                try { $db->execute("UPDATE pm_comments SET author_id = ?, body_raw = '[REDACTED BY GDPR ERASURE]', body_html = '<p>[REDACTED BY GDPR ERASURE]</p>' WHERE author_id = ?", [$anonUserId, $userId]); } catch (\Throwable) {}
+                try { $db->execute("UPDATE pm_tasks SET assignee_id = NULL WHERE assignee_id = ?", [$userId]); } catch (\Throwable) {}
+                try { $db->execute("UPDATE pm_tasks SET created_by = ? WHERE created_by = ?", [$anonUserId, $userId]); } catch (\Throwable) {}
+                try { $db->execute("UPDATE pm_time_entries SET actor_id = ?, note = '[REDACTED]' WHERE actor_id = ?", [$anonUserId, $userId]); } catch (\Throwable) {}
+                try { $db->execute("DELETE FROM pm_notifications WHERE recipient_id = ?", [$userId]); } catch (\Throwable) {}
                 $db->execute(
                     "INSERT INTO gdpr_requests (user_id, type, status, completed_at) VALUES (?, 'erase', 'completed', CURRENT_TIMESTAMP)",
                     [$anonUserId]
@@ -122,6 +174,14 @@ class GdprManager
             });
         }
 
+        // Remove prior GDPR export bundles belonging to this subject
+        try {
+            $exportGlob = $this->storage->getPrivatePath() . '/exports/gdpr_export_' . $safeId . '_*.json';
+            foreach (glob($exportGlob) ?: [] as $exportFile) {
+                $this->storage->delete('exports/' . basename($exportFile), false);
+            }
+        } catch (\Throwable) {}
+
         // Preserve append-only audit hash chain by appending an immutable erasure event instead of mutating prior records
         if ($anonymizeAudit) {
             (new AuditLogger($this->db))->log(
@@ -130,8 +190,8 @@ class GdprManager
                 'GDPR_ERASURE',
                 'users',
                 $anonUserId,
-                '127.0.0.1',
-                'Nexus-GDPR',
+                $clientIp,
+                $userAgent,
                 null,
                 ['pseudonymized_subject' => $anonUserId, 'erased_at' => gmdate('Y-m-d\TH:i:s\Z')]
             );

@@ -69,9 +69,9 @@ class Csrf implements MiddlewareInterface
         return hash_equals($expectedHmac, $hmac);
     }
 
-    public function verifyRequest(Request $request, string $sessionId = ''): bool
+    public function verifyRequest(Request $request, string $sessionId = '', bool $allowBearerBypass = false): bool
     {
-        if ($request->getBearerToken() !== null) {
+        if ($allowBearerBypass && $request->getBearerToken() !== null) {
             return true;
         }
 

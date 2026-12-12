@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="180" height="156" viewBox="0 0 180 156">
+  <defs>
+    <linearGradient id="cardSky" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0ea5e9" stop-opacity="0.065"/>
+      <stop offset="100%" stop-color="#0284c7" stop-opacity="0.015"/>
+    </linearGradient>
+    <linearGradient id="cardIndigo" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1d4ed8" stop-opacity="0.048"/>
+      <stop offset="100%" stop-color="#0369a1" stop-opacity="0.01"/>
+    </linearGradient>
+    <linearGradient id="cardMint" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#059669" stop-opacity="0.055"/>
+      <stop offset="100%" stop-color="#0284c7" stop-opacity="0.012"/>
+    </linearGradient>
+    <linearGradient id="cardSheen" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#0ea5e9" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Subtle diagonal translucent prism facets (45x39 fine hex lattice, 4x4 seamless) -->
+  <!-- (22.5, 26) Sky facet -->
+  <polygon points="22.5,0 45,13 45,39 22.5,52 0,39 0,13" fill="url(#cardSky)"/>
+  <polygon points="22.5,0 45,13 22.5,26 0,13" fill="url(#cardSheen)"/>
+
+  <!-- (67.5, 26) Indigo facet -->
+  <polygon points="67.5,0 90,13 90,39 67.5,52 45,39 45,13" fill="url(#cardIndigo)"/>
+
+  <!-- (90, 65) Emerald prism facet + inner frame -->
+  <polygon points="90,39 112.5,52 112.5,78 90,91 67.5,78 67.5,52" fill="url(#cardMint)"/>
+  <polygon points="90,47.32 105.3,56.16 105.3,73.84 90,82.68 74.7,73.84 74.7,56.16" fill="none" stroke="#059669" stroke-opacity="0.11" stroke-width="0.7"/>
+
+  <!-- (112.5, 104) Sky-Ocean prism facet + inner frame -->
+  <polygon points="112.5,78 135,91 135,117 112.5,130 90,117 90,91" fill="url(#cardSky)"/>
+  <polygon points="112.5,78 135,91 112.5,104 90,91" fill="url(#cardSheen)"/>
+  <polygon points="112.5,86.32 127.8,95.16 127.8,112.84 112.5,121.68 97.2,112.84 97.2,95.16" fill="none" stroke="#0ea5e9" stroke-opacity="0.12" stroke-width="0.7"/>
+
+  <!-- (135, 143) wrapped across y=156 / y=0 Emerald-Indigo facet -->
+  <polygon points="135,117 157.5,130 157.5,156 135,169 112.5,156 112.5,130" fill="url(#cardMint)"/>
+  <polygon points="135,-39 157.5,-26 157.5,0 135,13 112.5,0 112.5,-26" fill="url(#cardMint)"/>
+
+  <!-- (0, 65) & (180, 65) wrapped across x=0 / x=180 Soft Indigo facet -->
+  <polygon points="0,39 22.5,52 22.5,78 0,91 -22.5,78 -22.5,52" fill="url(#cardIndigo)"/>
+  <polygon points="180,39 202.5,52 202.5,78 180,91 157.5,78 157.5,52" fill="url(#cardIndigo)"/>
+
+  <!-- Fine architectural honeycomb wireframe (mathematically seamless 4x4 lattice) -->
+  <path d="M0 13 L22.5 0 L45 13 L67.5 0 L90 13 L112.5 0 L135 13 L157.5 0 L180 13
+           M0 13 L0 39 M45 13 L45 39 M90 13 L90 39 M135 13 L135 39 M180 13 L180 39
+           M0 39 L22.5 52 L45 39 L67.5 52 L90 39 L112.5 52 L135 39 L157.5 52 L180 39
+           M22.5 52 L22.5 78 M67.5 52 L67.5 78 M112.5 52 L112.5 78 M157.5 52 L157.5 78
+           M0 91 L22.5 78 L45 91 L67.5 78 L90 91 L112.5 78 L135 91 L157.5 78 L180 91
+           M0 91 L0 117 M45 91 L45 117 M90 91 L90 117 M135 91 L135 117 M180 91 L180 117
+           M0 117 L22.5 130 L45 117 L67.5 130 L90 117 L112.5 130 L135 117 L157.5 130 L180 117
+           M22.5 130 L22.5 156 M67.5 130 L67.5 156 M112.5 130 L112.5 156 M157.5 130 L157.5 156
+           M22.5 -26 L22.5 0 M67.5 -26 L67.5 0 M112.5 -26 L112.5 0 M157.5 -26 L157.5 0
+           M0 169 L22.5 156 L45 169 L67.5 156 L90 169 L112.5 156 L135 169 L157.5 156 L180 169"
+        fill="none" stroke="#0369a1" stroke-opacity="0.072" stroke-width="0.75" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Micro-dots at key honeycomb intersections (seam-wrapped) -->
+  <circle cx="22.5" cy="0" r="1.05" fill="#0369a1" fill-opacity="0.15"/>
+  <circle cx="22.5" cy="156" r="1.05" fill="#0369a1" fill-opacity="0.15"/>
+  <circle cx="45" cy="39" r="1.0" fill="#0ea5e9" fill-opacity="0.17"/>
+  <circle cx="90" cy="91" r="1.1" fill="#059669" fill-opacity="0.16"/>
+  <circle cx="112.5" cy="78" r="1.0" fill="#0369a1" fill-opacity="0.15"/>
+  <circle cx="135" cy="117" r="1.05" fill="#1d4ed8" fill-opacity="0.14"/>
+  <circle cx="0" cy="91" r="1.0" fill="#0284c7" fill-opacity="0.15"/>
+  <circle cx="180" cy="91" r="1.0" fill="#0284c7" fill-opacity="0.15"/>
+</svg>

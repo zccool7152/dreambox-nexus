@@ -3,7 +3,8 @@ declare(strict_types=1);
 
 namespace Nexus\Auth;
 
-use Nexus\Crypto\Aead;
+use Nexus\Core\Env;
+use Nexus\Crypto\Crypto;
 use Nexus\Crypto\Hasher;
 use Nexus\Database\Database;
 use RuntimeException;
@@ -12,15 +13,14 @@ class UserRepository
 {
     private ?Database $db;
     private Hasher $hasher;
-    private ?Aead $crypto;
+    private ?Crypto $crypto;
     private static array $memoryStore = [];
 
-    public function __construct(?Database $db = null, ?Hasher $hasher = null, ?Aead $crypto = null)
+    public function __construct(?Database $db = null, ?Hasher $hasher = null, ?Crypto $crypto = null)
     {
         $this->db = $db;
         $this->hasher = $hasher ?? new Hasher();
         $this->crypto = $crypto;
-        $this->ensureDefaultAdmin();
     }
 
     public function isMongo(): bool
@@ -52,8 +52,7 @@ class UserRepository
             return $this->normalizeUser(self::$memoryStore[$id]);
         }
 
-        $fallback = $this->getFallbackMemoryUser($id);
-        return $fallback ? $this->normalizeUser($fallback) : null;
+        return null;
     }
 
     public function findByEmail(string $email): ?array
@@ -80,8 +79,7 @@ class UserRepository
             }
         }
 
-        $fallback = $this->getFallbackMemoryUserByEmail($email);
-        return $fallback ? $this->normalizeUser($fallback) : null;
+        return null;
     }
 
     public function findByUsername(string $username): ?array
@@ -106,11 +104,6 @@ class UserRepository
             if (($mUser['username'] ?? '') === $username) {
                 return $this->normalizeUser($mUser);
             }
-        }
-
-        if (strpos($username, '@') === false && ($username === 'nexus_admin' || $username === 'admin')) {
-            $fallback = $this->getFallbackMemoryUser('usr_admin_tim');
-            return $fallback ? $this->normalizeUser($fallback) : null;
         }
 
         return null;
@@ -159,7 +152,7 @@ class UserRepository
             return $users;
         }
 
-        $users = ['usr_admin_tim' => $this->normalizeUser($this->getFallbackMemoryUser('usr_admin_tim'))];
+        $users = [];
         foreach (self::$memoryStore as $mId => $mUser) {
             $users[$mId] = $this->normalizeUser($mUser);
         }
@@ -197,8 +190,12 @@ class UserRepository
             $passwordHash = $data['password_hash'];
         }
 
-        $totpSecret = $data['totp_secret'] ?? null;
-        $recoveryCodes = $data['recovery_codes'] ?? [];
+        $rawTotpSecret = isset($data['totp_secret']) && is_string($data['totp_secret']) && $data['totp_secret'] !== ''
+            ? $this->encryptTotpSecret($data['totp_secret'], $id)
+            : null;
+        $rawRecoveryCodes = $this->hashRecoveryCodes((array)($data['recovery_codes'] ?? []));
+        $lastUsedTimestep = (int)($data['last_used_timestep'] ?? 0);
+        $sessionVersion = max(1, (int)($data['session_version'] ?? 1));
 
         if ($this->isMongo()) {
             $doc = [
@@ -216,8 +213,10 @@ class UserRepository
                 'mailbox_address' => $mailboxAddress,
                 'is_2fa_enabled' => $is2fa,
                 'must_change_password' => $mustChange,
-                'totp_secret' => $totpSecret,
-                'recovery_codes' => $recoveryCodes,
+                'totp_secret' => $rawTotpSecret,
+                'recovery_codes' => $rawRecoveryCodes,
+                'last_used_timestep' => $lastUsedTimestep,
+                'session_version' => $sessionVersion,
                 'roles' => $roles,
                 'groups' => $groups,
                 'created_at' => date('Y-m-d H:i:s'),
@@ -234,14 +233,13 @@ class UserRepository
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 [$id, $email, $name, $username, $displayPreference, $passwordHash, $provider, $providerId, $data['avatar_url'] ?? '', $status, $is2fa, $mustChange]
             );
+            try {
+                $this->db->execute("UPDATE users SET session_version = ? WHERE id = ?", [$sessionVersion, $id]);
+            } catch (\Throwable) {}
 
             // Save MFA table record if secret exists
-            if ($totpSecret !== null) {
-                $this->db->execute(
-                    "INSERT INTO user_mfa (user_id, totp_secret, recovery_codes, is_enabled) VALUES (?, ?, ?, ?)
-                     ON DUPLICATE KEY UPDATE totp_secret = VALUES(totp_secret), recovery_codes = VALUES(recovery_codes), is_enabled = VALUES(is_enabled)",
-                    [$id, $totpSecret, json_encode($recoveryCodes), $is2fa]
-                );
+            if ($rawTotpSecret !== null) {
+                $this->syncSqlMfa($id, $rawTotpSecret, $rawRecoveryCodes, $is2fa, $lastUsedTimestep);
             }
 
             // Sync roles
@@ -276,8 +274,10 @@ class UserRepository
             'mailbox_address' => $mailboxAddress,
             'is_2fa_enabled' => $is2fa,
             'must_change_password' => $mustChange,
-            'totp_secret' => $totpSecret,
-            'recovery_codes' => $recoveryCodes,
+            'totp_secret' => $rawTotpSecret,
+            'recovery_codes' => $rawRecoveryCodes,
+            'last_used_timestep' => $lastUsedTimestep,
+            'session_version' => $sessionVersion,
             'roles' => $roles,
             'groups' => $groups,
             'created_at' => date('Y-m-d H:i:s'),
@@ -291,6 +291,15 @@ class UserRepository
     public function update(string $id, array $fields): bool
     {
         $fields['updated_at'] = date('Y-m-d H:i:s');
+
+        if (array_key_exists('totp_secret', $fields)) {
+            $fields['totp_secret'] = is_string($fields['totp_secret']) && $fields['totp_secret'] !== ''
+                ? $this->encryptTotpSecret($fields['totp_secret'], $id)
+                : null;
+        }
+        if (array_key_exists('recovery_codes', $fields) && is_array($fields['recovery_codes'])) {
+            $fields['recovery_codes'] = $this->hashRecoveryCodes($fields['recovery_codes']);
+        }
 
         $overlayPatch = [];
         if (array_key_exists('mail_access', $fields)) {
@@ -317,7 +326,7 @@ class UserRepository
         }
 
         if ($this->db !== null && $this->db->isAlive()) {
-            $allowed = ['name', 'status', 'is_2fa_enabled', 'password_hash', 'avatar_url', 'must_change_password', 'username', 'display_preference'];
+            $allowed = ['name', 'status', 'is_2fa_enabled', 'password_hash', 'avatar_url', 'must_change_password', 'username', 'display_preference', 'session_version'];
             $sets = [];
             $params = [];
             foreach ($allowed as $f) {
@@ -328,7 +337,33 @@ class UserRepository
             }
             if (!empty($sets)) {
                 $params[] = $id;
-                $this->db->execute("UPDATE users SET " . implode(', ', $sets) . " WHERE id = ?", $params);
+                try {
+                    $this->db->execute("UPDATE users SET " . implode(', ', $sets) . " WHERE id = ?", $params);
+                } catch (\Throwable) {
+                    // Graceful retry without session_version if migration not yet run
+                    $sets = [];
+                    $params = [];
+                    foreach (array_diff($allowed, ['session_version']) as $f) {
+                        if (array_key_exists($f, $fields)) {
+                            $sets[] = "{$f} = ?";
+                            $params[] = $fields[$f];
+                        }
+                    }
+                    if (!empty($sets)) {
+                        $params[] = $id;
+                        $this->db->execute("UPDATE users SET " . implode(', ', $sets) . " WHERE id = ?", $params);
+                    }
+                }
+            }
+
+            if (array_key_exists('totp_secret', $fields) || array_key_exists('recovery_codes', $fields) || array_key_exists('is_2fa_enabled', $fields) || array_key_exists('last_used_timestep', $fields)) {
+                $this->syncSqlMfa(
+                    $id,
+                    array_key_exists('totp_secret', $fields) ? $fields['totp_secret'] : false,
+                    array_key_exists('recovery_codes', $fields) ? $fields['recovery_codes'] : null,
+                    array_key_exists('is_2fa_enabled', $fields) ? (!empty($fields['is_2fa_enabled']) ? 1 : 0) : null,
+                    array_key_exists('last_used_timestep', $fields) ? (int)$fields['last_used_timestep'] : null
+                );
             }
 
             if (!empty($overlayPatch)) {
@@ -414,6 +449,21 @@ class UserRepository
             ? $overlay['mailbox_address']
             : ($u['mailbox_address'] ?? null);
 
+        $rawTotp = $u['totp_secret'] ?? null;
+        $rawRec = is_array($u['recovery_codes'] ?? null) ? $u['recovery_codes'] : (json_decode($u['recovery_codes'] ?? '[]', true) ?: []);
+        $lastStep = (int)($u['last_used_timestep'] ?? 0);
+
+        if ($this->db !== null && $this->db->isSql() && $this->db->isAlive() && $rawTotp === null && !empty($u['is_2fa_enabled'])) {
+            try {
+                $mfaRow = $this->db->fetch("SELECT totp_secret, recovery_codes, last_used_timestamp FROM user_mfa WHERE user_id = ?", [$id]);
+                if ($mfaRow) {
+                    $rawTotp = $mfaRow['totp_secret'] ?? null;
+                    $rawRec = json_decode((string)($mfaRow['recovery_codes'] ?? '[]'), true) ?: [];
+                    $lastStep = (int)($mfaRow['last_used_timestamp'] ?? 0);
+                }
+            } catch (\Throwable) {}
+        }
+
         return [
             'id' => $id,
             'email' => (string)($u['email'] ?? ''),
@@ -429,12 +479,68 @@ class UserRepository
             'mailbox_address' => is_string($mailboxAddress) && $mailboxAddress !== '' ? strtolower($mailboxAddress) : null,
             'is_2fa_enabled' => !empty($u['is_2fa_enabled']),
             'must_change_password' => !empty($u['must_change_password']),
-            'totp_secret' => $u['totp_secret'] ?? null,
-            'recovery_codes' => is_array($u['recovery_codes'] ?? null) ? $u['recovery_codes'] : (json_decode($u['recovery_codes'] ?? '[]', true) ?: []),
+            'session_version' => max(1, (int)($u['session_version'] ?? 1)),
+            'totp_secret' => is_string($rawTotp) && $rawTotp !== '' ? $this->decryptTotpSecret($rawTotp, $id) : null,
+            'recovery_codes' => $rawRec,
+            'last_used_timestep' => $lastStep,
             'roles' => $roles,
             'groups' => is_array($u['groups'] ?? null) ? $u['groups'] : [],
             'created_at' => (string)($u['created_at'] ?? date('Y-m-d H:i:s')),
         ];
+    }
+
+    /**
+     * Strip sensitive credential, MFA, and hash material before API serialization or audit logging.
+     */
+    public static function toPublicArray(array $user): array
+    {
+        unset(
+            $user['password_hash'],
+            $user['totp_secret'],
+            $user['recovery_codes'],
+            $user['last_used_timestep']
+        );
+        return $user;
+    }
+
+    public function incrementSessionVersion(string $id): int
+    {
+        $existing = $this->findById($id);
+        $next = max(1, (int)($existing['session_version'] ?? 1)) + 1;
+        $this->update($id, ['session_version' => $next]);
+        return $next;
+    }
+
+    public function verifyRecoveryCode(string $userId, string $submittedCode, array $storedCodes): ?array
+    {
+        $trimmed = trim($submittedCode);
+        if ($trimmed === '' || empty($storedCodes)) {
+            return null;
+        }
+        $expectedHmac = 'hmac:' . hash_hmac('sha256', $trimmed, $this->getMfaHmacKey());
+
+        $matchedIndex = null;
+        foreach ($storedCodes as $idx => $entry) {
+            if (!is_string($entry) || $entry === '') {
+                continue;
+            }
+            if (str_starts_with($entry, 'hmac:')) {
+                if (hash_equals($entry, $expectedHmac)) {
+                    $matchedIndex = $idx;
+                    break;
+                }
+            } elseif (hash_equals($entry, $trimmed)) {
+                $matchedIndex = $idx;
+                break;
+            }
+        }
+
+        if ($matchedIndex === null) {
+            return null;
+        }
+
+        unset($storedCodes[$matchedIndex]);
+        return array_values($storedCodes);
     }
 
     private function mailOverlayPath(): string
@@ -460,8 +566,17 @@ class UserRepository
 
         $uid = function_exists('posix_geteuid') ? (string)posix_geteuid() : 'default';
         $fallbackDir = rtrim(sys_get_temp_dir(), '/') . '/nexus_mail_' . $uid;
+        if (is_link($fallbackDir)) {
+            throw new RuntimeException('Insecure symlink detected in fallback mail overlay directory.');
+        }
         if (!is_dir($fallbackDir)) {
             @mkdir($fallbackDir, 0700, true);
+        }
+        if (function_exists('posix_geteuid')) {
+            $owner = @fileowner($fallbackDir);
+            if ($owner !== false && $owner !== posix_geteuid()) {
+                throw new RuntimeException('Fallback mail overlay directory is not owned by the current process user.');
+            }
         }
         @chmod($fallbackDir, 0700);
         return $fallbackDir . '/user_mail_permissions.json';
@@ -572,59 +687,106 @@ class UserRepository
         return array_column($rows, 'name');
     }
 
-    private function ensureDefaultAdmin(): void
+    private function resolveMfaCrypto(): ?Crypto
     {
-        $adminEmail = 'admin@nexus.local';
-        $admin = $this->findByEmail($adminEmail);
-        if ($admin === null) {
-            $this->create([
-                'id' => 'usr_admin_tim',
-                'email' => $adminEmail,
-                'name' => 'Timothy Dunn',
-                'username' => 'nexus_admin',
-                'password' => '123qweasd',
-                'auth_provider' => 'email',
-                'status' => 'active',
-                'roles' => ['SuperAdmin'],
-                'groups' => ['SecOps'],
-                'is_2fa_enabled' => false,
-                'must_change_password' => true,
-            ]);
+        if ($this->crypto !== null) {
+            return $this->crypto;
+        }
+        $appKey = trim((string)Env::get('APP_KEY', ''));
+        if ($appKey === '') {
+            return null;
+        }
+        try {
+            return Crypto::fromMasterKey($appKey, 'nexus-mfa-v1');
+        } catch (\Throwable) {
+            return null;
         }
     }
 
-    private function getFallbackMemoryUser(string $id): ?array
+    private function getMfaHmacKey(): string
     {
-        if ($id === 'usr_admin_tim' || $id === 'usr_admin_001') {
-            return [
-                'id' => 'usr_admin_tim',
-                'email' => 'admin@nexus.local',
-                'name' => 'Timothy Dunn',
-                'username' => 'nexus_admin',
-                'display_preference' => 'name',
-                'password_hash' => $this->hasher->hash('123qweasd'),
-                'auth_provider' => 'email',
-                'provider_id' => null,
-                'avatar_url' => '',
-                'status' => 'active',
-                'is_2fa_enabled' => false,
-                'must_change_password' => true,
-                'totp_secret' => null,
-                'recovery_codes' => [],
-                'roles' => ['SuperAdmin'],
-                'groups' => ['SecOps'],
-                'created_at' => '2026-11-09 00:00:00',
-            ];
+        $appKey = trim((string)Env::get('APP_KEY', ''));
+        if ($appKey !== '') {
+            try {
+                return Crypto::deriveSubkey($appKey, 'nexus-mfa-recovery-v1', 32);
+            } catch (\Throwable) {}
         }
-        return null;
+        return hash('sha256', __FILE__ . '|recovery-fallback', true);
     }
 
-    private function getFallbackMemoryUserByEmail(string $email): ?array
+    private function encryptTotpSecret(string $secret, string $userId): string
     {
-        $email = strtolower(trim($email));
-        if ($email === 'admin@nexus.local') {
-            return $this->getFallbackMemoryUser('usr_admin_tim');
+        if (str_starts_with($secret, 'enc:v1:')) {
+            return $secret;
         }
-        return null;
+        $crypto = $this->resolveMfaCrypto();
+        if ($crypto === null) {
+            return $secret;
+        }
+        return 'enc:v1:' . $crypto->encrypt($secret, 'mfa:totp|' . $userId);
+    }
+
+    private function decryptTotpSecret(string $stored, string $userId): ?string
+    {
+        if (!str_starts_with($stored, 'enc:v1:')) {
+            return $stored;
+        }
+        $crypto = $this->resolveMfaCrypto();
+        if ($crypto === null) {
+            return null;
+        }
+        try {
+            return $crypto->decrypt(substr($stored, 7), 'mfa:totp|' . $userId);
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    private function hashRecoveryCodes(array $codes): array
+    {
+        $key = $this->getMfaHmacKey();
+        $out = [];
+        foreach ($codes as $c) {
+            if (!is_string($c) || $c === '') {
+                continue;
+            }
+            $out[] = str_starts_with($c, 'hmac:') ? $c : ('hmac:' . hash_hmac('sha256', $c, $key));
+        }
+        return $out;
+    }
+
+    private function syncSqlMfa(
+        string $userId,
+        string|bool|null $totpSecret,
+        ?array $recoveryCodes,
+        ?int $isEnabled,
+        ?int $lastUsedTimestep
+    ): void {
+        if ($this->db === null || !$this->db->isAlive() || !$this->db->isSql()) {
+            return;
+        }
+        try {
+            $existing = $this->db->fetch("SELECT totp_secret, recovery_codes, is_enabled, last_used_timestamp FROM user_mfa WHERE user_id = ?", [$userId]);
+            if ($totpSecret === null) {
+                $this->db->execute("DELETE FROM user_mfa WHERE user_id = ?", [$userId]);
+                return;
+            }
+            $secVal = $totpSecret === false ? ($existing['totp_secret'] ?? '') : (string)$totpSecret;
+            $recVal = $recoveryCodes !== null ? json_encode($recoveryCodes) : ($existing['recovery_codes'] ?? '[]');
+            $enVal = $isEnabled !== null ? $isEnabled : (int)($existing['is_enabled'] ?? 1);
+            $stepVal = $lastUsedTimestep !== null ? $lastUsedTimestep : (int)($existing['last_used_timestamp'] ?? 0);
+
+            if ($existing) {
+                $this->db->execute(
+                    "UPDATE user_mfa SET totp_secret = ?, recovery_codes = ?, is_enabled = ?, last_used_timestamp = ? WHERE user_id = ?",
+                    [$secVal, $recVal, $enVal, $stepVal, $userId]
+                );
+            } elseif ($secVal !== '') {
+                $this->db->execute(
+                    "INSERT INTO user_mfa (user_id, totp_secret, recovery_codes, is_enabled, last_used_timestamp) VALUES (?, ?, ?, ?, ?)",
+                    [$userId, $secVal, $recVal, $enVal, $stepVal]
+                );
+            }
+        } catch (\Throwable) {}
     }
 }
