@@ -9,6 +9,7 @@ use Nexus\Core\Request;
 use Nexus\Core\Response;
 use Nexus\Database\Database;
 use Nexus\Events\AuditLogger;
+use Nexus\Git\GitUrlValidator;
 use Nexus\Pm\ActivityService;
 use Nexus\Pm\AgentRepository;
 use Nexus\Pm\CollaborationRepository;
@@ -347,6 +348,13 @@ class McpServerController
                 throw new \InvalidArgumentException("Invalid status_slug for this project.", 422);
             }
         }
+        if (isset($args['git_branch']) && trim((string)$args['git_branch']) !== '') {
+            $safeBranch = GitUrlValidator::validateRef((string)$args['git_branch']);
+            $meta = is_array($args['metadata'] ?? null) ? $args['metadata'] : [];
+            $meta['git_branch'] = $safeBranch;
+            $args['metadata'] = $meta;
+            $args['git_branch'] = $safeBranch;
+        }
         $task = $this->taskRepo->create($projectId, (string)$project['project_key'], $args, (string)$user['id']);
         $this->activity->record(
             $projectId,
@@ -384,6 +392,10 @@ class McpServerController
             if ($validSlugs !== [] && !in_array(trim((string)$args['status_slug']), $validSlugs, true)) {
                 throw new \InvalidArgumentException("Invalid status_slug for this project.", 422);
             }
+        }
+        if (array_key_exists('git_branch', $args)) {
+            $rawBranch = trim((string)($args['git_branch'] ?? ''));
+            $args['git_branch'] = $rawBranch !== '' ? GitUrlValidator::validateRef($rawBranch) : '';
         }
         $expectedVer = isset($args['version']) && is_numeric($args['version']) ? (int)$args['version'] : null;
         $updated = $this->taskRepo->update($taskId, $args, $expectedVer);
@@ -604,8 +616,8 @@ class McpServerController
             ['name' => 'pm_get_task_context', 'description' => 'Fetch a single-call nexus.pm.context.v1 Context Pack for a task.', 'inputSchema' => ['type' => 'object', 'required' => ['task_id'], 'properties' => ['task_id' => ['type' => 'string']]]],
             ['name' => 'pm_claim_task', 'description' => 'Atomically acquire an exclusive lease on a task.', 'inputSchema' => ['type' => 'object', 'required' => ['task_id'], 'properties' => ['task_id' => ['type' => 'string'], 'lease_seconds' => ['type' => 'integer']]]],
             ['name' => 'pm_release_task', 'description' => 'Release an active task lease with an optional structured handoff summary.', 'inputSchema' => ['type' => 'object', 'required' => ['task_id'], 'properties' => ['task_id' => ['type' => 'string'], 'summary' => ['type' => 'string'], 'next_steps' => ['type' => 'string']]]],
-            ['name' => 'pm_create_task', 'description' => 'Create a new work item inside a project.', 'inputSchema' => ['type' => 'object', 'required' => ['project_id', 'title'], 'properties' => ['project_id' => ['type' => 'string'], 'title' => ['type' => 'string'], 'description' => ['type' => 'string'], 'acceptance_criteria' => ['type' => 'string'], 'status_slug' => ['type' => 'string'], 'priority' => ['type' => 'string'], 'item_type' => ['type' => 'string'], 'story_points' => ['type' => 'integer'], 'due_date' => ['type' => 'string'], 'labels' => ['type' => 'array', 'items' => ['type' => 'string']], 'assignee_id' => ['type' => 'string'], 'parent_id' => ['type' => 'string'], 'sprint_id' => ['type' => 'string']]]],
-            ['name' => 'pm_update_task', 'description' => 'Update a work item status, priority, or fields.', 'inputSchema' => ['type' => 'object', 'required' => ['task_id'], 'properties' => ['task_id' => ['type' => 'string'], 'title' => ['type' => 'string'], 'description' => ['type' => 'string'], 'acceptance_criteria' => ['type' => 'string'], 'status_slug' => ['type' => 'string'], 'priority' => ['type' => 'string'], 'item_type' => ['type' => 'string'], 'story_points' => ['type' => 'integer'], 'due_date' => ['type' => 'string'], 'labels' => ['type' => 'array', 'items' => ['type' => 'string']], 'assignee_id' => ['type' => 'string'], 'parent_id' => ['type' => 'string'], 'sprint_id' => ['type' => 'string'], 'version' => ['type' => 'integer']]]],
+            ['name' => 'pm_create_task', 'description' => 'Create a new work item inside a project.', 'inputSchema' => ['type' => 'object', 'required' => ['project_id', 'title'], 'properties' => ['project_id' => ['type' => 'string'], 'title' => ['type' => 'string'], 'description' => ['type' => 'string'], 'acceptance_criteria' => ['type' => 'string'], 'status_slug' => ['type' => 'string'], 'priority' => ['type' => 'string'], 'item_type' => ['type' => 'string'], 'story_points' => ['type' => 'integer'], 'due_date' => ['type' => 'string'], 'labels' => ['type' => 'array', 'items' => ['type' => 'string']], 'assignee_id' => ['type' => 'string'], 'parent_id' => ['type' => 'string'], 'sprint_id' => ['type' => 'string'], 'git_branch' => ['type' => 'string']]]],
+            ['name' => 'pm_update_task', 'description' => 'Update a work item status, priority, or fields.', 'inputSchema' => ['type' => 'object', 'required' => ['task_id'], 'properties' => ['task_id' => ['type' => 'string'], 'title' => ['type' => 'string'], 'description' => ['type' => 'string'], 'acceptance_criteria' => ['type' => 'string'], 'status_slug' => ['type' => 'string'], 'priority' => ['type' => 'string'], 'item_type' => ['type' => 'string'], 'story_points' => ['type' => 'integer'], 'due_date' => ['type' => 'string'], 'labels' => ['type' => 'array', 'items' => ['type' => 'string']], 'assignee_id' => ['type' => 'string'], 'parent_id' => ['type' => 'string'], 'sprint_id' => ['type' => 'string'], 'git_branch' => ['type' => 'string'], 'version' => ['type' => 'integer']]]],
             ['name' => 'pm_post_comment', 'description' => 'Post an XSS-safe Markdown comment with @mentions on a task.', 'inputSchema' => ['type' => 'object', 'required' => ['task_id', 'body'], 'properties' => ['task_id' => ['type' => 'string'], 'body' => ['type' => 'string']]]],
             ['name' => 'pm_log_time', 'description' => 'Log billable or non-billable time minutes against a task.', 'inputSchema' => ['type' => 'object', 'required' => ['task_id', 'minutes'], 'properties' => ['task_id' => ['type' => 'string'], 'minutes' => ['type' => 'integer'], 'billable' => ['type' => 'boolean'], 'note' => ['type' => 'string']]]],
             ['name' => 'pm_log_agent_usage', 'description' => 'Record AI agent LLM token consumption and USD cost on a task.', 'inputSchema' => ['type' => 'object', 'required' => ['task_id', 'model'], 'properties' => ['task_id' => ['type' => 'string'], 'model' => ['type' => 'string'], 'prompt_tokens' => ['type' => 'integer'], 'completion_tokens' => ['type' => 'integer'], 'cost_usd' => ['type' => 'number']]]],
