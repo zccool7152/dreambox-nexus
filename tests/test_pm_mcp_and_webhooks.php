@@ -227,6 +227,29 @@ $assert(
     && ($handoffs[0]['next_steps'] ?? '') === 'Review PR and merge into main.'
 );
 
+// 3c. MCP tools/call: git_branch persistence & validation on pm_create_task and pm_update_task
+$createdWithBranch = json_decode((string)($callTool($tokFull, 'pm_create_task', [
+    'project_id' => $pidA,
+    'title' => 'Branch-linked MCP task',
+    'git_branch' => 'feat/MCPA-2-branch-link',
+])['result']['content'][0]['text'] ?? '{}'), true);
+$branchTaskId = (string)($createdWithBranch['task']['id'] ?? '');
+$updatedWithBranch = json_decode((string)($callTool($tokFull, 'pm_update_task', [
+    'task_id' => $branchTaskId,
+    'git_branch' => 'fix/MCPA-2-branch-link-v2',
+])['result']['content'][0]['text'] ?? '{}'), true);
+$invalidBranchErr = $callTool($tokFull, 'pm_update_task', [
+    'task_id' => $branchTaskId,
+    'git_branch' => 'invalid..branch',
+]);
+
+$assert(
+    'MCP pm_create_task and pm_update_task persist validated git_branch and reject invalid refs',
+    ($createdWithBranch['task']['git_branch'] ?? '') === 'feat/MCPA-2-branch-link'
+    && ($updatedWithBranch['task']['git_branch'] ?? '') === 'fix/MCPA-2-branch-link-v2'
+    && !empty($invalidBranchErr['result']['isError'])
+);
+
 // 4. MCP resources/list and resources/read
 $resResList = json_decode($mcpCtrl->handle(new Request('POST', '/api/v1/pm/mcp', ['authorization' => 'Bearer ' . $tokFull], [], [
     'jsonrpc' => '2.0',
