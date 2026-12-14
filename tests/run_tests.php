@@ -763,7 +763,7 @@ foreach ($rdi as $file) {
         $allViewFiles[] = $file->getPathname();
     }
 }
-$assertTest('Total view templates discovered equals 27', count($allViewFiles) === 27);
+$assertTest('Total view templates discovered equals 29', count($allViewFiles) === 29);
 
 $viewsMissingTheme = [];
 $viewsMissingTopbar = [];

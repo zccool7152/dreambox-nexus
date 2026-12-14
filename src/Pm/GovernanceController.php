@@ -154,8 +154,8 @@ class GovernanceController
             return Response::error('Project not found.', [], 404, [], $request->getTraceId());
         }
         $m = $this->projectRepo->getMember($projectId, (string)$user['id']);
-        if (!$this->policy->canViewTasks($user, $project, $m)) {
-            return Response::error('Forbidden: No project access.', [], 403, [], $request->getTraceId());
+        if (!$this->policy->canManageTasks($user, $project, $m)) {
+            return Response::error('Forbidden: Project manage permission required to request HITL approval.', [], 403, [], $request->getTraceId());
         }
 
         $body = $request->getBody();
@@ -210,7 +210,16 @@ class GovernanceController
             return Response::error('Project not found.', [], 404, [], $request->getTraceId());
         }
         $m = $this->projectRepo->getMember((string)$project['id'], (string)$user['id']);
-        if (empty($user['is_agent']) && !$this->policy->canManageTasks($user, $project, $m)) {
+        $targetTask = !empty($existing['task_id']) ? $this->taskRepo->findById((string)$existing['task_id']) : null;
+        $isVettingApproval = $targetTask !== null && (
+            strtolower((string)($targetTask['status_slug'] ?? '')) === 'vetting'
+            || (($targetTask['metadata']['vetting_status'] ?? '') === 'pending')
+        );
+        if ($isVettingApproval) {
+            if (!$this->policy->canVetTasks($user, $project, $m)) {
+                return Response::error('Forbidden: Project owner/admin vetting permission required to approve vetting transitions.', [], 403, [], $request->getTraceId());
+            }
+        } elseif (empty($user['is_agent']) && !$this->policy->canManageTasks($user, $project, $m)) {
             return Response::error('Forbidden: Project manage permission required to approve HITL requests.', [], 403, [], $request->getTraceId());
         }
 
@@ -330,8 +339,8 @@ class GovernanceController
             return Response::error('Project not found.', [], 404, [], $request->getTraceId());
         }
         $m = $this->projectRepo->getMember((string)$project['id'], (string)$user['id']);
-        if (!$this->policy->canViewTasks($user, $project, $m)) {
-            return Response::error('Forbidden.', [], 403, [], $request->getTraceId());
+        if (!$this->policy->canManageTasks($user, $project, $m)) {
+            return Response::error('Forbidden: Project manage permission required to log time.', [], 403, [], $request->getTraceId());
         }
 
         try {
@@ -369,6 +378,9 @@ class GovernanceController
             return Response::error('Project not found.', [], 404, [], $request->getTraceId());
         }
         $m = $this->projectRepo->getMember((string)$project['id'], (string)$user['id']);
+        if (!$this->policy->canManageTasks($user, $project, $m)) {
+            return Response::error('Forbidden: Active project membership and write scope required to edit time entries.', [], 403, [], $request->getTraceId());
+        }
         $isAuthor = (string)$entry['actor_id'] === (string)$user['id'];
         if (!$isAuthor && !$this->policy->canManageMembers($user, $project, $m)) {
             return Response::error('Forbidden: Only the author or a project admin can edit this time entry.', [], 403, [], $request->getTraceId());
@@ -430,6 +442,9 @@ class GovernanceController
             return Response::error('Project not found.', [], 404, [], $request->getTraceId());
         }
         $m = $this->projectRepo->getMember((string)$project['id'], (string)$user['id']);
+        if (!$this->policy->canManageTasks($user, $project, $m)) {
+            return Response::error('Forbidden: Active project membership and write scope required to delete time entries.', [], 403, [], $request->getTraceId());
+        }
         $isAuthor = (string)$entry['actor_id'] === (string)$user['id'];
         if (!$isAuthor && !$this->policy->canManageMembers($user, $project, $m)) {
             return Response::error('Forbidden: Only the author or a project admin can delete this time entry.', [], 403, [], $request->getTraceId());
@@ -491,8 +506,8 @@ class GovernanceController
             return Response::error('Project not found.', [], 404, [], $request->getTraceId());
         }
         $m = $this->projectRepo->getMember((string)$project['id'], (string)$user['id']);
-        if (!$this->policy->canViewTasks($user, $project, $m)) {
-            return Response::error('Forbidden.', [], 403, [], $request->getTraceId());
+        if (!$this->policy->canManageTasks($user, $project, $m)) {
+            return Response::error('Forbidden: Project manage permission required to log agent usage.', [], 403, [], $request->getTraceId());
         }
 
         $body = $request->getBody();

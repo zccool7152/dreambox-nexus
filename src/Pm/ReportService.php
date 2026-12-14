@@ -369,11 +369,9 @@ class ReportService
     {
         $escaped = [];
         foreach ($cells as $cell) {
-            // Neutralize spreadsheet formula injection (=, +, -, @, tab, CR)
-            if ($cell !== '' && in_array($cell[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
-                $cell = "'" . $cell;
-            }
-            $escaped[] = '"' . str_replace('"', '""', $cell) . '"';
+            // Neutralize spreadsheet formula injection including leading whitespace/newlines
+            $safe = PortabilityService::neutralizeCsvCell($cell);
+            $escaped[] = '"' . str_replace('"', '""', $safe) . '"';
         }
         return implode(',', $escaped);
     }

@@ -431,6 +431,67 @@ $assert(
     && !preg_match('/\.innerHTML\s*=|document\.write|\beval\s*\(/', $autoJs)
 );
 
+// 13. F-33 / F-34 / F-35 Security Regression Tests
+$mcpCsrfCtrl = new McpServerController($projectRepo, $taskRepo, $agentRepo, $collabRepo, $fakeAuth, $roleMgr, $db, $audit, $tmpLockDir, $csrf, $session);
+$fakeAuth->stubUser = ['id' => 'usr_alice', 'roles' => ['Developer'], 'guard' => 'session'];
+$resMcpNoCsrf = $mcpCsrfCtrl->handle(new Request('POST', '/api/v1/pm/mcp', [], [], [
+    'jsonrpc' => '2.0', 'id' => 101, 'method' => 'ping', 'params' => [],
+]));
+$resMcpWithCsrf = $mcpCsrfCtrl->handle(new Request('POST', '/api/v1/pm/mcp', ['x-csrf-token' => $aliceCsrf], [], [
+    'jsonrpc' => '2.0', 'id' => 102, 'method' => 'ping', 'params' => [],
+]));
+$assert(
+    'F-33: MCP endpoint blocks session-cookie POST without CSRF token (419) and allows valid CSRF token (200)',
+    $resMcpNoCsrf->getStatusCode() === 419 && $resMcpWithCsrf->getStatusCode() === 200
+);
+
+// F-34: Webhook signing_secret encrypted at rest when APP_KEY is set, transparently decrypted on read
+$prevAppKey = getenv('APP_KEY');
+putenv('APP_KEY=base64:' . base64_encode(str_repeat('k', 32)));
+$_ENV['APP_KEY'] = (string)getenv('APP_KEY');
+$encWh = $autoRepo->createWebhook($pidA, ['name' => 'Encrypted Hook', 'target_url' => 'https://example.com/enc'], 'usr_alice');
+$rawStoredSecret = '';
+if ($db->isAlive() && $db->isMongo()) {
+    $rawDoc = $db->mongoFindOne('pm_webhooks', ['id' => $encWh['id']]);
+    $rawStoredSecret = (string)($rawDoc['signing_secret'] ?? '');
+} elseif ($db->isAlive() && $db->isSql()) {
+    $rawWhRow = $db->fetch('SELECT signing_secret FROM pm_webhooks WHERE id = ?', [$encWh['id']]);
+    $rawStoredSecret = (string)($rawWhRow['signing_secret'] ?? '');
+} else {
+    $fileStore = json_decode((string)@file_get_contents($tmpDir . '/automations_store.json'), true);
+    foreach ((array)($fileStore['webhooks'] ?? []) as $whItem) {
+        if (($whItem['id'] ?? '') === $encWh['id']) {
+            $rawStoredSecret = (string)($whItem['signing_secret'] ?? '');
+            break;
+        }
+    }
+}
+$hydratedWh = $autoRepo->findWebhookById((string)$encWh['id']);
+if ($prevAppKey === false) {
+    putenv('APP_KEY');
+    unset($_ENV['APP_KEY']);
+} else {
+    putenv('APP_KEY=' . $prevAppKey);
+    $_ENV['APP_KEY'] = $prevAppKey;
+}
+$assert(
+    'F-34: Webhook signing_secret is stored encrypted (enc:v1:) at rest and transparently decrypted on read',
+    str_starts_with($rawStoredSecret, AutomationRepository::SECRET_ENC_PREFIX)
+    && !str_starts_with($rawStoredSecret, 'whsec_')
+    && ($hydratedWh['signing_secret'] ?? '') === $encWh['signing_secret']
+);
+
+// F-35: CSV formula injection neutralized for leading space, tab, CR, and LF
+$csvSafe = \Nexus\Pm\ReportService::toCsv([
+    'rows' => [
+        ['task_key' => 'T-1', 'title' => " =CMD()", 'status' => 'todo', 'priority' => 'low', 'item_type' => 'task', 'assignee' => "\n+1+1", 'story_points' => '1', 'due_date' => '', 'overdue' => 'NO', 'logged_hours' => '0', 'created_at' => ''],
+    ],
+]);
+$assert(
+    'F-35: ReportService::toCsv() neutralizes leading space and newline formula cells via PortabilityService',
+    str_contains($csvSafe, "\"' =CMD()\"") && str_contains($csvSafe, "\"'\n+1+1\"")
+);
+
 // Cleanup temp directory
 foreach (glob($tmpDir . '/*') ?: [] as $f) {
     if (is_file($f)) {

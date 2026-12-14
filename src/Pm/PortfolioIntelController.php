@@ -71,9 +71,21 @@ class PortfolioIntelController
         if ($user === null) {
             return Response::error('Authentication required.', [], 401, [], $req->getTraceId());
         }
+        if (!$this->policy->canList($user)) {
+            return Response::error('Forbidden: You do not have permission to view portfolio analytics.', [], 403, [], $req->getTraceId());
+        }
 
         $isAdmin = $this->policy->isSystemAdmin($user);
-        $projects = $this->projectRepo->listAccessible($user, $isAdmin);
+        $candidates = $this->projectRepo->listAccessible($user, $isAdmin);
+        $userId = (string)($user['id'] ?? '');
+        $projects = array_values(array_filter($candidates, function (array $p) use ($user, $userId): bool {
+            $pid = (string)($p['id'] ?? '');
+            if ($pid === '') {
+                return false;
+            }
+            $membership = $this->projectRepo->getMember($pid, $userId);
+            return $this->policy->canViewTasks($user, $p, $membership);
+        }));
 
         $weeks = max(4, min(16, (int)$req->getString('weeks', '8')));
         $masterGantt = $this->analytics->buildMasterPortfolioGantt($projects);
@@ -155,14 +167,17 @@ class PortfolioIntelController
             return Response::error($e->getMessage(), [], 422, [], $req->getTraceId());
         }
 
-        $this->audit->log([
-            'action' => 'PM_AUTOMATION_CREATED',
-            'resource_type' => 'pm_automations',
-            'resource_id' => (string)$rule['id'],
-            'user_id' => (string)$user['id'],
-            'ip_address' => $req->getClientIp(),
-            'new_values' => ['project_id' => $projectId, 'name' => $rule['name'], 'trigger_event' => $rule['trigger_event']],
-        ]);
+        $this->audit->log(
+            $req->getTraceId(),
+            (string)$user['id'],
+            'PM_AUTOMATION_CREATED',
+            'pm_automations',
+            (string)$rule['id'],
+            $req->getClientIp(),
+            $req->getHeader('user-agent', ''),
+            null,
+            ['project_id' => $projectId, 'name' => $rule['name'], 'trigger_event' => $rule['trigger_event']]
+        );
 
         return Response::json(['rule' => $rule], 'Automation rule created.', 201, [], $req->getTraceId());
     }
@@ -200,14 +215,17 @@ class PortfolioIntelController
             return Response::error('Automation rule not found.', [], 404, [], $req->getTraceId());
         }
 
-        $this->audit->log([
-            'action' => 'PM_AUTOMATION_TOGGLED',
-            'resource_type' => 'pm_automations',
-            'resource_id' => (string)$rule['id'],
-            'user_id' => (string)$user['id'],
-            'ip_address' => $req->getClientIp(),
-            'new_values' => ['project_id' => $projectId, 'is_enabled' => (bool)$rule['is_enabled']],
-        ]);
+        $this->audit->log(
+            $req->getTraceId(),
+            (string)$user['id'],
+            'PM_AUTOMATION_TOGGLED',
+            'pm_automations',
+            (string)$rule['id'],
+            $req->getClientIp(),
+            $req->getHeader('user-agent', ''),
+            null,
+            ['project_id' => $projectId, 'is_enabled' => (bool)$rule['is_enabled']]
+        );
 
         return Response::json(['rule' => $rule], 'Automation rule state updated.', 200, [], $req->getTraceId());
     }
@@ -240,14 +258,17 @@ class PortfolioIntelController
             return Response::error('Custom automation rule not found or cannot be deleted.', [], 404, [], $req->getTraceId());
         }
 
-        $this->audit->log([
-            'action' => 'PM_AUTOMATION_DELETED',
-            'resource_type' => 'pm_automations',
-            'resource_id' => $ruleId,
-            'user_id' => (string)$user['id'],
-            'ip_address' => $req->getClientIp(),
-            'new_values' => ['project_id' => $projectId],
-        ]);
+        $this->audit->log(
+            $req->getTraceId(),
+            (string)$user['id'],
+            'PM_AUTOMATION_DELETED',
+            'pm_automations',
+            $ruleId,
+            $req->getClientIp(),
+            $req->getHeader('user-agent', ''),
+            null,
+            ['project_id' => $projectId]
+        );
 
         return Response::json(['deleted' => true, 'rule_id' => $ruleId], 'Automation rule deleted.', 200, [], $req->getTraceId());
     }
@@ -257,12 +278,11 @@ class PortfolioIntelController
      */
     private function verifySessionCsrf(Request $req, array $user): ?Response
     {
-        if (!empty($user['is_agent'])) {
+        if (!empty($user['is_agent']) || ($user['guard'] ?? '') === 'bearer') {
             return null;
         }
         $this->session->start();
-        $token = $req->getHeader('x-csrf-token') ?? '';
-        if ($token === '' || !$this->csrf->validateToken($this->session->getId(), $token)) {
+        if (!$this->csrf->verifyRequest($req, $this->session->getId(), false)) {
             return Response::error('Invalid or missing CSRF token.', [], 419, [], $req->getTraceId());
         }
         return null;

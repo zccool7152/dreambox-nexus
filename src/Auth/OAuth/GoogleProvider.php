@@ -28,14 +28,14 @@ class GoogleProvider implements OAuthProviderInterface
             && (string)\Nexus\Core\Env::get('APP_ENV', 'development') !== 'production';
     }
 
-    public function getAuthorizationUrl(string $state): string
+    public function getAuthorizationUrl(string $state, ?string $codeChallenge = null, ?string $nonce = null): string
     {
         if ($this->isMock()) {
             return $this->config['redirect_uri'] . '?code=mock_google_code&state=' . rawurlencode($state);
         }
 
         if (empty($this->config['client_id'])) {
-            throw new RuntimeException("Google OAuth Client ID is not configured in .env. Please set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.");
+            throw new RuntimeException("Google OAuth Client ID is not configured.");
         }
 
         $params = [
@@ -47,37 +47,49 @@ class GoogleProvider implements OAuthProviderInterface
             'access_type' => 'online',
             'prompt' => 'select_account',
         ];
+        if ($codeChallenge !== null && $codeChallenge !== '') {
+            $params['code_challenge'] = $codeChallenge;
+            $params['code_challenge_method'] = 'S256';
+        }
+        if ($nonce !== null && $nonce !== '') {
+            $params['nonce'] = $nonce;
+        }
 
         return ($this->config['authorize_url'] ?? 'https://accounts.google.com/o/oauth2/v2/auth') . '?' . http_build_query($params);
     }
 
-    public function handleCallback(string $code): array
+    public function handleCallback(string $code, ?string $codeVerifier = null): array
     {
         if ($this->isMock() && $code === 'mock_google_code') {
             return $this->getMockUser();
         }
 
         if (empty($this->config['client_id']) || empty($this->config['client_secret'])) {
-            throw new RuntimeException("Google OAuth credentials missing in .env (GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET).");
+            throw new RuntimeException("Google OAuth credentials are not configured.");
         }
 
         // 1. Exchange authorization code for access token
+        $tokenPayload = [
+            'code' => $code,
+            'client_id' => $this->config['client_id'],
+            'client_secret' => $this->config['client_secret'],
+            'redirect_uri' => $this->config['redirect_uri'],
+            'grant_type' => 'authorization_code',
+        ];
+        if ($codeVerifier !== null && $codeVerifier !== '') {
+            $tokenPayload['code_verifier'] = $codeVerifier;
+        }
+
         $tokenRes = $this->http->post(
             $this->config['token_url'] ?? 'https://oauth2.googleapis.com/token',
-            [
-                'code' => $code,
-                'client_id' => $this->config['client_id'],
-                'client_secret' => $this->config['client_secret'],
-                'redirect_uri' => $this->config['redirect_uri'],
-                'grant_type' => 'authorization_code',
-            ],
+            $tokenPayload,
             ['Content-Type: application/x-www-form-urlencoded']
         );
 
         if ($tokenRes['status'] !== 200) {
             $errBody = json_decode($tokenRes['body'], true);
-            $errDesc = $errBody['error_description'] ?? $errBody['error'] ?? $tokenRes['body'];
-            throw new RuntimeException("Google OAuth token exchange failed with status {$tokenRes['status']}: {$errDesc}");
+            $errCode = is_array($errBody) && is_string($errBody['error'] ?? null) ? $errBody['error'] : 'token_exchange_failed';
+            throw new RuntimeException("Google OAuth token exchange failed (HTTP {$tokenRes['status']}, error={$errCode}).");
         }
 
         $tokenData = json_decode($tokenRes['body'], true);

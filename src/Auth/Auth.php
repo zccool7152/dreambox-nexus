@@ -39,8 +39,11 @@ class Auth
         // 1. Check Bearer Token Guard (Stateless API — never fall back to session cookie if Bearer header sent)
         $bearer = $request->getBearerToken();
         if ($bearer !== null) {
-            // 1a. Scoped Nexus PM AI Agent Token (nxpm_...)
+            // 1a. Scoped Nexus PM AI Agent Token (nxpm_...) — strictly confined to PM routes
             if (str_starts_with($bearer, \Nexus\Pm\AgentTokenService::TOKEN_PREFIX)) {
+                if (!\Nexus\Pm\AgentTokenService::isAllowedPath($request->getPath())) {
+                    return null;
+                }
                 $agentService = new \Nexus\Pm\AgentTokenService(new \Nexus\Pm\AgentRepository($this->db));
                 $agentPrincipal = $agentService->authenticate($bearer);
                 if ($agentPrincipal !== null) {
@@ -76,9 +79,15 @@ class Auth
             }
 
             $tokenUserId = $tokenRow['user_id'] ?? null;
-            if ($tokenUserId === null && isset($tokenRow['cache_value'])) {
+            $tokenSessionVersion = $tokenRow['session_version'] ?? null;
+            if (isset($tokenRow['cache_value'])) {
                 $decoded = json_decode((string)$tokenRow['cache_value'], true);
-                $tokenUserId = is_array($decoded) ? ($decoded['user_id'] ?? null) : (string)$tokenRow['cache_value'];
+                if (is_array($decoded)) {
+                    $tokenUserId ??= $decoded['user_id'] ?? null;
+                    $tokenSessionVersion ??= $decoded['session_version'] ?? null;
+                } elseif ($tokenUserId === null) {
+                    $tokenUserId = (string)$tokenRow['cache_value'];
+                }
             }
             if (!is_string($tokenUserId) || $tokenUserId === '') {
                 return null;
@@ -86,7 +95,13 @@ class Auth
 
             $userRepo = new UserRepository($this->db, $this->hasher);
             $fresh = $userRepo->findById($tokenUserId);
-            if ($fresh === null || ($fresh['status'] ?? '') !== 'active') {
+            $currentVersion = max(1, (int)($fresh['session_version'] ?? 1));
+            if (
+                $fresh === null
+                || ($fresh['status'] ?? '') !== 'active'
+                || $tokenSessionVersion === null
+                || (int)$tokenSessionVersion !== $currentVersion
+            ) {
                 return null;
             }
 
@@ -99,7 +114,11 @@ class Auth
         $userId = $this->session->get('user_id');
 
         if ($userId !== null) {
-            if ($this->db !== null && $this->db->isAlive()) {
+            if ($this->db !== null) {
+                if (!$this->db->isAlive()) {
+                    // Fail closed when a configured datastore is offline rather than trusting unverified session state
+                    return null;
+                }
                 $userRepo = new UserRepository($this->db, $this->hasher);
                 $fresh = $userRepo->findById((string)$userId);
                 $sessVer = (int)($this->session->get('session_version') ?? 0);
@@ -223,8 +242,77 @@ class Auth
         $this->currentUser = null; // force reload from session on next check
     }
 
-    public function logout(): void
+    /**
+     * Issue a stateless Bearer API token bound to the user's current session_version.
+     */
+    public function issueBearerToken(string $userId, int $ttlSeconds = 3600): string
     {
+        if ($this->db === null || !$this->db->isAlive()) {
+            throw new \RuntimeException('Database unavailable for issuing Bearer token.');
+        }
+
+        $userRepo = new UserRepository($this->db, $this->hasher);
+        $fresh = $userRepo->findById($userId);
+        if ($fresh === null || ($fresh['status'] ?? '') !== 'active') {
+            throw new \RuntimeException('Cannot issue Bearer token for inactive or unknown user.');
+        }
+
+        $sessionVersion = max(1, (int)($fresh['session_version'] ?? 1));
+        $rawToken = bin2hex(random_bytes(32));
+        $cacheKey = 'token:' . hash('sha256', $rawToken);
+        $expiresAt = time() + max(60, $ttlSeconds);
+        $payload = json_encode(['user_id' => $userId, 'session_version' => $sessionVersion], JSON_UNESCAPED_SLASHES);
+
+        if (!$this->db->isSql()) {
+            $this->db->mongoUpdate(
+                'cache_store',
+                ['cache_key' => $cacheKey],
+                ['$set' => [
+                    'cache_key' => $cacheKey,
+                    'user_id' => $userId,
+                    'session_version' => $sessionVersion,
+                    'cache_value' => $payload,
+                    'expiration' => $expiresAt,
+                ]],
+                ['upsert' => true]
+            );
+        } else {
+            $this->db->execute("DELETE FROM cache_store WHERE cache_key = ?", [$cacheKey]);
+            $this->db->execute(
+                "INSERT INTO cache_store (cache_key, cache_value, expiration) VALUES (?, ?, ?)",
+                [$cacheKey, $payload, $expiresAt]
+            );
+        }
+
+        return $rawToken;
+    }
+
+    /**
+     * Immediately revoke a stateless Bearer API token from cache_store.
+     */
+    public function revokeBearerToken(string $rawToken): bool
+    {
+        $rawToken = trim($rawToken);
+        if ($rawToken === '' || $this->db === null || !$this->db->isAlive()) {
+            return false;
+        }
+
+        $cacheKey = 'token:' . hash('sha256', $rawToken);
+        try {
+            if (!$this->db->isSql()) {
+                return $this->db->mongoDelete('cache_store', ['cache_key' => $cacheKey]) > 0;
+            }
+            return $this->db->execute("DELETE FROM cache_store WHERE cache_key = ?", [$cacheKey]) > 0;
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    public function logout(?string $bearerToken = null): void
+    {
+        if ($bearerToken !== null && $bearerToken !== '') {
+            $this->revokeBearerToken($bearerToken);
+        }
         $this->session->destroy();
         $this->currentUser = null;
         if (isset($_COOKIE[session_name()])) {

@@ -183,6 +183,123 @@ try {
         'All new ProjectManager.com parity views & JS modules enforce zero inline styles and zero innerHTML/eval',
         $cleanViews && $cleanJs
     );
+
+    // 7. F-17 Regression: setTaskDayHours() & logTimesheetEntry(mode=set) strictly scoped per actor
+    $projectRepo->upsertMember($pid, 'usr_bob', 'member', 'human', 'usr_tim');
+    $govRepo->setTaskDayHours($pid, (string)$t1['id'], 'usr_bob', '2026-12-08', 0.0, true, 'Bob clear');
+    $entriesAfterBobClear = $govRepo->listTimeEntriesByTask((string)$t1['id']);
+    $timPreserved = false;
+    foreach ($entriesAfterBobClear as $te) {
+        if (($te['actor_id'] ?? '') === 'usr_tim' && (int)($te['minutes'] ?? 0) === 150) {
+            $timPreserved = true;
+        }
+    }
+    $assert(
+        'F-17: setTaskDayHours() for usr_bob does NOT delete usr_tim billable entry on same task/day',
+        $timPreserved
+    );
+
+    $roleMgr = new \Nexus\Auth\Rbac\RoleManager(null);
+    $session = new \Nexus\Security\Session(null);
+    $csrf = new \Nexus\Security\Csrf('test_secret_key_planning_suite_16');
+    $audit = new \Nexus\Events\AuditLogger(null, $tmpDir . '/audit_plan.json');
+    $view = new \Nexus\View\View($baseDir . '/resources/views');
+
+    $fakeAuth = new class($session, new \Nexus\Crypto\Hasher(), null) extends \Nexus\Auth\Auth {
+        public ?array $stubUser = null;
+        public function user(\Nexus\Core\Request $request): ?array
+        {
+            return $this->stubUser;
+        }
+    };
+
+    $planCtrl = new \Nexus\Pm\PlanningController($projectRepo, $taskRepo, $govRepo, $fakeAuth, $roleMgr, null, $view, $csrf, $session, $audit);
+    $reportCtrl = new \Nexus\Pm\ReportController($projectRepo, $taskRepo, $govRepo, $fakeAuth, $roleMgr, null, $view, $csrf, $session, $audit);
+    $sprintRepo = new \Nexus\Pm\SprintRepository(null, $tmpDir);
+    $shareSvc = new \Nexus\Pm\ShareAndNotifyService(null, $tmpDir);
+    $shareCtrl = new \Nexus\Pm\ShareAndNotifyController($projectRepo, $taskRepo, $govRepo, $sprintRepo, $shareSvc, $fakeAuth, $roleMgr, null, $view, $csrf, $session, $audit);
+
+    // Non-admin member cannot target another actor_id via mode=set (403)
+    $fakeAuth->stubUser = ['id' => 'usr_bob', 'roles' => ['Developer'], 'is_agent' => true, 'token_scopes' => ['pm:write', 'pm:read'], 'token_project_ids' => [$pid]];
+    $bobCrossRes = $planCtrl->logTimesheetEntry(
+        new \Nexus\Core\Request('POST', "/api/v1/pm/projects/{$pid}/timesheets/log", [], [], [
+            'task_id' => (string)$t1['id'],
+            'mode' => 'set',
+            'hours' => 0,
+            'logged_date' => '2026-12-08',
+            'actor_id' => 'usr_tim',
+        ]),
+        $pid
+    );
+    $assert(
+        'F-17: Non-admin member targeting another user actor_id in mode=set is blocked (403)',
+        $bobCrossRes->getStatusCode() === 403
+    );
+
+    // 8. F-16 Regression: Missing pm:read scope or pm.projects.view RBAC blocked (403) on portfolio/reports/digest/notifications
+    $fakeAuth->stubUser = ['id' => 'agt_no_read', 'roles' => ['Developer'], 'is_agent' => true, 'token_scopes' => ['pm:claim'], 'token_project_ids' => [$pid]];
+    $pApiNoRead = $planCtrl->portfolioApi(new \Nexus\Core\Request('GET', '/api/v1/pm/portfolio'));
+    $pRepNoRead = $planCtrl->portfolioReport(new \Nexus\Core\Request('GET', '/api/v1/pm/portfolio/report'));
+    $rGenNoRead = $reportCtrl->generate(new \Nexus\Core\Request('GET', '/api/v1/pm/reports/generate'));
+    $rExpNoRead = $reportCtrl->export(new \Nexus\Core\Request('GET', '/api/v1/pm/reports/export'));
+    $dNoRead = $shareCtrl->weeklyDigest(new \Nexus\Core\Request('GET', '/api/v1/pm/portfolio/digest'));
+    $nNoRead = $shareCtrl->listNotifications(new \Nexus\Core\Request('GET', '/api/v1/pm/notifications'));
+    $assert(
+        'F-16: Agent token without pm:read scope is rejected (403) on portfolio, reports, digest & notifications',
+        $pApiNoRead->getStatusCode() === 403
+            && $pRepNoRead->getStatusCode() === 403
+            && $rGenNoRead->getStatusCode() === 403
+            && $rExpNoRead->getStatusCode() === 403
+            && $dNoRead->getStatusCode() === 403
+            && $nNoRead->getStatusCode() === 403
+    );
+
+    // Project-pinned pm:read agent only sees allowed project in portfolioApi
+    $proj2 = $projectRepo->create([
+        'project_key' => 'SECRET',
+        'name' => 'Secret Workspace',
+        'visibility' => 'internal',
+        'settings' => ['budget_usd' => 9999],
+    ], 'usr_tim');
+    $projectRepo->upsertMember($pid, 'agt_scoped', 'agent', 'agent', 'usr_tim');
+    $fakeAuth->stubUser = ['id' => 'agt_scoped', 'roles' => ['Developer'], 'is_agent' => true, 'token_scopes' => ['pm:read'], 'token_project_ids' => [$pid]];
+    $pApiScoped = $planCtrl->portfolioApi(new \Nexus\Core\Request('GET', '/api/v1/pm/portfolio'));
+    $pApiScopedData = json_decode($pApiScoped->getBody(), true)['data']['portfolio']['projects'] ?? [];
+    $scopedIds = array_column($pApiScopedData, 'project_id');
+    $assert(
+        'F-16: Project-pinned pm:read agent only aggregates allowed projects in portfolioApi (excludes out-of-scope internal project)',
+        $pApiScoped->getStatusCode() === 200
+            && in_array($pid, $scopedIds, true)
+            && !in_array((string)$proj2['id'], $scopedIds, true)
+    );
+
+    // F-48: PlanningController captureBaseline validates session CSRF in correct arg order & logs positional AuditLogger args
+    $fakeAuth->stubUser = ['id' => 'usr_tim', 'roles' => ['Developer'], 'guard' => 'session'];
+    $session->start();
+    $timCsrf = $csrf->generateToken($session->getId());
+    $baseNoCsrf = $planCtrl->captureBaseline(new \Nexus\Core\Request('POST', "/api/v1/pm/projects/{$pid}/gantt/baseline"), $pid);
+    $baseWithCsrf = $planCtrl->captureBaseline(new \Nexus\Core\Request('POST', "/api/v1/pm/projects/{$pid}/gantt/baseline", ['x-csrf-token' => $timCsrf]), $pid);
+    $assert(
+        'F-48: PlanningController::captureBaseline enforces CSRF (419/200) and logs positional AuditLogger entry',
+        $baseNoCsrf->getStatusCode() === 419 && $baseWithCsrf->getStatusCode() === 200
+    );
+
+    // F-50: RecurringTaskService rejects far-past next_run_date (422) and bounds runDueRules advancement
+    $recSvc = new \Nexus\Pm\RecurringTaskService($projectRepo, $taskRepo);
+    $farPastRejected = false;
+    try {
+        $recSvc->addRule($proj, ['title' => 'Ancient Cron', 'cadence' => 'daily', 'next_run_date' => '0001-01-01'], 'usr_tim');
+    } catch (\InvalidArgumentException $e) {
+        $farPastRejected = true;
+    }
+    $assert('F-50: RecurringTaskService::addRule rejects far-past next_run_date (0001-01-01)', $farPastRejected);
+
+    // F-52: ShareAndNotifyService::redactPii redacts nxpm_ and whsec_ tokens
+    $redacted = $shareSvc->redactPii('Leaked nxpm_12345678_abcdef12345678 and whsec_9876543210fedcba1234');
+    $assert(
+        'F-52: ShareAndNotifyService::redactPii scrubs nxpm_ and whsec_ secret prefixes',
+        !str_contains($redacted, 'nxpm_') && !str_contains($redacted, 'whsec_') && str_contains($redacted, '[REDACTED_SECRET]')
+    );
 } finally {
     foreach (glob($tmpDir . '/*') ?: [] as $f) {
         @unlink($f);

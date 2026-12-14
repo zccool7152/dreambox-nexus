@@ -378,6 +378,74 @@ $assert(
     && str_contains($monView, 'card-pm-health')
 );
 
+// 11. Phase 2 Regression Tests: F-15 (Viewer & pm:read Agent Blocked from Governance Mutations) & F-12 (Member Cannot Approve Vetting Task)
+$projectRepo->upsertMember($pid, 'usr_viewer', 'viewer', 'human');
+$readOnlyAgentTok = $tokenService->mintToken((string)$agent['id'], 'ReadOnly Key', ['pm:read'], [$pid], 7, 'usr_alice')['plaintext_token'];
+
+$fakeAuth->stubUser = ['id' => 'usr_viewer', 'roles' => ['Member'], 'guard' => 'session'];
+$resViewerApr = $ctrl->requestApproval(new Request('POST', "/api/v1/pm/projects/{$pid}/approvals", ['x-csrf-token' => $csrfTok], [], [
+    'task_id' => $tid,
+    'action_type' => 'status_transition',
+    'summary' => 'Viewer attempting approval request',
+    'proposal' => ['priority' => 'low'],
+]), $pid);
+$resViewerTime = $ctrl->logTimeEntry(new Request('POST', "/api/v1/pm/tasks/{$tid}/time-entries", ['x-csrf-token' => $csrfTok], [], [
+    'minutes' => 15,
+]), $tid);
+$resViewerUsage = $ctrl->logAgentUsage(new Request('POST', "/api/v1/pm/tasks/{$tid}/agent-usage", ['x-csrf-token' => $csrfTok], [], [
+    'model_name' => 'gemini-2.5-flash',
+    'prompt_tokens' => 100,
+]), $tid);
+$assert(
+    'F-15: Read-only viewer is blocked (403) from requesting approvals, logging time, or logging agent usage',
+    $resViewerApr->getStatusCode() === 403
+    && $resViewerTime->getStatusCode() === 403
+    && $resViewerUsage->getStatusCode() === 403
+);
+
+$resRoAgentApr = $ctrl->requestApproval(new Request('POST', "/api/v1/pm/projects/{$pid}/approvals", ['authorization' => 'Bearer ' . $readOnlyAgentTok], [], [
+    'task_id' => $tid,
+    'action_type' => 'status_transition',
+    'summary' => 'pm:read agent attempting approval request',
+    'proposal' => ['priority' => 'low'],
+]), $pid);
+$resRoAgentTime = $ctrl->logTimeEntry(new Request('POST', "/api/v1/pm/tasks/{$tid}/time-entries", ['authorization' => 'Bearer ' . $readOnlyAgentTok], [], [
+    'minutes' => 15,
+]), $tid);
+$resRoAgentUsage = $ctrl->logAgentUsage(new Request('POST', "/api/v1/pm/tasks/{$tid}/agent-usage", ['authorization' => 'Bearer ' . $readOnlyAgentTok], [], [
+    'model_name' => 'gemini-2.5-flash',
+    'prompt_tokens' => 100,
+]), $tid);
+$assert(
+    'F-15: pm:read-only agent token is blocked (403) from requesting approvals, logging time, or logging agent usage',
+    $resRoAgentApr->getStatusCode() === 403
+    && $resRoAgentTime->getStatusCode() === 403
+    && $resRoAgentUsage->getStatusCode() === 403
+);
+
+// F-12: Regular member cannot approve a vetting task transition via GovernanceController::approve()
+$vetTask = $taskRepo->create($pid, 'GOV', [
+    'title' => 'Pending Vetting Ticket',
+    'status_slug' => 'vetting',
+    'metadata' => ['vetting_status' => 'pending'],
+], 'usr_alice');
+$vetTid = (string)$vetTask['id'];
+$resVetAprReq = $ctrl->requestApproval(new Request('POST', "/api/v1/pm/projects/{$pid}/approvals", ['authorization' => 'Bearer ' . $agentTok], [], [
+    'task_id' => $vetTid,
+    'action_type' => 'status_transition',
+    'summary' => 'Move vetting task to todo',
+    'proposal' => ['status_slug' => 'todo'],
+]), $pid);
+$vetAprId = (string)(json_decode($resVetAprReq->getContent(), true)['data']['approval']['id'] ?? '');
+$fakeAuth->stubUser = ['id' => 'usr_bob', 'roles' => ['Developer'], 'guard' => 'session'];
+$resBobApproveVet = $ctrl->approve(new Request('POST', "/api/v1/pm/approvals/{$vetAprId}/approve", ['x-csrf-token' => $csrfTok], [], [
+    'reason' => 'Member attempting to bypass vetting',
+]), $vetAprId);
+$assert(
+    'F-12: Regular project member is blocked (403) from approving a pending vetting task transition',
+    $resVetAprReq->getStatusCode() === 201 && $resBobApproveVet->getStatusCode() === 403
+);
+
 // Cleanup temp directory
 $cleanDir = static function (string $dir) use (&$cleanDir): void {
     if (!is_dir($dir)) {

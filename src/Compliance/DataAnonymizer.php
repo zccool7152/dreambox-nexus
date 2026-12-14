@@ -5,6 +5,7 @@ namespace Nexus\Compliance;
 
 use Nexus\Core\Env;
 use Nexus\Crypto\Crypto;
+use RuntimeException;
 
 /**
  * Cryptographic Pseudonymization & Data Anonymization Engine
@@ -15,18 +16,33 @@ class DataAnonymizer
 
     public function __construct(?string $salt = null)
     {
-        if ($salt !== null && $salt !== '') {
+        if ($salt !== null) {
+            if (strlen($salt) < 16) {
+                throw new RuntimeException('DataAnonymizer explicit salt must be at least 16 bytes.');
+            }
             $this->key = $salt;
             return;
         }
+
         $appKey = trim((string)Env::get('APP_KEY', ''));
-        if ($appKey !== '') {
-            try {
-                $this->key = Crypto::deriveSubkey($appKey, 'nexus-gdpr-anon-v1', 32);
-                return;
-            } catch (\Throwable) {}
+        if ($appKey === '' && PHP_SAPI === 'cli' && !Env::isLoaded()) {
+            $envFile = dirname(__DIR__, 2) . '/.env';
+            if (is_file($envFile)) {
+                Env::load($envFile);
+                $appKey = trim((string)Env::get('APP_KEY', ''));
+            }
         }
-        $this->key = hash('sha256', __FILE__ . '|gdpr-anon', true);
+
+        $decoded = $appKey;
+        if (str_starts_with($appKey, 'base64:')) {
+            $raw = base64_decode(substr($appKey, 7), true);
+            $decoded = $raw === false ? '' : $raw;
+        }
+        if ($appKey === '' || $appKey === 'default_secret' || strlen($decoded) < 32) {
+            throw new RuntimeException('APP_KEY must be configured with at least 32 bytes (256 bits) for DataAnonymizer.');
+        }
+
+        $this->key = Crypto::deriveSubkey($appKey, 'nexus-gdpr-anon-v1', 32);
     }
 
     public function anonymizeString(string $value): string

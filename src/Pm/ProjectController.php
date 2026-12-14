@@ -271,6 +271,9 @@ class ProjectController
             }
         }
 
+        $settings = is_array($payload['settings'] ?? null) ? $payload['settings'] : [];
+        unset($settings['git_repo_id']);
+
         try {
             $project = $this->repo->create([
                 'project_key' => $projectKey,
@@ -279,7 +282,7 @@ class ProjectController
                 'visibility' => $visibility,
                 'git_repo_id' => $gitRepoId !== '' ? $gitRepoId : null,
                 'agent_policy' => is_array($payload['agent_policy'] ?? null) ? $payload['agent_policy'] : [],
-                'settings' => is_array($payload['settings'] ?? null) ? $payload['settings'] : [],
+                'settings' => $settings,
             ], (string)$user['id']);
         } catch (RuntimeException $e) {
             $code = $e->getCode() === 409 ? 409 : 500;
@@ -396,7 +399,9 @@ class ProjectController
             $changes['agent_policy'] = $payload['agent_policy'];
         }
         if (array_key_exists('settings', $payload) && is_array($payload['settings'])) {
-            $changes['settings'] = $payload['settings'];
+            $settings = $payload['settings'];
+            unset($settings['git_repo_id']);
+            $changes['settings'] = $settings;
         }
         if (array_key_exists('git_repo_id', $payload)) {
             $gitRepoId = trim((string)($payload['git_repo_id'] ?? ''));
@@ -591,7 +596,26 @@ class ProjectController
         }
 
         $before = $this->repo->getMember($id, $targetUserId);
-        $member = $this->repo->upsertMember($id, $targetUserId, $role, $memberType, (string)$user['id']);
+        $effectiveTarget = $before ?? (
+            $targetUserId === (string)($project['owner_id'] ?? '')
+                ? ['user_id' => $targetUserId, 'role' => 'owner']
+                : null
+        );
+        if (!$this->policy->canManageMemberRole($user, $project, $membership, $effectiveTarget, $role)) {
+            return Response::error(
+                'Forbidden: Only a project owner or system administrator may assign or modify the owner role.',
+                [],
+                403,
+                [],
+                $request->getTraceId()
+            );
+        }
+
+        try {
+            $member = $this->repo->upsertMember($id, $targetUserId, $role, $memberType, (string)$user['id']);
+        } catch (InvalidArgumentException $e) {
+            return Response::error($e->getMessage(), ['role' => [$e->getMessage()]], 422, [], $request->getTraceId());
+        }
 
         $this->logAudit($request, $user, 'PM_MEMBER_UPSERT', 'pm_project_members', $id . ':' . $targetUserId, $before, [
             'user_id' => $targetUserId,
@@ -637,6 +661,16 @@ class ProjectController
         $before = $this->repo->getMember($id, $userId);
         if ($before === null) {
             return Response::error('Project member not found.', [], 404, [], $request->getTraceId());
+        }
+
+        if (!$this->policy->canManageMemberRole($user, $project, $membership, $before, null)) {
+            return Response::error(
+                'Forbidden: Only a project owner or system administrator may remove a project owner.',
+                [],
+                403,
+                [],
+                $request->getTraceId()
+            );
         }
 
         try {
@@ -872,6 +906,9 @@ class ProjectController
         $user = $this->requireAuth($request, $errorResponse);
         if ($user === null) {
             return $errorResponse;
+        }
+        if (!$this->policy->canList($user)) {
+            return Response::error('Forbidden: pm.projects.view permission and pm:read scope required.', [], 403, [], $request->getTraceId());
         }
 
         $q = strtolower(trim($request->getString('q', '')));

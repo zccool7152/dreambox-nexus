@@ -22,6 +22,7 @@ class Mailer
     private string $fromAddress;
     private string $fromName;
     private bool $allowSelfSigned;
+    private ?string $pinnedIp;
 
     public function __construct(
         string $host = '127.0.0.1',
@@ -31,7 +32,8 @@ class Mailer
         ?string $encryption = null,
         string $fromAddress = 'nexus@nexus.local',
         string $fromName = 'Dreambox Nexus',
-        bool $allowSelfSigned = false
+        bool $allowSelfSigned = false,
+        ?string $pinnedIp = null
     ) {
         $this->host = $host;
         $this->port = $port;
@@ -44,6 +46,7 @@ class Mailer
         }
         $this->fromName = $this->sanitizeDisplayName($fromName);
         $this->allowSelfSigned = $allowSelfSigned;
+        $this->pinnedIp = ($pinnedIp !== null && trim($pinnedIp) !== '') ? trim($pinnedIp, '[] ') : null;
     }
 
     public function send(string $to, string $subject, string $htmlBody, string $textBody = ''): bool
@@ -94,11 +97,14 @@ class Mailer
      */
     private function sendSmtp(string $to, string $subject, string $htmlBody, array $headers): bool
     {
-        $remote = ($this->encryption === 'ssl' ? 'ssl://' : 'tcp://') . $this->host . ':' . $this->port;
+        $connectTarget = self::formatSocketHost($this->pinnedIp ?? $this->host);
+        $remote = ($this->encryption === 'ssl' ? 'ssl://' : 'tcp://') . $connectTarget . ':' . $this->port;
         $sslContext = [
             'verify_peer' => true,
             'verify_peer_name' => true,
             'allow_self_signed' => false,
+            'peer_name' => trim($this->host, '[]'),
+            'SNI_enabled' => true,
         ];
         if ($this->allowSelfSigned) {
             $sslContext['verify_peer'] = false;
@@ -233,6 +239,9 @@ class Mailer
         $fromEmail = (string)($account['email_address'] ?? '');
         $fromName = (string)($account['from_name'] ?? ($account['name'] ?? 'Dreambox Nexus'));
         $allowSelfSigned = !empty($account['allow_self_signed']);
+        $pinnedIp = isset($account['smtp_resolved_ip']) && is_string($account['smtp_resolved_ip'])
+            ? $account['smtp_resolved_ip']
+            : null;
 
         $customMailer = new self(
             $host,
@@ -242,7 +251,8 @@ class Mailer
             $enc,
             $fromEmail,
             $fromName,
-            $allowSelfSigned
+            $allowSelfSigned,
+            $pinnedIp
         );
 
         return $customMailer->send($to, $subject, $htmlBody, $textBody);
@@ -271,12 +281,18 @@ class Mailer
             return ['success' => false, 'message' => 'SMTP authentication requires TLS (STARTTLS) or SSL encryption.'];
         }
 
-        $remote = ($enc === 'ssl' ? 'ssl://' : 'tcp://') . $host . ':' . $port;
+        $pinnedIp = isset($account['smtp_resolved_ip']) && is_string($account['smtp_resolved_ip']) && trim($account['smtp_resolved_ip']) !== ''
+            ? trim($account['smtp_resolved_ip'], '[] ')
+            : null;
+        $connectTarget = self::formatSocketHost($pinnedIp ?? $host);
+        $remote = ($enc === 'ssl' ? 'ssl://' : 'tcp://') . $connectTarget . ':' . $port;
         $context = stream_context_create([
             'ssl' => [
                 'verify_peer' => !$allowSelfSigned,
                 'verify_peer_name' => !$allowSelfSigned,
                 'allow_self_signed' => $allowSelfSigned,
+                'peer_name' => trim($host, '[]'),
+                'SNI_enabled' => true,
             ],
         ]);
 
@@ -284,7 +300,7 @@ class Mailer
         $errstr = '';
         $socket = @stream_socket_client($remote, $errno, $errstr, 4, STREAM_CLIENT_CONNECT, $context);
         if ($socket === false) {
-            return ['success' => false, 'message' => "Connection failed: {$errstr} ({$errno})"];
+            return ['success' => false, 'message' => 'SMTP connection failed.'];
         }
 
         stream_set_timeout($socket, 4);
@@ -298,7 +314,7 @@ class Mailer
                 }
             }
             if ((int)substr($lastLine, 0, 3) !== 220) {
-                return ['success' => false, 'message' => "Unexpected greeting: {$lastLine}"];
+                return ['success' => false, 'message' => 'SMTP server greeting was not accepted.'];
             }
 
             fwrite($socket, "EHLO localhost\r\n");
@@ -310,14 +326,14 @@ class Mailer
                 }
             }
             if ((int)substr($ehloResp, 0, 3) !== 250) {
-                return ['success' => false, 'message' => "EHLO rejected: {$ehloResp}"];
+                return ['success' => false, 'message' => 'SMTP EHLO handshake failed.'];
             }
 
             if (in_array($enc, ['tls', 'starttls'], true)) {
                 fwrite($socket, "STARTTLS\r\n");
                 $stlsResp = fgets($socket, 515);
                 if ((int)substr((string)$stlsResp, 0, 3) !== 220) {
-                    return ['success' => false, 'message' => "STARTTLS rejected: {$stlsResp}"];
+                    return ['success' => false, 'message' => 'SMTP STARTTLS negotiation failed.'];
                 }
                 $crypto = @stream_socket_enable_crypto(
                     $socket,
@@ -342,30 +358,36 @@ class Mailer
                     fwrite($socket, base64_encode($user) . "\r\n");
                     $userPrompt = fgets($socket, 515);
                     if ((int)substr((string)$userPrompt, 0, 3) !== 334) {
-                        return ['success' => false, 'message' => "Username rejected: {$userPrompt}"];
+                        return ['success' => false, 'message' => 'SMTP authentication failed.'];
                     }
                     fwrite($socket, base64_encode($pass) . "\r\n");
                     $passPrompt = fgets($socket, 515);
                     if ((int)substr((string)$passPrompt, 0, 3) !== 235) {
-                        return ['success' => false, 'message' => "Authentication failed: {$passPrompt}"];
+                        return ['success' => false, 'message' => 'SMTP authentication failed.'];
                     }
                 } else {
                     $plainPayload = base64_encode("\0" . $user . "\0" . $pass);
                     fwrite($socket, "AUTH PLAIN {$plainPayload}\r\n");
                     $plainPrompt = fgets($socket, 515);
                     if ((int)substr((string)$plainPrompt, 0, 3) !== 235) {
-                        return ['success' => false, 'message' => "SMTP authentication failed: {$authPrompt} / {$plainPrompt}"];
+                        return ['success' => false, 'message' => 'SMTP authentication failed.'];
                     }
                 }
             }
 
             fwrite($socket, "QUIT\r\n");
             return ['success' => true, 'message' => 'SMTP connection and authentication successful.'];
-        } catch (\Throwable $e) {
-            return ['success' => false, 'message' => $e->getMessage()];
+        } catch (\Throwable) {
+            return ['success' => false, 'message' => 'SMTP connection test failed.'];
         } finally {
             @fclose($socket);
         }
+    }
+
+    private static function formatSocketHost(string $host): string
+    {
+        $clean = trim($host, '[] ');
+        return str_contains($clean, ':') ? "[{$clean}]" : $clean;
     }
 
     private function isStrictEmail(string $email): bool

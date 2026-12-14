@@ -8164,10 +8164,305 @@ paths:
               schema:
                 $ref: '#/components/schemas/StandardErrorResponse'
 
-  /api/v1/pm/projects/{projectId}/automations/{ruleId}:
+  /api/v1/pm/projects/{id}/statuses/reorder:
+    post:
+      summary: Reorder Project Workflow Statuses
+      description: Updates the display order of workflow status columns for a project workspace.
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Workflow statuses reordered.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '401':
+          description: Authentication required.
+        '403':
+          description: Forbidden.
+
+  /api/v1/pm/projects/{id}/recurring/{ruleId}:
+    delete:
+      summary: Delete Recurring Task Rule
+      description: Deletes a recurring task rule from a project workspace.
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: ruleId
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Recurring task rule deleted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '403':
+          description: Forbidden.
+        '404':
+          description: Project or recurring rule not found.
+
+  /api/v1/pm/projects/{id}/recurring/run:
+    post:
+      summary: Execute Due Recurring Task Rules
+      description: Runs due recurring task rules for a project workspace and spawns work items.
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Due recurring rules executed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '403':
+          description: Forbidden.
+
+  /api/v1/pm/tasks/{id}/watchers/{userId}:
+    delete:
+      summary: Remove Task Watcher
+      description: Removes a watcher from a work item (self-unwatch or project task managers).
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: userId
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Watcher removed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '403':
+          description: Forbidden.
+        '404':
+          description: Work item or watcher not found.
+
+  /api/v1/pm/projects/{projectId}/mission-control/leases/{taskId}/revoke:
+    post:
+      summary: Force-Revoke Active Agent Task Lease
+      description: Revokes an active AI agent lease from Mission Control.
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - in: path
+          name: projectId
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: taskId
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Active lease revoked.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '403':
+          description: Forbidden.
+        '404':
+          description: Project or active lease not found.
+
+  /api/v1/pm/projects/{projectId}/mission-control/approvals/{approvalId}/decide:
+    post:
+      summary: Decide HITL Approval Gate in Mission Control
+      description: Human-only approve or reject decision for a pending HITL approval gate.
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - in: path
+          name: projectId
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: approvalId
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: HITL approval decided.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '403':
+          description: Forbidden.
+        '422':
+          description: Validation error.
+
+  /api/v1/pm/projects/{projectId}/views:
+    get:
+      summary: List Project Saved Views
+      description: Lists saved filter/board views scoped to a project workspace.
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+      parameters:
+        - in: path
+          name: projectId
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Saved views retrieved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '403':
+          description: Forbidden.
+    post:
+      summary: Create Project Saved View
+      description: Creates a saved view on a project workspace.
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - in: path
+          name: projectId
+          required: true
+          schema:
+            type: string
+      responses:
+        '201':
+          description: Saved view created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '403':
+          description: Forbidden.
+
+  /api/v1/pm/projects/{projectId}/views/{viewId}:
+    delete:
+      summary: Delete Project Saved View
+      description: Deletes a saved view from a project workspace.
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - in: path
+          name: projectId
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: viewId
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Saved view deleted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '403':
+          description: Forbidden.
+        '404':
+          description: View not found.
+
+  /api/v1/pm/portfolio/projects/{projectId}/automations:
+    get:
+      summary: List Portfolio Project Automation Rules
+      description: Lists built-in and custom workflow automation rules for a project workspace.
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+      parameters:
+        - in: path
+          name: projectId
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Automation rules retrieved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '403':
+          description: Forbidden.
+    post:
+      summary: Create Portfolio Project Automation Rule
+      description: Creates a custom workflow automation rule for a project workspace.
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - in: path
+          name: projectId
+          required: true
+          schema:
+            type: string
+      responses:
+        '201':
+          description: Automation rule created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '403':
+          description: Forbidden.
+
+  /api/v1/pm/portfolio/projects/{projectId}/automations/{ruleId}/toggle:
     patch:
-      summary: Toggle or Update Project Automation Rule
-      description: Updates or toggles active state for a project-scoped workflow automation rule.
+      summary: Toggle Portfolio Project Automation Rule
+      description: Enables or disables an automation rule on a project workspace.
       security:
         - BearerAuth: []
         - SessionCookie: []
@@ -8183,52 +8478,22 @@ paths:
           required: true
           schema:
             type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PmAutomationRuleUpdateRequest'
       responses:
         '200':
-          description: Automation rule updated.
+          description: Automation rule toggled.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/StandardSuccessResponse'
-        '401':
-          description: Authentication required.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/StandardErrorResponse'
         '403':
           description: Forbidden.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/StandardErrorResponse'
         '404':
-          description: Project or automation rule not found.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/StandardErrorResponse'
-        '422':
-          description: Validation error (data.errors).
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/StandardErrorResponse'
-        '500':
-          description: Internal server error.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/StandardErrorResponse'
+          description: Rule not found.
+
+  /api/v1/pm/portfolio/projects/{projectId}/automations/{ruleId}:
     delete:
-      summary: Delete Project Automation Rule
-      description: Permanently removes a workflow automation rule from a project workspace.
+      summary: Delete Portfolio Project Automation Rule
+      description: Deletes a custom workflow automation rule from a project workspace.
       security:
         - BearerAuth: []
         - SessionCookie: []
@@ -8251,30 +8516,10 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/StandardSuccessResponse'
-        '401':
-          description: Authentication required.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/StandardErrorResponse'
         '403':
           description: Forbidden.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/StandardErrorResponse'
         '404':
-          description: Project or automation rule not found.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/StandardErrorResponse'
-        '500':
-          description: Internal server error.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/StandardErrorResponse'
+          description: Rule not found.
 
   /api/v1/pm/projects/{projectId}/shares:
     get:
@@ -9515,3 +9760,1091 @@ paths:
 
 
 
+
+  /api/v1/assets/telemetry:
+    get:
+      tags:
+        - Asset Manager
+      summary: Disk & storage telemetry HUD
+      description: Returns live filesystem partition capacity (free/used/total), asset counts, byte breakdown by vault, MIME family, and source (direct uploads vs PM ticket attachments), encryption coverage, integrity status, and active share link counts.
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Telemetry snapshot.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/assets/vaults:
+    get:
+      tags:
+        - Asset Manager
+      summary: List asset vaults
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+      responses:
+        '200':
+          description: List of vaults with usage statistics.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+    post:
+      tags:
+        - Asset Manager
+      summary: Create an asset vault
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+              properties:
+                name:
+                  type: string
+                slug:
+                  type: string
+                description:
+                  type: string
+                default_encrypted:
+                  type: boolean
+                visibility:
+                  type: string
+                  enum: [private, team, public]
+                quota_bytes:
+                  type: integer
+      responses:
+        '201':
+          description: Vault created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '403':
+          description: Forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '422':
+          description: Validation error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/assets:
+    get:
+      tags:
+        - Asset Manager
+      summary: List and filter unified assets
+      description: Returns RBAC-filtered assets across all vaults including auto-indexed PM ticket attachments.
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+      parameters:
+        - name: vault_id
+          in: query
+          schema:
+            type: string
+        - name: source_type
+          in: query
+          schema:
+            type: string
+            enum: [upload, pm_attachment, system]
+        - name: mime_group
+          in: query
+          schema:
+            type: string
+            enum: [image, document, archive, text, other]
+        - name: encrypted
+          in: query
+          schema:
+            type: string
+            enum: ['0', '1']
+        - name: q
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 100
+      responses:
+        '200':
+          description: Filtered asset catalog.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+    post:
+      tags:
+        - Asset Manager
+      summary: Upload a new asset
+      description: Accepts multipart/form-data (file) or JSON base64 upload with magic-byte MIME verification, SVG sanitization, optional AES-256-GCM encryption at rest, tags, classification, and visibility.
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+                vault_id:
+                  type: string
+                encrypt:
+                  type: string
+                  enum: ['0', '1']
+                visibility:
+                  type: string
+                  enum: [private, team, restricted]
+                classification:
+                  type: string
+                  enum: [public, internal, confidential, restricted]
+                tags:
+                  type: string
+                notes:
+                  type: string
+          application/json:
+            schema:
+              type: object
+              required:
+                - filename
+                - content_base64
+              properties:
+                filename:
+                  type: string
+                content_base64:
+                  type: string
+                vault_id:
+                  type: string
+                encrypt:
+                  type: boolean
+                visibility:
+                  type: string
+                classification:
+                  type: string
+                tags:
+                  type: array
+                  items:
+                    type: string
+                notes:
+                  type: string
+      responses:
+        '201':
+          description: Asset stored and indexed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '422':
+          description: Validation or disallowed MIME error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/assets/sync-pm:
+    post:
+      tags:
+        - Asset Manager
+      summary: Sync PM ticket attachments into Asset Manager
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      responses:
+        '200':
+          description: Sync summary.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/assets/logs:
+    get:
+      tags:
+        - Asset Manager
+      summary: Global in-depth asset access & audit logs
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+      parameters:
+        - name: event_type
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 100
+      responses:
+        '200':
+          description: Recent asset access and security events.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/assets/{id}:
+    get:
+      tags:
+        - Asset Manager
+      summary: Inspect asset metadata, disk info, ACLs, shares & logs
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Full asset inspection payload.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '403':
+          description: Forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '404':
+          description: Asset not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+    patch:
+      tags:
+        - Asset Manager
+      summary: Update asset metadata, classification, visibility, tags, or encryption state
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                original_filename:
+                  type: string
+                visibility:
+                  type: string
+                  enum: [private, team, restricted]
+                classification:
+                  type: string
+                  enum: [public, internal, confidential, restricted]
+                tags:
+                  type: array
+                  items:
+                    type: string
+                notes:
+                  type: string
+                is_encrypted:
+                  type: boolean
+      responses:
+        '200':
+          description: Asset updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '403':
+          description: Forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '404':
+          description: Asset not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+    delete:
+      tags:
+        - Asset Manager
+      summary: Cryptographically shred asset
+      description: Overwrites file bytes with random data before unlinking, revokes all active share links, and records an immutable audit event.
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Asset shredded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '403':
+          description: Forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '404':
+          description: Asset not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/assets/{id}/download:
+    get:
+      tags:
+        - Asset Manager
+      summary: Download or preview an asset
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: inline
+          in: query
+          schema:
+            type: string
+            enum: ['0', '1']
+      responses:
+        '200':
+          description: Binary file stream.
+        '403':
+          description: Forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '404':
+          description: Asset not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/assets/{id}/verify:
+    post:
+      tags:
+        - Asset Manager
+      summary: Verify SHA-256 file integrity on disk
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Integrity verification result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '404':
+          description: Asset not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/assets/{id}/permissions:
+    get:
+      tags:
+        - Asset Manager
+      summary: List granular ACL entries for an asset
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: ACL entries.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+    post:
+      tags:
+        - Asset Manager
+      summary: Grant or update a granular ACL entry on an asset
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - subject_type
+                - subject_id
+              properties:
+                subject_type:
+                  type: string
+                  enum: [user, role, group]
+                subject_id:
+                  type: string
+                can_view:
+                  type: boolean
+                can_download:
+                  type: boolean
+                can_share:
+                  type: boolean
+                can_manage:
+                  type: boolean
+                can_shred:
+                  type: boolean
+                expires_at:
+                  type: string
+                  format: date-time
+      responses:
+        '201':
+          description: Permission granted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '422':
+          description: Validation error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/assets/{id}/permissions/{permId}:
+    delete:
+      tags:
+        - Asset Manager
+      summary: Revoke an ACL entry from an asset
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: permId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Permission revoked.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+
+  /api/v1/assets/{id}/shares:
+    get:
+      tags:
+        - Asset Manager
+      summary: List share links for an asset
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Share links list.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+    post:
+      tags:
+        - Asset Manager
+      summary: Create a one-time (burn-after-download) or expiring share link
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                label:
+                  type: string
+                is_one_time:
+                  type: boolean
+                  default: true
+                max_downloads:
+                  type: integer
+                  default: 1
+                ttl_minutes:
+                  type: integer
+                  default: 1440
+                passphrase:
+                  type: string
+                require_auth:
+                  type: boolean
+                  default: false
+                allowed_ip_cidr:
+                  type: string
+      responses:
+        '201':
+          description: Share link created (raw share_url returned once).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '422':
+          description: Validation error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/assets/{id}/shares/{shareId}:
+    delete:
+      tags:
+        - Asset Manager
+      summary: Instantly revoke an active share link
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: shareId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Share link revoked.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+
+  /api/v1/assets/{id}/logs:
+    get:
+      tags:
+        - Asset Manager
+      summary: In-depth access & audit timeline for an asset
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Asset audit log entries.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+
+  /api/v1/assets/share/{token}:
+    get:
+      tags:
+        - Asset Manager
+      summary: Inspect public share link metadata (does not burn link)
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Share status and safe file metadata.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '404':
+          description: Share link invalid, burned, revoked, or expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/assets/share/{token}/redeem:
+    post:
+      tags:
+        - Asset Manager
+      summary: Redeem and download a shared asset (atomically burns one-time links)
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                passphrase:
+                  type: string
+      responses:
+        '200':
+          description: Binary file download stream.
+        '403':
+          description: Invalid passphrase, authentication required, or IP restriction failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '410':
+          description: Share link already burned, expired, or revoked.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/assets/connections:
+    get:
+      tags:
+        - Asset Manager
+      summary: List external storage provider connections (secrets masked)
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+      responses:
+        '200':
+          description: List of configured external storage providers (S3, Google Drive, Azure Blob, WebDAV, SFTP).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+    post:
+      tags:
+        - Asset Manager
+      summary: Create an external storage connection (credentials encrypted via AES-256-GCM)
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+                - provider
+              properties:
+                name:
+                  type: string
+                provider:
+                  type: string
+                  enum: [s3, gdrive, azure_blob, webdav, sftp]
+                endpoint_url:
+                  type: string
+                region:
+                  type: string
+                bucket_or_root:
+                  type: string
+                base_prefix:
+                  type: string
+                auth_mode:
+                  type: string
+                allow_private_endpoint:
+                  type: boolean
+                credentials:
+                  type: object
+      responses:
+        '201':
+          description: External storage connection created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '403':
+          description: Forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '422':
+          description: Validation error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/assets/connections/{id}:
+    put:
+      tags:
+        - Asset Manager
+      summary: Update an external storage connection (merges non-empty credentials and re-encrypts via AES-256-GCM)
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                endpoint_url:
+                  type: string
+                region:
+                  type: string
+                bucket_or_root:
+                  type: string
+                base_prefix:
+                  type: string
+                auth_mode:
+                  type: string
+                allow_private_endpoint:
+                  type: boolean
+                credentials:
+                  type: object
+      responses:
+        '200':
+          description: External storage connection updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '403':
+          description: Forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '404':
+          description: Connection not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+    delete:
+      tags:
+        - Asset Manager
+      summary: Delete an external storage connection and scrub encrypted credentials
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Connection removed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+
+  /api/v1/assets/connections/{id}/verify:
+    post:
+      tags:
+        - Asset Manager
+      summary: Test connectivity & credentials against an external storage provider
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Live verification status and latency.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+
+  /api/v1/assets/connections/{id}/browse:
+    get:
+      tags:
+        - Asset Manager
+      summary: Browse remote objects/files inside an external storage provider
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: prefix
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Remote file listing.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+
+  /api/v1/assets/connections/{id}/import:
+    post:
+      tags:
+        - Asset Manager
+      summary: Import a remote object from external storage into a Nexus Vault
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - remote_key
+              properties:
+                remote_key:
+                  type: string
+                filename:
+                  type: string
+                vault_id:
+                  type: string
+                mode:
+                  type: string
+                  enum: [copy, mount]
+                  default: copy
+                encrypt:
+                  type: boolean
+      responses:
+        '201':
+          description: Remote object imported into Asset Manager.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+
+  /api/v1/assets/vaults/{id}/mount:
+    patch:
+      tags:
+        - Asset Manager
+      summary: Mount or unmount an external storage connection on a vault
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                storage_connection_id:
+                  type: string
+                  nullable: true
+                remote_prefix:
+                  type: string
+      responses:
+        '200':
+          description: Vault storage mount updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+
+  /api/v1/assets/{id}/mirror:
+    post:
+      tags:
+        - Asset Manager
+      summary: Push or mirror an existing asset to an external storage provider (preserving client-side AES-256-GCM when encrypted)
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - connection_id
+              properties:
+                connection_id:
+                  type: string
+                remote_prefix:
+                  type: string
+                encrypt_remote:
+                  type: boolean
+      responses:
+        '200':
+          description: Asset mirrored to external storage provider.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'

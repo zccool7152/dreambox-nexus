@@ -106,11 +106,25 @@ class GdprManager
         $anonEmail = $this->anonymizer->anonymizeEmail($userId);
         $safeId = preg_replace('/[^a-zA-Z0-9_-]/', '_', $userId);
 
+        // Capture subject email before overwriting users table so executive_inquiries can also be purged
+        $originalEmail = '';
+        try {
+            if ($this->db->getDriver() === 'mongodb') {
+                $existingUser = $this->db->mongoFindOne('users', ['id' => $userId]);
+                $originalEmail = strtolower(trim((string)($existingUser['email'] ?? '')));
+            } else {
+                $existingUser = $this->db->fetch('SELECT email FROM users WHERE id = ?', [$userId]);
+                $originalEmail = strtolower(trim((string)($existingUser['email'] ?? '')));
+            }
+        } catch (\Throwable) {}
+
         if ($this->db->getDriver() === 'mongodb') {
             $this->db->mongoDelete('sessions', ['user_id' => $userId]);
             $this->db->mongoDelete('user_mfa', ['user_id' => $userId]);
             $this->db->mongoDelete('mail_messages', ['owner_user_id' => $userId]);
             $this->db->mongoDelete('mailboxes', ['user_id' => $userId]);
+            $this->db->mongoDelete('mail_accounts', ['user_id' => $userId]);
+            $this->db->mongoDelete('mail_trusted_senders', ['user_id' => $userId]);
             $this->db->mongoUpdate(
                 'users',
                 ['id' => $userId],
@@ -119,7 +133,12 @@ class GdprManager
                     'email' => $anonEmail,
                     'username' => strtolower($anonUserId),
                     'password_hash' => null,
+                    'password_history' => [],
+                    'auth_provider' => 'erased',
+                    'provider_id' => null,
                     'avatar_url' => '',
+                    'mail_access' => 0,
+                    'mailbox_address' => null,
                     'totp_secret' => null,
                     'recovery_codes' => [],
                     'is_2fa_enabled' => 0,
@@ -130,7 +149,12 @@ class GdprManager
             $this->db->mongoUpdate(
                 'user_consents',
                 ['user_id' => $userId],
-                ['$set' => ['status' => 'revoked', 'revoked_at' => gmdate('Y-m-d H:i:s')]],
+                ['$set' => [
+                    'status' => 'revoked',
+                    'ip_address' => '0.0.0.0',
+                    'user_agent' => '[REDACTED]',
+                    'revoked_at' => gmdate('Y-m-d H:i:s'),
+                ]],
                 ['multi' => true]
             );
             // GDPR Art 17: Anonymize Nexus PM comments, tasks, time entries & purge personal notifications
@@ -153,12 +177,20 @@ class GdprManager
                 try {
                     $db->execute("DELETE FROM mail_messages WHERE owner_user_id = ?", [$userId]);
                     $db->execute("DELETE FROM mailboxes WHERE user_id = ?", [$userId]);
+                    $db->execute("DELETE FROM mail_accounts WHERE user_id = ?", [$userId]);
+                    $db->execute("DELETE FROM mail_trusted_senders WHERE user_id = ?", [$userId]);
                 } catch (\Throwable) {}
                 $db->execute(
-                    "UPDATE users SET name = ?, email = ?, password_hash = NULL, avatar_url = '', is_2fa_enabled = 0, status = 'erased' WHERE id = ?",
-                    [$anonUserId, $anonEmail, $userId]
+                    "UPDATE users SET name = ?, email = ?, username = ?, password_hash = NULL, auth_provider = 'erased', provider_id = NULL, avatar_url = '', is_2fa_enabled = 0, status = 'erased' WHERE id = ?",
+                    [$anonUserId, $anonEmail, strtolower($anonUserId), $userId]
                 );
-                $db->execute("UPDATE user_consents SET status = 'revoked', revoked_at = CURRENT_TIMESTAMP WHERE user_id = ?", [$userId]);
+                try {
+                    $db->execute("UPDATE users SET session_version = 999999 WHERE id = ?", [$userId]);
+                } catch (\Throwable) {}
+                $db->execute(
+                    "UPDATE user_consents SET status = 'revoked', ip_address = '0.0.0.0', user_agent = '[REDACTED]', revoked_at = CURRENT_TIMESTAMP WHERE user_id = ?",
+                    [$userId]
+                );
                 // GDPR Art 17: Anonymize Nexus PM records cleanly without failing if PM tables are absent
                 try { $db->execute("UPDATE pm_comments SET author_id = ?, body_raw = '[REDACTED BY GDPR ERASURE]', body_html = '<p>[REDACTED BY GDPR ERASURE]</p>' WHERE author_id = ?", [$anonUserId, $userId]); } catch (\Throwable) {}
                 try { $db->execute("UPDATE pm_tasks SET assignee_id = NULL WHERE assignee_id = ?", [$userId]); } catch (\Throwable) {}
@@ -172,6 +204,17 @@ class GdprManager
 
                 return true;
             });
+        }
+
+        // Remove mail permission overlay entry & encrypted executive inquiries belonging to subject
+        try {
+            (new \Nexus\Auth\UserRepository($this->db))->deleteMailOverlay($userId);
+        } catch (\Throwable) {}
+
+        if ($originalEmail !== '') {
+            try {
+                (new \Nexus\Inquiry\InquiryRepository($this->db))->eraseByEmail($originalEmail);
+            } catch (\Throwable) {}
         }
 
         // Remove prior GDPR export bundles belonging to this subject

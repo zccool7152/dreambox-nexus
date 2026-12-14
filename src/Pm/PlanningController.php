@@ -166,6 +166,9 @@ class PlanningController
         if ($user === null) {
             return Response::redirect($appBase . '/auth/login?next=' . urlencode($appBase . '/projects/portfolio'));
         }
+        if (!$this->policy->canList($user)) {
+            return Response::error('Forbidden: You do not have permission to view portfolio data.', [], 403, [], $request->getTraceId());
+        }
 
         $this->session->start();
         $csrfToken = $this->csrf->generateToken($this->session->getId());
@@ -244,14 +247,17 @@ class PlanningController
             'Captured project schedule baseline (' . $result['snapshotted'] . ' work items)',
             $result
         );
-        $this->audit->log([
-            'action' => 'PM_GANTT_BASELINE',
-            'resource_type' => 'pm_projects',
-            'resource_id' => $projectId,
-            'user_id' => (string)$user['id'],
-            'ip_address' => $request->getClientIp(),
-            'new_values' => $result,
-        ]);
+        $this->audit->log(
+            $request->getTraceId(),
+            (string)$user['id'],
+            'PM_GANTT_BASELINE',
+            'pm_projects',
+            $projectId,
+            $request->getClientIp(),
+            $request->getHeader('user-agent', ''),
+            null,
+            $result
+        );
 
         return Response::json($result, 'Project baseline captured.', 200, [], $request->getTraceId());
     }
@@ -276,6 +282,9 @@ class PlanningController
 
         $weekStart = $request->getString('week_start', '');
         $scope = $request->getString('scope', 'project');
+        if ($scope === 'portfolio' && !$this->policy->canList($user)) {
+            return Response::error('Forbidden: You do not have permission to view portfolio workload.', [], 403, [], $request->getTraceId());
+        }
         $projects = ($scope === 'portfolio') ? $this->accessibleProjects($user) : [$project];
 
         return Response::json(
@@ -356,10 +365,25 @@ class PlanningController
             if ($hours < 0 || $hours > 24) {
                 return Response::error('Hours must be between 0 and 24.', ['hours' => ['Invalid hours value.']], 422, [], $request->getTraceId());
             }
+            $callerId = (string)$user['id'];
+            $requestedActorId = trim((string)($body['actor_id'] ?? ''));
+            $targetActorId = $callerId;
+            if ($requestedActorId !== '' && $requestedActorId !== $callerId) {
+                if (!$this->policy->canManageMembers($user, $project, $membership)) {
+                    return Response::error(
+                        'Forbidden: Only project admins or owners may modify another user\'s timesheet hours.',
+                        [],
+                        403,
+                        [],
+                        $request->getTraceId()
+                    );
+                }
+                $targetActorId = $requestedActorId;
+            }
             $entry = $this->govRepo->setTaskDayHours(
                 $projectId,
                 $taskId,
-                (string)$user['id'],
+                $targetActorId,
                 $loggedDate,
                 $hours,
                 $billable,
@@ -371,7 +395,7 @@ class PlanningController
                 $user,
                 'timesheet.updated',
                 sprintf('Set %.2fh on %s (%s)', $hours, (string)$task['task_key'], $loggedDate),
-                ['hours' => $hours, 'logged_date' => $loggedDate, 'billable' => $billable, 'mode' => 'set']
+                ['hours' => $hours, 'logged_date' => $loggedDate, 'billable' => $billable, 'mode' => 'set', 'target_actor_id' => $targetActorId]
             );
             return Response::json(['entry' => $entry], 'Timesheet hours updated.', 200, [], $request->getTraceId());
         }
@@ -413,6 +437,9 @@ class PlanningController
         if ($user === null) {
             return Response::error('Authentication required.', [], 401, [], $request->getTraceId());
         }
+        if (!$this->policy->canList($user)) {
+            return Response::error('Forbidden: You do not have permission to view portfolio data.', [], 403, [], $request->getTraceId());
+        }
         $projects = $this->accessibleProjects($user);
         return Response::json(
             ['portfolio' => $this->planning->buildPortfolioOverview($projects)],
@@ -431,6 +458,9 @@ class PlanningController
         $user = $this->auth->user($request);
         if ($user === null) {
             return Response::error('Authentication required.', [], 401, [], $request->getTraceId());
+        }
+        if (!$this->policy->canList($user)) {
+            return Response::error('Forbidden: You do not have permission to view portfolio reports.', [], 403, [], $request->getTraceId());
         }
         $type = strtolower(trim($request->getString('type', 'status')));
         $format = strtolower(trim($request->getString('format', 'json')));
@@ -497,8 +527,20 @@ class PlanningController
      */
     private function accessibleProjects(array $user): array
     {
+        if (!$this->policy->canList($user)) {
+            return [];
+        }
         $isAdmin = $this->policy->isSystemAdmin($user);
-        return $this->projectRepo->listAccessible($user, $isAdmin);
+        $candidates = $this->projectRepo->listAccessible($user, $isAdmin);
+        $userId = (string)($user['id'] ?? '');
+        return array_values(array_filter($candidates, function (array $p) use ($user, $userId): bool {
+            $pid = (string)($p['id'] ?? '');
+            if ($pid === '') {
+                return false;
+            }
+            $membership = $this->projectRepo->getMember($pid, $userId);
+            return $this->policy->canViewTasks($user, $p, $membership);
+        }));
     }
 
     /**
@@ -506,12 +548,11 @@ class PlanningController
      */
     private function verifySessionCsrf(Request $request, array $user): ?Response
     {
-        if (!empty($user['is_agent'])) {
+        if (!empty($user['is_agent']) || ($user['guard'] ?? '') === 'bearer') {
             return null;
         }
         $this->session->start();
-        $token = $request->getHeader('x-csrf-token') ?? '';
-        if ($token === '' || !$this->csrf->validateToken($this->session->getId(), $token)) {
+        if (!$this->csrf->verifyRequest($request, $this->session->getId(), false)) {
             return Response::error('Invalid or missing CSRF token.', [], 419, [], $request->getTraceId());
         }
         return null;

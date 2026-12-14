@@ -279,6 +279,11 @@ class TaskController
             );
         }
 
+        $refErr = $this->validateTaskReferences($projectId, $payload, $request->getTraceId());
+        if ($refErr !== null) {
+            return $refErr;
+        }
+
         try {
             $task = $this->taskRepo->create($projectId, (string)$project['project_key'], array_merge($payload, [
                 'title' => $title,
@@ -710,6 +715,11 @@ class TaskController
             }
         }
 
+        $refErr = $this->validateTaskReferences((string)$project['id'], $payload, $request->getTraceId());
+        if ($refErr !== null) {
+            return $refErr;
+        }
+
         $expectedVersion = $this->extractExpectedVersion($request, $payload);
 
         try {
@@ -1004,6 +1014,11 @@ class TaskController
             }
         }
 
+        $refErr = $this->validateTaskReferences($projectId, $allowedChanges, $request->getTraceId());
+        if ($refErr !== null) {
+            return $refErr;
+        }
+
         $updated = [];
         $failed = [];
         foreach (array_slice($taskIds, 0, 100) as $tid) {
@@ -1160,7 +1175,7 @@ class TaskController
             }
         }
 
-        $intakeProjects = $this->listIntakeProjects();
+        $intakeProjects = $this->listIntakeProjects($user);
         $myIssues = $this->buildRedactedReporterIssues((string)$user['id'], $intakeProjects);
 
         $html = $this->view->render('pm.issues', [
@@ -1189,7 +1204,7 @@ class TaskController
             return Response::error('Forbidden: Authenticated human account required.', [], 403, [], $request->getTraceId());
         }
 
-        $projects = $this->listIntakeProjects();
+        $projects = $this->listIntakeProjects($user);
         $issues = $this->buildRedactedReporterIssues((string)$user['id'], $projects);
 
         return Response::json(
@@ -1383,7 +1398,7 @@ class TaskController
                 'status_slug' => $targetStatus,
                 'labels' => $labels,
                 'metadata' => $meta,
-            ], (int)$task['version']);
+            ], (int)$task['version'], true);
 
             $this->logAudit($request, $user, 'PM_TASK_VET_APPROVE', 'pm_tasks', $id, ['status_slug' => $task['status_slug']], [
                 'status_slug' => $updated['status_slug'],
@@ -1440,7 +1455,7 @@ class TaskController
             'status_slug' => 'declined',
             'labels' => $labels,
             'metadata' => $meta,
-        ], (int)$task['version']);
+        ], (int)$task['version'], true);
 
         $this->logAudit($request, $user, 'PM_TASK_VET_DECLINE', 'pm_tasks', $id, ['status_slug' => $task['status_slug']], [
             'status_slug' => 'declined',
@@ -1487,16 +1502,25 @@ class TaskController
 
     /**
      * Minimal safe list of active projects for authenticated issue intake (no private settings/rosters).
+     * Private projects require either viewer access (canView) or explicit opt-in settings.allow_issue_intake.
      *
+     * @param array<string, mixed> $user
      * @return array<int, array{id: string, project_key: string, name: string}>
      */
-    private function listIntakeProjects(): array
+    private function listIntakeProjects(array $user): array
     {
         $all = $this->projectRepo->listAccessible(['id' => 'intake', 'roles' => ['Admin']], true, 'active');
+        $userId = (string)($user['id'] ?? '');
         $out = [];
         foreach ($all as $p) {
+            $pid = (string)($p['id'] ?? '');
+            $membership = ($pid !== '' && $userId !== '') ? $this->projectRepo->getMember($pid, $userId) : null;
+            $allowIntake = !empty($p['settings']['allow_issue_intake']);
+            if (!$allowIntake && !$this->policy->canView($user, $p, $membership)) {
+                continue;
+            }
             $out[] = [
-                'id' => (string)$p['id'],
+                'id' => $pid,
                 'project_key' => (string)$p['project_key'],
                 'name' => (string)$p['name'],
             ];
@@ -1564,6 +1588,61 @@ class TaskController
             'created_at' => (string)($task['created_at'] ?? ''),
             'updated_at' => (string)($task['updated_at'] ?? ''),
         ];
+    }
+
+    /**
+     * Validate task cross-entity references (sprint_id, milestone_id) and git branch fields.
+     *
+     * @param array<string, mixed> $payload
+     */
+    private function validateTaskReferences(string $projectId, array $payload, string $traceId): ?Response
+    {
+        if (
+            array_key_exists('git_branch_info', $payload)
+            || (is_array($payload['metadata'] ?? null) && array_key_exists('git_branch_info', $payload['metadata']))
+        ) {
+            return Response::error(
+                'Validation failed.',
+                ['git_branch_info' => ['git_branch_info is server-managed and cannot be supplied by clients.']],
+                422,
+                [],
+                $traceId
+            );
+        }
+
+        $rawBranch = '';
+        if (array_key_exists('git_branch', $payload)) {
+            $rawBranch = trim((string)($payload['git_branch'] ?? ''));
+        } elseif (is_array($payload['metadata'] ?? null) && array_key_exists('git_branch', $payload['metadata'])) {
+            $rawBranch = trim((string)($payload['metadata']['git_branch'] ?? ''));
+        }
+        if ($rawBranch !== '') {
+            try {
+                \Nexus\Git\GitUrlValidator::validateRef($rawBranch);
+            } catch (InvalidArgumentException $e) {
+                return Response::error('Validation failed.', ['git_branch' => [$e->getMessage()]], 422, [], $traceId);
+            }
+        }
+
+        $sprintId = array_key_exists('sprint_id', $payload) ? trim((string)($payload['sprint_id'] ?? '')) : '';
+        if ($sprintId !== '' && $sprintId !== 'backlog') {
+            $sprintRepo = new SprintRepository($this->db);
+            $sprint = $sprintRepo->findSprintById($sprintId);
+            if ($sprint === null || (string)($sprint['project_id'] ?? '') !== $projectId) {
+                return Response::error('Validation failed.', ['sprint_id' => ['Sprint not found in this project.']], 422, [], $traceId);
+            }
+        }
+
+        $milestoneId = array_key_exists('milestone_id', $payload) ? trim((string)($payload['milestone_id'] ?? '')) : '';
+        if ($milestoneId !== '') {
+            $sprintRepo = new SprintRepository($this->db);
+            $milestone = $sprintRepo->findMilestoneById($milestoneId);
+            if ($milestone === null || (string)($milestone['project_id'] ?? '') !== $projectId) {
+                return Response::error('Validation failed.', ['milestone_id' => ['Milestone not found in this project.']], 422, [], $traceId);
+            }
+        }
+
+        return null;
     }
 
     /**

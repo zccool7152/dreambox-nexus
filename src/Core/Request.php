@@ -151,21 +151,27 @@ class Request
             }
         }
 
-        // Secure Client IP Resolution via Trusted Proxies (right-to-left hop traversal)
+        // Secure Client IP Resolution via Trusted Proxies (right-to-left hop traversal with CIDR support)
         $remoteAddr = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
-        $trustedList = array_filter(array_map('trim', $trustedProxies ?? ['127.0.0.1', '::1']));
+        $trustedList = array_values(array_filter(
+            array_map('trim', $trustedProxies ?? ['127.0.0.1', '::1']),
+            static fn(string $v): bool => $v !== ''
+        ));
         $clientIp = $remoteAddr;
 
-        if (in_array($remoteAddr, $trustedList, true)) {
+        if (self::ipMatchesTrustedProxy($remoteAddr, $trustedList)) {
             $resolvedFromForwarded = null;
             if (!empty($headers['x-forwarded-for'])) {
-                $ips = array_filter(array_map('trim', explode(',', $headers['x-forwarded-for'])));
+                $ips = array_values(array_filter(
+                    array_map('trim', explode(',', $headers['x-forwarded-for'])),
+                    static fn(string $v): bool => $v !== ''
+                ));
                 for ($i = count($ips) - 1; $i >= 0; $i--) {
                     $hop = $ips[$i];
                     if (!filter_var($hop, FILTER_VALIDATE_IP)) {
                         continue;
                     }
-                    if (!in_array($hop, $trustedList, true)) {
+                    if (!self::ipMatchesTrustedProxy($hop, $trustedList)) {
                         $resolvedFromForwarded = $hop;
                         break;
                     }
@@ -186,6 +192,71 @@ class Request
             : self::generateUuidV4();
 
         return new static($method, $uri, $headers, $queryParams, $body, $rawBody, $clientIp, $traceId, $path);
+    }
+
+    /**
+     * Check whether an IP address matches any exact IP or IPv4/IPv6 CIDR entry in a trusted proxy list.
+     *
+     * @param array<int, string> $trustedList
+     */
+    public static function ipMatchesTrustedProxy(string $ip, array $trustedList): bool
+    {
+        if (!filter_var($ip, FILTER_VALIDATE_IP)) {
+            return false;
+        }
+
+        foreach ($trustedList as $entry) {
+            $entry = trim($entry);
+            if ($entry === '') {
+                continue;
+            }
+            if (!str_contains($entry, '/')) {
+                if ($ip === $entry) {
+                    return true;
+                }
+                continue;
+            }
+            if (self::ipInCidr($ip, $entry)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static function ipInCidr(string $ip, string $cidr): bool
+    {
+        [$subnet, $prefixStr] = explode('/', $cidr, 2);
+        if (!ctype_digit($prefixStr)) {
+            return false;
+        }
+
+        $ipBin = @inet_pton($ip);
+        $subnetBin = @inet_pton($subnet);
+        if ($ipBin === false || $subnetBin === false || strlen($ipBin) !== strlen($subnetBin)) {
+            return false;
+        }
+
+        $maxBits = strlen($ipBin) * 8;
+        $prefix = (int)$prefixStr;
+        if ($prefix < 0 || $prefix > $maxBits) {
+            return false;
+        }
+
+        $fullBytes = intdiv($prefix, 8);
+        $remBits = $prefix % 8;
+
+        if ($fullBytes > 0 && substr($ipBin, 0, $fullBytes) !== substr($subnetBin, 0, $fullBytes)) {
+            return false;
+        }
+        if ($remBits > 0) {
+            $mask = (0xff << (8 - $remBits)) & 0xff;
+            if ((ord($ipBin[$fullBytes]) & $mask) !== (ord($subnetBin[$fullBytes]) & $mask)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     public static function generateUuidV4(): string

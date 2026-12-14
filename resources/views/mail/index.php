@@ -494,8 +494,8 @@
                                             <div class="fw-bold"><?= htmlspecialchars($acc['name']) ?></div>
                                             <div class="small text-muted"><?= htmlspecialchars($acc['email_address']) ?></div>
                                             <div class="small text-muted nx-mail-account-meta">
-                                                <span>SMTP: <?= htmlspecialchars($acc['smtp_host']) ?>:<?= $acc['smtp_port'] ?> (<?= strtoupper($acc['smtp_encryption']) ?>)</span> &middot;
-                                                <span><?= strtoupper($acc['incoming_protocol']) ?>: <?= htmlspecialchars($acc['incoming_host']) ?>:<?= $acc['incoming_port'] ?> (<?= strtoupper($acc['incoming_encryption']) ?>)</span>
+                                                <span>SMTP: <?= htmlspecialchars((string)$acc['smtp_host'], ENT_QUOTES, 'UTF-8') ?>:<?= htmlspecialchars((string)$acc['smtp_port'], ENT_QUOTES, 'UTF-8') ?> (<?= htmlspecialchars(strtoupper((string)$acc['smtp_encryption']), ENT_QUOTES, 'UTF-8') ?>)</span> &middot;
+                                                <span><?= htmlspecialchars(strtoupper((string)$acc['incoming_protocol']), ENT_QUOTES, 'UTF-8') ?>: <?= htmlspecialchars((string)$acc['incoming_host'], ENT_QUOTES, 'UTF-8') ?>:<?= htmlspecialchars((string)$acc['incoming_port'], ENT_QUOTES, 'UTF-8') ?> (<?= htmlspecialchars(strtoupper((string)$acc['incoming_encryption']), ENT_QUOTES, 'UTF-8') ?>)</span>
                                             </div>
                                             <?php if (!empty($acc['last_synced_at'])): ?>
                                                 <div class="text-muted nx-mail-account-sync-time">Last synced: <?= htmlspecialchars($acc['last_synced_at']) ?></div>

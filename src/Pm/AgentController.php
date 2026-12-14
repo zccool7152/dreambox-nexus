@@ -215,8 +215,57 @@ class AgentController
         $projectIds = is_array($payload['project_ids'] ?? null) ? $payload['project_ids'] : [];
         $expiresInDays = isset($payload['expires_in_days']) && is_numeric($payload['expires_in_days']) ? (int)$payload['expires_in_days'] : 30;
 
+        $normalizedScopes = [];
+        foreach ($scopes as $scopeItem) {
+            if (is_scalar($scopeItem)) {
+                $normalizedScopes[] = strtolower(trim((string)$scopeItem));
+            }
+        }
+        $cleanProjectIds = array_values(array_unique(array_filter(array_map(
+            static fn($p): string => is_scalar($p) ? trim((string)$p) : '',
+            $projectIds
+        ))));
+
+        if (!$this->policy->isSystemAdmin($user)) {
+            if (in_array('pm:admin', $normalizedScopes, true)) {
+                return Response::error('Forbidden: Only system administrators may mint tokens with pm:admin scope.', [], 403, [], $request->getTraceId());
+            }
+            if ($cleanProjectIds === []) {
+                return Response::error('Forbidden: Non-administrator callers must pin tokens to at least one project.', [], 403, [], $request->getTraceId());
+            }
+
+            foreach ($cleanProjectIds as $pid) {
+                $proj = $this->projectRepo->findById($pid);
+                if ($proj === null) {
+                    return Response::error('Project workspace not found.', [], 404, [], $request->getTraceId());
+                }
+                $callerMembership = $this->projectRepo->getMember($pid, (string)$user['id']);
+                if (!$this->policy->canManageMembers($user, $proj, $callerMembership)) {
+                    return Response::error('Forbidden: Project owner or admin access required on every requested project.', [], 403, [], $request->getTraceId());
+                }
+            }
+
+            $targetAgent = $this->agentRepo->findAgentById($agentId);
+            if ($targetAgent === null) {
+                return Response::error('AI agent profile not found.', [], 404, [], $request->getTraceId());
+            }
+            $agentProjects = $this->getAgentMemberProjects($agentId);
+            if ($agentProjects === []) {
+                if ((string)($targetAgent['created_by'] ?? '') !== (string)$user['id']) {
+                    return Response::error('Forbidden: You do not manage this AI agent profile.', [], 403, [], $request->getTraceId());
+                }
+            } else {
+                foreach ($agentProjects as $agentProj) {
+                    $callerMembership = $this->projectRepo->getMember((string)$agentProj['id'], (string)$user['id']);
+                    if (!$this->policy->canManageMembers($user, $agentProj, $callerMembership)) {
+                        return Response::error('Forbidden: Project owner or admin access required on all projects associated with the target agent.', [], 403, [], $request->getTraceId());
+                    }
+                }
+            }
+        }
+
         try {
-            $minted = $this->tokenService->mintToken($agentId, $name, $scopes, $projectIds, $expiresInDays, (string)$user['id']);
+            $minted = $this->tokenService->mintToken($agentId, $name, $scopes, $cleanProjectIds, $expiresInDays, (string)$user['id']);
         } catch (RuntimeException $e) {
             $code = $e->getCode() === 404 ? 404 : 500;
             return Response::error($e->getMessage(), [], $code, [], $request->getTraceId());
@@ -259,6 +308,49 @@ class AgentController
         }
         if (!$this->policy->canManageAgents($user)) {
             return Response::error('Forbidden: pm.agents.manage permission required.', [], 403, [], $request->getTraceId());
+        }
+
+        $token = $this->agentRepo->findTokenById($id);
+        if ($token === null || ($token['revoked_at'] ?? null) !== null) {
+            return Response::error('Token not found or already revoked.', [], 404, [], $request->getTraceId());
+        }
+
+        if (!$this->policy->isSystemAdmin($user)) {
+            $tokenScopes = array_map(static fn($s): string => strtolower(trim((string)$s)), (array)($token['scopes'] ?? []));
+            $tokenProjectIds = array_values(array_unique(array_filter(array_map(
+                static fn($p): string => is_scalar($p) ? trim((string)$p) : '',
+                (array)($token['project_ids'] ?? [])
+            ))));
+
+            if (in_array('pm:admin', $tokenScopes, true) || $tokenProjectIds === []) {
+                return Response::error('Forbidden: Only system administrators may revoke wildcard or pm:admin tokens.', [], 403, [], $request->getTraceId());
+            }
+
+            foreach ($tokenProjectIds as $pid) {
+                $proj = $this->projectRepo->findById($pid);
+                if ($proj === null) {
+                    return Response::error('Forbidden: Cannot verify management access for token project scope.', [], 403, [], $request->getTraceId());
+                }
+                $callerMembership = $this->projectRepo->getMember($pid, (string)$user['id']);
+                if (!$this->policy->canManageMembers($user, $proj, $callerMembership)) {
+                    return Response::error('Forbidden: Project owner or admin access required on every project scoped to this token.', [], 403, [], $request->getTraceId());
+                }
+            }
+
+            $agentId = (string)($token['agent_id'] ?? '');
+            $agentProjects = $agentId !== '' ? $this->getAgentMemberProjects($agentId) : [];
+            if ($agentProjects === []) {
+                if ((string)($token['created_by'] ?? '') !== (string)$user['id']) {
+                    return Response::error('Forbidden: You do not manage the agent associated with this token.', [], 403, [], $request->getTraceId());
+                }
+            } else {
+                foreach ($agentProjects as $agentProj) {
+                    $callerMembership = $this->projectRepo->getMember((string)$agentProj['id'], (string)$user['id']);
+                    if (!$this->policy->canManageMembers($user, $agentProj, $callerMembership)) {
+                        return Response::error('Forbidden: Project owner or admin access required on all projects associated with the target agent.', [], 403, [], $request->getTraceId());
+                    }
+                }
+            }
         }
 
         $revoked = $this->agentRepo->revokeToken($id);
@@ -440,6 +532,18 @@ class AgentController
         }
 
         $membership = $this->projectRepo->getMember((string)$project['id'], (string)$user['id']);
+        $payload = $request->getBody();
+        $wantsHandoff = !empty($payload['summary']) && trim((string)$payload['summary']) !== '';
+
+        if (!empty($user['is_agent'])) {
+            if (!$this->policy->agentTokenAllows($user, 'pm:claim', (string)$project['id']) || $membership === null) {
+                return Response::error('Forbidden: Agent token lacks pm:claim scope or active project membership.', [], 403, [], $request->getTraceId());
+            }
+            if ($wantsHandoff && !$this->policy->canPostHandoff($user, $project, $membership)) {
+                return Response::error('Forbidden: Agent token lacks pm:handoff or pm:write scope to record a handoff.', [], 403, [], $request->getTraceId());
+            }
+        }
+
         $forceAdmin = $this->policy->canUpdate($user, $project, $membership);
 
         try {
@@ -449,9 +553,8 @@ class AgentController
             return Response::error($e->getMessage(), [], $code, [], $request->getTraceId());
         }
 
-        $payload = $request->getBody();
         $handoff = null;
-        if (!empty($payload['summary']) && trim((string)$payload['summary']) !== '') {
+        if ($wantsHandoff) {
             $handoff = $this->agentRepo->createHandoff(
                 $id,
                 (string)$project['id'],
@@ -639,6 +742,24 @@ class AgentController
             );
         }
         return null;
+    }
+
+    /**
+     * Resolve all non-deleted projects where the given agent is an explicit project member.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function getAgentMemberProjects(string $agentId): array
+    {
+        $candidates = $this->projectRepo->listAccessible(['id' => $agentId], false);
+        $memberProjects = [];
+        foreach ($candidates as $proj) {
+            $pid = (string)($proj['id'] ?? '');
+            if ($pid !== '' && $this->projectRepo->getMember($pid, $agentId) !== null) {
+                $memberProjects[] = $proj;
+            }
+        }
+        return $memberProjects;
     }
 
     /**

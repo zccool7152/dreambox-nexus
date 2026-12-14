@@ -264,6 +264,83 @@ try {
             && preg_match('/\beval\s*\(/', $jsSrc) === 0
             && str_contains($jsSrc, "http://www.w3.org/2000/svg")
     );
+
+    // ── 9. F-16 Regression: PortfolioIntelController RBAC & pm:read Scope ────
+    $roleMgr = new \Nexus\Auth\Rbac\RoleManager(null);
+    $session = new \Nexus\Security\Session(null);
+    $csrf = new \Nexus\Security\Csrf('test_secret_key_portfolio_intel_16');
+    $audit = new \Nexus\Events\AuditLogger(null, $tmpDir . '/audit_intel.json');
+    $fakeAuth = new class($session, new \Nexus\Crypto\Hasher(), null) extends \Nexus\Auth\Auth {
+        public ?array $stubUser = null;
+        public function user(\Nexus\Core\Request $request): ?array
+        {
+            return $this->stubUser;
+        }
+    };
+    $intelCtrl = new \Nexus\Pm\PortfolioIntelController(
+        $projectRepo,
+        $taskRepo,
+        $govRepo,
+        $sprintRepo,
+        $fakeAuth,
+        $roleMgr,
+        null,
+        $csrf,
+        $session,
+        $audit
+    );
+
+    // Agent without pm:read scope -> 403
+    $fakeAuth->stubUser = ['id' => 'agt_noread', 'roles' => ['Developer'], 'is_agent' => true, 'token_scopes' => ['pm:claim'], 'token_project_ids' => [$pid1]];
+    $noReadRes = $intelCtrl->analyticsData(new \Nexus\Core\Request('GET', '/api/v1/pm/portfolio/analytics'));
+    $assert('F-16: PortfolioIntelController::analyticsData rejects agent without pm:read scope (403)', $noReadRes->getStatusCode() === 403);
+
+    // User without pm.projects.view -> 403
+    $fakeAuth->stubUser = ['id' => 'usr_guest', 'roles' => ['Guest']];
+    $noPermRes = $intelCtrl->analyticsData(new \Nexus\Core\Request('GET', '/api/v1/pm/portfolio/analytics'));
+    $assert('F-16: PortfolioIntelController::analyticsData rejects user without pm.projects.view (403)', $noPermRes->getStatusCode() === 403);
+
+    // Project-pinned pm:read agent only sees $pid1 (never leaks $pid2)
+    $projectRepo->upsertMember($pid1, 'agt_p1_only', 'agent', 'agent', 'usr_founder');
+    $projectRepo->upsertMember($pid2, 'agt_p1_only', 'agent', 'agent', 'usr_founder');
+    $fakeAuth->stubUser = ['id' => 'agt_p1_only', 'roles' => ['Developer'], 'is_agent' => true, 'token_scopes' => ['pm:read'], 'token_project_ids' => [$pid1]];
+    $scopedRes = $intelCtrl->analyticsData(new \Nexus\Core\Request('GET', '/api/v1/pm/portfolio/analytics'));
+    $scopedProjects = json_decode($scopedRes->getBody(), true)['data']['projects'] ?? [];
+    $scopedPids = array_column($scopedProjects, 'id');
+    $assert(
+        'F-16: PortfolioIntelController::analyticsData filters projects by canViewTasks/token_project_ids (excludes DB2)',
+        $scopedRes->getStatusCode() === 200
+            && $scopedPids === [$pid1]
+    );
+
+    // F-48: PortfolioIntelController create/toggle/delete automation validate session CSRF & log positional AuditLogger args
+    $fakeAuth->stubUser = ['id' => 'usr_founder', 'roles' => ['Developer'], 'guard' => 'session'];
+    $session->start();
+    $founderCsrf = $csrf->generateToken($session->getId());
+    $autoNoCsrf = $intelCtrl->createAutomation(new \Nexus\Core\Request('POST', "/api/v1/pm/portfolio/projects/{$pid1}/automations", [], [], [
+        'name' => 'No CSRF Rule',
+        'trigger_event' => 'task.updated',
+        'condition' => ['field' => 'priority', 'equals' => 'high'],
+        'action' => ['type' => 'add_label', 'value' => 'x'],
+    ]), $pid1);
+    $autoOk = $intelCtrl->createAutomation(new \Nexus\Core\Request('POST', "/api/v1/pm/portfolio/projects/{$pid1}/automations", ['x-csrf-token' => $founderCsrf], [], [
+        'name' => 'CSRF Valid Rule',
+        'trigger_event' => 'task.updated',
+        'condition' => ['field' => 'priority', 'equals' => 'high'],
+        'action' => ['type' => 'add_label', 'value' => 'audit-ok'],
+    ]), $pid1);
+    $createdRuleId = (string)(json_decode($autoOk->getBody(), true)['data']['rule']['id'] ?? '');
+    $autoTog = $intelCtrl->toggleAutomation(new \Nexus\Core\Request('PATCH', "/api/v1/pm/portfolio/projects/{$pid1}/automations/{$createdRuleId}/toggle", ['x-csrf-token' => $founderCsrf], [], [
+        'is_enabled' => false,
+    ]), $pid1, $createdRuleId);
+    $autoDel = $intelCtrl->deleteAutomation(new \Nexus\Core\Request('DELETE', "/api/v1/pm/portfolio/projects/{$pid1}/automations/{$createdRuleId}", ['x-csrf-token' => $founderCsrf]), $pid1, $createdRuleId);
+    $assert(
+        'F-48: PortfolioIntelController enforces CSRF (419/201/200) and logs positional AuditLogger args cleanly',
+        $autoNoCsrf->getStatusCode() === 419
+            && $autoOk->getStatusCode() === 201
+            && $autoTog->getStatusCode() === 200
+            && $autoDel->getStatusCode() === 200
+    );
 } finally {
     // Cleanup temporary test directory
     $it = new RecursiveIteratorIterator(

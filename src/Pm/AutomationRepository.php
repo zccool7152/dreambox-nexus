@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Nexus\Pm;
 
+use Nexus\Core\Env;
+use Nexus\Crypto\Crypto;
 use Nexus\Database\Database;
 
 /**
@@ -11,6 +13,8 @@ use Nexus\Database\Database;
  */
 class AutomationRepository
 {
+    public const SECRET_ENC_PREFIX = 'enc:v1:';
+
     private ?Database $db;
     private string $storeDir;
     private bool $sqlTablesEnsured = false;
@@ -36,6 +40,7 @@ class AutomationRepository
             $events = ['*'];
         }
 
+        $storedSecret = $this->encryptSigningSecret($signingSecret);
         $record = [
             'id' => 'whk_' . bin2hex(random_bytes(10)),
             'project_id' => $projectId,
@@ -55,6 +60,7 @@ class AutomationRepository
 
         if ($this->useMongo()) {
             $doc = $record;
+            $doc['signing_secret'] = $storedSecret;
             $doc['events_json'] = $eventsJson;
             unset($doc['events']);
             $this->db->mongoInsert('pm_webhooks', $doc);
@@ -68,7 +74,7 @@ class AutomationRepository
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                 [
                     $record['id'], $projectId, $record['name'], $record['target_url'],
-                    $record['secret_hash'], $record['signing_secret'], $eventsJson, 1,
+                    $record['secret_hash'], $storedSecret, $eventsJson, 1,
                     $createdBy, $now, $now, null,
                 ]
             );
@@ -76,7 +82,9 @@ class AutomationRepository
         }
 
         $store = $this->loadFileStore();
-        $store['webhooks'][] = $record;
+        $fileRecord = $record;
+        $fileRecord['signing_secret'] = $storedSecret;
+        $store['webhooks'][] = $fileRecord;
         $this->saveFileStore($store);
         return $record;
     }
@@ -489,7 +497,7 @@ class AutomationRepository
             'name' => (string)($raw['name'] ?? ''),
             'target_url' => (string)($raw['target_url'] ?? ''),
             'secret_hash' => (string)($raw['secret_hash'] ?? ''),
-            'signing_secret' => (string)($raw['signing_secret'] ?? ''),
+            'signing_secret' => $this->decryptSigningSecret((string)($raw['signing_secret'] ?? '')),
             'events' => array_values($events),
             'is_active' => (bool)($raw['is_active'] ?? true),
             'created_by' => (string)($raw['created_by'] ?? ''),
@@ -497,6 +505,56 @@ class AutomationRepository
             'updated_at' => (string)($raw['updated_at'] ?? ''),
             'deleted_at' => $raw['deleted_at'] ?? null,
         ];
+    }
+
+    /**
+     * Encrypt a webhook signing secret at rest using HKDF-derived AES-256-GCM when APP_KEY is configured.
+     */
+    public function encryptSigningSecret(string $plaintext): string
+    {
+        if ($plaintext === '' || str_starts_with($plaintext, self::SECRET_ENC_PREFIX)) {
+            return $plaintext;
+        }
+        $crypto = $this->getSecretCrypto();
+        if ($crypto === null) {
+            return $plaintext;
+        }
+        return self::SECRET_ENC_PREFIX . $crypto->encrypt($plaintext, 'pm_webhook_signing_secret');
+    }
+
+    /**
+     * Transparently decrypt an encrypted webhook signing secret (preserving legacy plaintext whsec_ rows).
+     */
+    public function decryptSigningSecret(string $stored): string
+    {
+        if ($stored === '') {
+            return '';
+        }
+        if (!str_starts_with($stored, self::SECRET_ENC_PREFIX)) {
+            return $stored;
+        }
+        $crypto = $this->getSecretCrypto();
+        if ($crypto === null) {
+            return '';
+        }
+        try {
+            return $crypto->decrypt(substr($stored, strlen(self::SECRET_ENC_PREFIX)), 'pm_webhook_signing_secret');
+        } catch (\Throwable) {
+            return '';
+        }
+    }
+
+    private function getSecretCrypto(): ?Crypto
+    {
+        $appKey = (string)Env::get('APP_KEY', '');
+        if (trim($appKey) === '' || strlen($appKey) < 16) {
+            return null;
+        }
+        try {
+            return Crypto::fromMasterKey($appKey, 'nexus-pm-webhooks-v1');
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     /**

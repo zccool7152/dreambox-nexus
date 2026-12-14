@@ -331,6 +331,83 @@ try {
         }
     }
     $assert('All 3 Power-UX JS modules pass strict CSP audit (zero innerHTML, outerHTML, document.write, eval)', $cspClean, $cspDetail);
+
+    // ── 6. Phase 2 Regression Tests: F-12 (Bulk Vetting Lock & Workflow Status Validation), F-14 (Cross-Project Shared Saved Views), F-15 (Viewer Blocked from Project Views)
+    $tVet = $taskRepo->create($pidA, 'UXP', [
+        'title' => 'Unvetted Submission',
+        'status_slug' => 'vetting',
+        'metadata' => ['vetting_status' => 'pending'],
+    ], 'usr_owner_1');
+    $bulkBadStatus = $ownerCtrl->bulkUpdateTasks(
+        new \Nexus\Core\Request('POST', "/api/v1/pm/projects/{$pidA}/tasks/bulk", ['x-csrf-token' => $csrfToken], [], [
+            'task_ids' => [$t1['id']],
+            'status_slug' => 'nonexistent_column_xyz',
+        ]),
+        $pidA
+    );
+    $bulkVetBypass = $ownerCtrl->bulkUpdateTasks(
+        new \Nexus\Core\Request('POST', "/api/v1/pm/projects/{$pidA}/tasks/bulk", ['x-csrf-token' => $csrfToken], [], [
+            'task_ids' => [$tVet['id']],
+            'status_slug' => 'in_progress',
+        ]),
+        $pidA
+    );
+    $bulkVetBody = json_decode($bulkVetBypass->getContent(), true);
+    $tVetAfter = $taskRepo->findById((string)$tVet['id']);
+    $assert(
+        'F-12: Bulk update rejects invalid workflow status_slug (422) and skips unvetted tasks trying to leave vetting',
+        $bulkBadStatus->getStatusCode() === 422
+            && $bulkVetBypass->getStatusCode() === 200
+            && ($bulkVetBody['data']['updated_count'] ?? -1) === 0
+            && in_array($tVet['id'], $bulkVetBody['data']['skipped_ids'] ?? [], true)
+            && ($tVetAfter['status_slug'] ?? '') === 'vetting'
+    );
+
+    // F-15: Read-only viewer blocked from creating/deleting project views
+    $viewerUser = ['id' => 'usr_viewer_ux', 'name' => 'Val Viewer', 'roles' => ['Member']];
+    $projectRepo->upsertMember($pidA, 'usr_viewer_ux', 'viewer', 'human');
+    $viewerCtrl = $makeCtrl($viewerUser);
+    $viewerCreateView = $viewerCtrl->createSavedView(
+        new \Nexus\Core\Request('POST', "/api/v1/pm/projects/{$pidA}/views", ['x-csrf-token' => $csrfToken], [], [
+            'name' => 'Viewer Forbidden View',
+            'is_shared' => false,
+            'filters' => ['priority' => 'high'],
+        ]),
+        $pidA
+    );
+    $assert('F-15: Read-only project viewer is blocked (403) from creating project views', $viewerCreateView->getStatusCode() === 403);
+
+    // F-14: ExecutiveController shared saved views filtered by ProjectPolicy::canView() & viewer cannot share
+    $govRepo = new \Nexus\Pm\GovernanceRepository(null, $tmpDir);
+    $vtRepo = new \Nexus\Pm\ViewsAndTemplatesRepository(null, $tmpDir);
+    $execOwnerCtrl = new \Nexus\Pm\ExecutiveController(
+        $projectRepo, $taskRepo, $govRepo, $vtRepo, $makeAuth($session, $ownerUser), $roleMgr,
+        new \Nexus\View\View($baseDir . '/resources/views'), $csrf, $session, $audit
+    );
+    $execViewerCtrl = new \Nexus\Pm\ExecutiveController(
+        $projectRepo, $taskRepo, $govRepo, $vtRepo, $makeAuth($session, $viewerUser), $roleMgr,
+        new \Nexus\View\View($baseDir . '/resources/views'), $csrf, $session, $audit
+    );
+    $secretSharedRes = $execOwnerCtrl->createSavedView(new \Nexus\Core\Request('POST', '/api/v1/pm/saved-views', ['x-csrf-token' => $csrfToken], [], [
+        'name' => 'Secret Project B Shared View',
+        'project_id' => $pidB,
+        'is_shared' => true,
+        'filters' => ['priority' => 'critical'],
+    ]));
+    $viewerListExec = $execViewerCtrl->listSavedViews(new \Nexus\Core\Request('GET', '/api/v1/pm/saved-views'));
+    $viewerListIds = array_column(json_decode($viewerListExec->getContent(), true)['data']['saved_views'] ?? [], 'project_id');
+    $viewerShareAttempt = $execViewerCtrl->createSavedView(new \Nexus\Core\Request('POST', '/api/v1/pm/saved-views', ['x-csrf-token' => $csrfToken], [], [
+        'name' => 'Viewer Shared Attempt',
+        'project_id' => $pidA,
+        'is_shared' => true,
+    ]));
+    $assert(
+        'F-14: Shared saved views from private Project B are hidden from non-members and viewers cannot create shared views (403)',
+        $secretSharedRes->getStatusCode() === 201
+            && $viewerListExec->getStatusCode() === 200
+            && !in_array($pidB, $viewerListIds, true)
+            && $viewerShareAttempt->getStatusCode() === 403
+    );
 } finally {
     // Cleanup temporary test directory
     if (is_dir($tmpDir)) {

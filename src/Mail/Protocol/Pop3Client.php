@@ -21,6 +21,7 @@ class Pop3Client
     private string $password;
     private float $timeout;
     private bool $allowSelfSigned;
+    private ?string $pinnedIp;
     private mixed $socket = null;
 
     public function __construct(
@@ -30,7 +31,8 @@ class Pop3Client
         string $username = '',
         string $password = '',
         float $timeout = 4.0,
-        bool $allowSelfSigned = false
+        bool $allowSelfSigned = false,
+        ?string $pinnedIp = null
     ) {
         $this->host = trim($host);
         $this->port = $port > 0 ? $port : 995;
@@ -39,6 +41,7 @@ class Pop3Client
         $this->password = $password;
         $this->timeout = $timeout > 0 ? $timeout : 4.0;
         $this->allowSelfSigned = $allowSelfSigned;
+        $this->pinnedIp = ($pinnedIp !== null && trim($pinnedIp) !== '') ? trim($pinnedIp, '[] ') : null;
     }
 
     public function __destruct()
@@ -56,12 +59,16 @@ class Pop3Client
             throw new InvalidArgumentException('POP3 host cannot be empty.');
         }
 
-        $remote = ($this->encryption === 'ssl' ? 'ssl://' : 'tcp://') . $this->host . ':' . $this->port;
+        $rawTarget = trim($this->pinnedIp ?? $this->host, '[]');
+        $connectTarget = str_contains($rawTarget, ':') ? "[{$rawTarget}]" : $rawTarget;
+        $remote = ($this->encryption === 'ssl' ? 'ssl://' : 'tcp://') . $connectTarget . ':' . $this->port;
         $context = stream_context_create([
             'ssl' => [
                 'verify_peer' => !$this->allowSelfSigned,
                 'verify_peer_name' => !$this->allowSelfSigned,
                 'allow_self_signed' => $this->allowSelfSigned,
+                'peer_name' => trim($this->host, '[]'),
+                'SNI_enabled' => true,
             ],
         ]);
 
@@ -70,7 +77,7 @@ class Pop3Client
         $sock = @stream_socket_client($remote, $errno, $errstr, $this->timeout, STREAM_CLIENT_CONNECT, $context);
         if ($sock === false) {
             $this->socket = null;
-            throw new RuntimeException("Failed to connect to POP3 server {$this->host}:{$this->port}: {$errstr} ({$errno})");
+            throw new RuntimeException('Failed to connect to POP3 server.');
         }
         $this->socket = $sock;
 
@@ -79,7 +86,7 @@ class Pop3Client
         $greeting = $this->readLine();
         if (!str_starts_with($greeting, '+OK')) {
             $this->disconnect();
-            throw new RuntimeException("Invalid POP3 greeting from {$this->host}: " . trim($greeting));
+            throw new RuntimeException('Invalid POP3 server greeting.');
         }
 
         if (in_array($this->encryption, ['tls', 'starttls'], true)) {
@@ -126,9 +133,9 @@ class Pop3Client
             $this->getStats();
             $this->disconnect();
             return ['success' => true, 'message' => 'POP3 connection and authentication successful.'];
-        } catch (\Throwable $e) {
+        } catch (\Throwable) {
             $this->disconnect();
-            return ['success' => false, 'message' => $e->getMessage()];
+            return ['success' => false, 'message' => 'POP3 connection or authentication failed.'];
         }
     }
 
@@ -237,7 +244,7 @@ class Pop3Client
         }
         $written = @fwrite($this->socket, $cmd . "\r\n");
         if ($written === false) {
-            throw new RuntimeException("Failed to write command to POP3 stream: {$cmd}");
+            throw new RuntimeException('Failed to write command to POP3 stream.');
         }
     }
 

@@ -36,19 +36,17 @@ class Headers implements MiddlewareInterface
         $response = $next($request);
 
         // 3. Inject Security Headers
-        $isProduction = (string)\Nexus\Core\Env::get('APP_ENV', 'local') === 'production';
-        $scriptSrc = $isProduction
-            ? "script-src 'self' '{$requestNonceHeader}';"
-            : "script-src 'self' 'unsafe-eval' '{$requestNonceHeader}';";
+        $scriptSrc = "script-src 'self' '{$requestNonceHeader}';";
+        $reportBase = str_replace(' ', '%20', \Nexus\Core\Request::getAppBase());
+        $reportUri = $reportBase . '/api/v1/security/csp-reports';
 
         $headers = [
             'X-Frame-Options' => 'DENY',
             'X-Content-Type-Options' => 'nosniff',
             'Referrer-Policy' => 'strict-origin-when-cross-origin',
             'Permissions-Policy' => 'camera=(), microphone=(), geolocation=()',
-            'Content-Security-Policy' => "default-src 'self'; {$scriptSrc} style-src 'self' 'unsafe-inline'; img-src 'self' data: https://lh3.googleusercontent.com https://avatars.githubusercontent.com; font-src 'self'; frame-src 'self' about:; frame-ancestors 'none'; form-action 'self'; object-src 'none'; base-uri 'self';",
+            'Content-Security-Policy' => "default-src 'self'; {$scriptSrc} style-src 'self' 'unsafe-inline'; img-src 'self' data: https://lh3.googleusercontent.com https://avatars.githubusercontent.com; font-src 'self'; frame-src 'self' about:; frame-ancestors 'none'; form-action 'self'; object-src 'none'; base-uri 'self'; report-uri {$reportUri};",
             'X-Permitted-Cross-Domain-Policies' => 'none',
-            'X-CSP-Nonce' => self::$currentNonce,
         ];
 
         // Enable HSTS if request arrived over HTTPS (honor proxy header only from TRUSTED_PROXIES)

@@ -91,7 +91,7 @@ class Worker
         // Lock next available job using SKIP LOCKED to prevent concurrency collisions
         return $this->db->transaction(function (Database $db) use ($queue, $now): ?array {
             $job = $db->fetch(
-                "SELECT id, payload, attempts FROM queue_jobs
+                "SELECT id, queue, payload, attempts FROM queue_jobs
                  WHERE queue = ? AND reserved_at IS NULL AND available_at <= ?
                  ORDER BY id ASC LIMIT 1 FOR UPDATE SKIP LOCKED",
                 [$queue, $now]
@@ -102,6 +102,7 @@ class Worker
                     "UPDATE queue_jobs SET reserved_at = ?, attempts = attempts + 1 WHERE id = ?",
                     [$now, $job['id']]
                 );
+                $job['attempts'] = ((int)($job['attempts'] ?? 0)) + 1;
             }
 
             return $job;
@@ -147,8 +148,8 @@ class Worker
                     $this->db->mongoDelete('queue_jobs', ['id' => $job['id']]);
                 } else {
                     $this->db->execute(
-                        "INSERT INTO failed_jobs (job_id, queue, payload, exception) VALUES (?, 'default', ?, ?)",
-                        [$job['id'], $job['payload'], $exceptionText]
+                        "INSERT INTO failed_jobs (job_id, queue, payload, exception) VALUES (?, ?, ?, ?)",
+                        [$job['id'], (string)($job['queue'] ?? 'default'), $job['payload'], $exceptionText]
                     );
                     $this->db->execute("DELETE FROM queue_jobs WHERE id = ?", [$job['id']]);
                 }

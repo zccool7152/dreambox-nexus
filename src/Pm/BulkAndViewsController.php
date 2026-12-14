@@ -250,7 +250,16 @@ class BulkAndViewsController
 
         $sharedChanges = [];
         if (array_key_exists('status_slug', $body) && trim((string)$body['status_slug']) !== '') {
-            $sharedChanges['status_slug'] = strtolower(trim((string)$body['status_slug']));
+            $slug = strtolower(trim((string)$body['status_slug']));
+            $workflowStatuses = $this->projectRepo->getWorkflowStatuses($projectId);
+            $validSlugs = array_map(
+                static fn(array $s): string => strtolower((string)($s['slug'] ?? '')),
+                $workflowStatuses
+            );
+            if ($validSlugs !== [] && !in_array($slug, $validSlugs, true)) {
+                return Response::error('Invalid status_slug for this project.', ['status_slug' => ['Unsupported workflow status.']], 422, [], $req->getTraceId());
+            }
+            $sharedChanges['status_slug'] = $slug;
         }
         if (array_key_exists('priority', $body) && trim((string)$body['priority']) !== '') {
             $prio = strtolower(trim((string)$body['priority']));
@@ -300,6 +309,13 @@ class BulkAndViewsController
         foreach ($taskIds as $tid) {
             $existing = $this->taskRepo->findById($tid);
             if ($existing === null || (string)($existing['project_id'] ?? '') !== $projectId) {
+                $skippedIds[] = $tid;
+                continue;
+            }
+
+            $isPendingVetting = strtolower((string)($existing['status_slug'] ?? '')) === 'vetting'
+                || (($existing['metadata']['vetting_status'] ?? '') === 'pending');
+            if ($isPendingVetting && isset($sharedChanges['status_slug']) && $sharedChanges['status_slug'] !== 'vetting') {
                 $skippedIds[] = $tid;
                 continue;
             }
@@ -433,8 +449,8 @@ class BulkAndViewsController
             return Response::error('Project workspace not found.', [], 404, [], $req->getTraceId());
         }
         $membership = $this->projectRepo->getMember($projectId, (string)$user['id']);
-        if (!$this->policy->canViewTasks($user, $project, $membership)) {
-            return Response::error('Forbidden.', [], 403, [], $req->getTraceId());
+        if (!$this->policy->canManageTasks($user, $project, $membership)) {
+            return Response::error('Forbidden: Project manage permission required to create views.', [], 403, [], $req->getTraceId());
         }
 
         $body = $req->getBody();
@@ -503,8 +519,8 @@ class BulkAndViewsController
             return Response::error('Project workspace not found.', [], 404, [], $req->getTraceId());
         }
         $membership = $this->projectRepo->getMember($projectId, (string)$user['id']);
-        if (!$this->policy->canViewTasks($user, $project, $membership)) {
-            return Response::error('Forbidden.', [], 403, [], $req->getTraceId());
+        if (!$this->policy->canManageTasks($user, $project, $membership)) {
+            return Response::error('Forbidden: Project manage permission required to delete views.', [], 403, [], $req->getTraceId());
         }
 
         $existing = $this->findSavedView($projectId, $viewId);

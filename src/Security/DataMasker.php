@@ -65,6 +65,22 @@ class DataMasker
     }
 
     /**
+     * Mask any email address embedded in free-form text or serialized JSON (GDPR Art. 5/25).
+     */
+    public static function maskEmailsInText(string $text): string
+    {
+        if ($text === '' || !str_contains($text, '@')) {
+            return $text;
+        }
+
+        return preg_replace_callback(
+            '/[A-Za-z0-9._%+*-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/',
+            static fn(array $m): string => self::maskEmail($m[0]),
+            $text
+        ) ?? $text;
+    }
+
+    /**
      * Recursively mask sensitive keys in an array before logging or emission
      */
     public static function maskArray(array $data): array

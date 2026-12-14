@@ -46,22 +46,30 @@ class CommentService
         $html = (string)preg_replace('/(?<!\*)\*([^*\r\n]+)\*(?!\*)/', '<em>$1</em>', $html);
 
         // 4. Safe links [text](https://...) — strictly http:// or https:// only
+        //    Protect rendered <a> tags with placeholders so @mention highlighting never corrupts href attributes.
+        $linkPlaceholders = [];
         $html = (string)preg_replace_callback(
             '/\[([^\]]+)\]\((https?:\/\/[^\s\)\'"<>]+)\)/i',
-            static function (array $m): string {
+            static function (array $m) use (&$linkPlaceholders): string {
                 $label = $m[1];
                 $url = $m[2];
-                return '<a href="' . $url . '" target="_blank" rel="noopener noreferrer">' . $label . '</a>';
+                $token = "\x00LINK" . count($linkPlaceholders) . "\x00";
+                $linkPlaceholders[$token] = '<a href="' . $url . '" target="_blank" rel="noopener noreferrer">' . $label . '</a>';
+                return $token;
             },
             $html
         );
 
-        // 5. Highlight @mentions
+        // 5. Highlight @mentions (outside protected <a> link tags)
         $html = (string)preg_replace(
             '/(?<![a-zA-Z0-9._%+-])@([a-zA-Z0-9._-]{2,64})\b/',
             '<span class="pm-mention">@$1</span>',
             $html
         );
+
+        if ($linkPlaceholders !== []) {
+            $html = strtr($html, $linkPlaceholders);
+        }
 
         // 6. Line breaks
         return nl2br($html, false);

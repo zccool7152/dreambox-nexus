@@ -1,0 +1,1429 @@
+/* ==========================================================================
+   Dreambox Nexus — Asset Manager & One-Time Share UI (Platinum Sapphire)
+   Zero inline styles required; CSP-strict compatible.
+   ========================================================================== */
+
+.nx-ast-wrap {
+    padding: 1.5rem 1.75rem 3rem;
+    max-width: 1480px;
+    margin: 0 auto;
+}
+
+/* ── Hero Header ─────────────────────────────────────────────────────────── */
+.nx-ast-header {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.25rem;
+    padding: 1.5rem 1.75rem;
+    margin-bottom: 1.25rem;
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.96), rgba(241, 246, 255, 0.92));
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    border-radius: 16px;
+    box-shadow: 0 10px 28px rgba(15, 23, 42, 0.05);
+    overflow: hidden;
+}
+
+.nx-ast-header::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 3px;
+    background: linear-gradient(90deg, #0077b6, #0ea5e9, #10b981);
+}
+
+.nx-ast-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: #0369a1;
+    margin-bottom: 0.3rem;
+}
+
+.nx-ast-beacon {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #10b981;
+    box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.18);
+}
+
+.nx-ast-title {
+    margin: 0 0 0.25rem;
+    font-size: 1.6rem;
+    font-weight: 800;
+    color: #0f172a;
+    letter-spacing: -0.02em;
+}
+
+.nx-ast-sub {
+    margin: 0;
+    font-size: 0.9rem;
+    color: #475569;
+    max-width: 660px;
+}
+
+.nx-ast-header-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.55rem;
+}
+
+/* ── Global Banner ───────────────────────────────────────────────────────── */
+.nx-ast-banner {
+    padding: 0.75rem 1rem;
+    border-radius: 10px;
+    margin-bottom: 1rem;
+    font-size: 0.88rem;
+    font-weight: 600;
+    border: 1px solid #bae6fd;
+    background: #f0f9ff;
+    color: #0369a1;
+}
+
+.nx-ast-banner.is-ok {
+    border-color: #a7f3d0;
+    background: #ecfdf5;
+    color: #047857;
+}
+
+.nx-ast-banner.is-err {
+    border-color: #fecaca;
+    background: #fef2f2;
+    color: #b91c1c;
+}
+
+/* ── Disk & Storage Telemetry HUD ────────────────────────────────────────── */
+.nx-ast-telemetry {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1rem;
+    margin-bottom: 1rem;
+}
+
+.nx-ast-kpi {
+    display: flex;
+    align-items: center;
+    gap: 0.95rem;
+    padding: 1rem 1.15rem;
+    background: #ffffff;
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    border-radius: 14px;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.035);
+}
+
+.nx-ast-ring {
+    width: 52px;
+    height: 52px;
+    flex-shrink: 0;
+    transform: rotate(-90deg);
+}
+
+.nx-ast-ring-track {
+    fill: none;
+    stroke: #e2e8f0;
+    stroke-width: 5;
+}
+
+.nx-ast-ring-fill {
+    fill: none;
+    stroke-width: 5;
+    stroke-linecap: round;
+    transition: stroke-dashoffset 0.5s ease;
+}
+
+.nx-ast-ring-fill--pri { stroke: #0284c7; }
+.nx-ast-ring-fill--ok { stroke: #10b981; }
+.nx-ast-ring-fill--amber { stroke: #f59e0b; }
+.nx-ast-ring-fill--violet { stroke: #6366f1; }
+
+.nx-ast-kpi-body {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.12rem;
+}
+
+.nx-ast-kpi-label {
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #64748b;
+}
+
+.nx-ast-kpi-val {
+    font-size: 1.32rem;
+    font-weight: 800;
+    color: #0f172a;
+    line-height: 1.15;
+}
+
+.nx-ast-kpi-sub {
+    font-size: 0.76rem;
+    color: #64748b;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* ── Telemetry Breakdown Bar ─────────────────────────────────────────────── */
+.nx-ast-disk-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem 1.25rem;
+    padding: 0.7rem 1.1rem;
+    margin-bottom: 1.25rem;
+    background: #f8fafc;
+    border: 1px solid rgba(15, 23, 42, 0.07);
+    border-radius: 12px;
+    font-size: 0.8rem;
+    color: #334155;
+}
+
+.nx-ast-disk-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.85rem;
+}
+
+.nx-ast-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.22rem 0.6rem;
+    border-radius: 999px;
+    font-size: 0.74rem;
+    font-weight: 600;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    color: #334155;
+}
+
+.nx-ast-chip--enc { background: #ecfdf5; border-color: #a7f3d0; color: #047857; }
+.nx-ast-chip--pm { background: #eff6ff; border-color: #bfdbfe; color: #1d4ed8; }
+.nx-ast-chip--warn { background: #fffbeb; border-color: #fde68a; color: #b45309; }
+.nx-ast-chip--danger { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
+
+/* ── Two-Column Workspace Layout ─────────────────────────────────────────── */
+.nx-ast-layout {
+    display: grid;
+    grid-template-columns: 270px minmax(0, 1fr);
+    gap: 1.25rem;
+    align-items: start;
+}
+
+/* ── Left Vault Rail ─────────────────────────────────────────────────────── */
+.nx-ast-vault-rail {
+    background: #ffffff;
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    border-radius: 14px;
+    padding: 1rem;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.03);
+}
+
+.nx-ast-rail-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 0.75rem;
+}
+
+.nx-ast-rail-title {
+    margin: 0;
+    font-size: 0.78rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #475569;
+}
+
+.nx-ast-vault-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+}
+
+.nx-ast-vault-btn {
+    width: 100%;
+    text-align: left;
+    padding: 0.65rem 0.75rem;
+    border-radius: 10px;
+    border: 1px solid transparent;
+    background: #f8fafc;
+    color: #0f172a;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    display: flex;
+    flex-direction: column;
+    gap: 0.32rem;
+}
+
+.nx-ast-vault-btn:hover {
+    background: #f0f9ff;
+    border-color: #bae6fd;
+}
+
+.nx-ast-vault-btn.is-active {
+    background: linear-gradient(135deg, #eff6ff, #e0f2fe);
+    border-color: #38bdf8;
+    box-shadow: 0 2px 8px rgba(2, 132, 199, 0.1);
+}
+
+.nx-ast-vault-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+    font-weight: 700;
+    font-size: 0.86rem;
+}
+
+.nx-ast-vault-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 0.74rem;
+    color: #64748b;
+}
+
+.nx-ast-quota-bar {
+    width: 100%;
+    height: 4px;
+    border-radius: 999px;
+    background: #e2e8f0;
+    overflow: hidden;
+}
+
+.nx-ast-quota-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #0284c7, #38bdf8);
+    border-radius: 999px;
+}
+
+/* ── Main Content Surface ────────────────────────────────────────────────── */
+.nx-ast-main {
+    background: #ffffff;
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    border-radius: 14px;
+    padding: 1.1rem 1.25rem 1.4rem;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.03);
+    min-width: 0;
+}
+
+.nx-ast-tabs {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    padding-bottom: 0.85rem;
+    margin-bottom: 1rem;
+    border-bottom: 1px solid #e2e8f0;
+}
+
+.nx-ast-tablist {
+    display: flex;
+    gap: 0.4rem;
+}
+
+.nx-ast-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.45rem 0.9rem;
+    border-radius: 9px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: #475569;
+    font-size: 0.86rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.nx-ast-tab:hover {
+    background: #f1f5f9;
+    color: #0f172a;
+}
+
+.nx-ast-tab.is-active {
+    background: #eff6ff;
+    border-color: #bfdbfe;
+    color: #0369a1;
+}
+
+.nx-ast-tab-count {
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 0.08rem 0.45rem;
+    border-radius: 999px;
+    background: #e2e8f0;
+    color: #334155;
+}
+
+.nx-ast-tab.is-active .nx-ast-tab-count {
+    background: #0284c7;
+    color: #ffffff;
+}
+
+/* ── Filter Toolbar ──────────────────────────────────────────────────────── */
+.nx-ast-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.55rem;
+    margin-bottom: 1rem;
+}
+
+.nx-ast-input,
+.nx-ast-select,
+.nx-ast-textarea {
+    height: 36px;
+    padding: 0 0.75rem;
+    border-radius: 9px;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: #0f172a;
+    font-size: 0.85rem;
+}
+
+.nx-ast-textarea {
+    height: auto;
+    min-height: 70px;
+    padding: 0.55rem 0.75rem;
+    width: 100%;
+    resize: vertical;
+}
+
+.nx-ast-search {
+    flex: 1 1 220px;
+    min-width: 180px;
+}
+
+.nx-ast-view-toggle {
+    display: inline-flex;
+    padding: 2px;
+    background: #f1f5f9;
+    border-radius: 9px;
+    border: 1px solid #e2e8f0;
+    margin-left: auto;
+}
+
+.nx-ast-view-btn {
+    border: none;
+    background: transparent;
+    padding: 0.32rem 0.7rem;
+    border-radius: 7px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: #475569;
+    cursor: pointer;
+}
+
+.nx-ast-view-btn.is-active {
+    background: #ffffff;
+    color: #0369a1;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1);
+}
+
+/* ── Drag-and-Drop Quick Upload Strip ────────────────────────────────────── */
+.nx-ast-dropzone {
+    border: 2px dashed #bae6fd;
+    background: linear-gradient(180deg, #f8fcff, #f0f9ff);
+    border-radius: 12px;
+    padding: 1rem 1.25rem;
+    margin-bottom: 1rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    transition: all 0.15s ease;
+    cursor: pointer;
+}
+
+.nx-ast-dropzone.is-dragover {
+    border-color: #0284c7;
+    background: #e0f2fe;
+}
+
+.nx-ast-dropzone-text {
+    font-size: 0.85rem;
+    color: #0f172a;
+    font-weight: 600;
+}
+
+.nx-ast-dropzone-sub {
+    display: block;
+    font-size: 0.76rem;
+    font-weight: 400;
+    color: #64748b;
+}
+
+/* ── Asset Grid Cards ────────────────────────────────────────────────────── */
+.nx-ast-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(235px, 1fr));
+    gap: 1rem;
+}
+
+.nx-ast-card {
+    display: flex;
+    flex-direction: column;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    overflow: hidden;
+    transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+    cursor: pointer;
+}
+
+.nx-ast-card:hover {
+    transform: translateY(-2px);
+    border-color: #38bdf8;
+    box-shadow: 0 10px 22px rgba(2, 132, 199, 0.1);
+}
+
+.nx-ast-thumb {
+    position: relative;
+    height: 136px;
+    background: linear-gradient(135deg, #f1f5f9, #e2e8f0);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+}
+
+.nx-ast-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.nx-ast-thumb-icon {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.35rem;
+    color: #475569;
+    font-family: var(--font-mono, monospace);
+    font-size: 0.78rem;
+    font-weight: 700;
+    text-transform: uppercase;
+}
+
+.nx-ast-thumb-badges {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    right: 8px;
+    display: flex;
+    justify-content: space-between;
+    gap: 4px;
+    pointer-events: none;
+}
+
+.nx-ast-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.16rem 0.48rem;
+    border-radius: 6px;
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    background: rgba(15, 23, 42, 0.78);
+    color: #ffffff;
+    backdrop-filter: blur(4px);
+}
+
+.nx-ast-badge--enc { background: rgba(4, 120, 87, 0.9); }
+.nx-ast-badge--pm { background: rgba(29, 78, 216, 0.9); }
+.nx-ast-badge--ok { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+.nx-ast-badge--warn { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
+.nx-ast-badge--danger { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+.nx-ast-badge--muted { background: #f1f5f9; color: #475569; border: 1px solid #e2e8f0; }
+
+.nx-ast-card-body {
+    padding: 0.75rem 0.85rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    flex: 1;
+}
+
+.nx-ast-card-name {
+    font-size: 0.88rem;
+    font-weight: 700;
+    color: #0f172a;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.nx-ast-card-meta {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.75rem;
+    color: #64748b;
+}
+
+.nx-ast-card-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.35rem;
+    padding: 0.5rem 0.85rem;
+    border-top: 1px solid #f1f5f9;
+    background: #f8fafc;
+}
+
+/* ── Asset Table & Logs Table ────────────────────────────────────────────── */
+.nx-ast-table-wrap {
+    overflow-x: auto;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+}
+
+.nx-ast-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.83rem;
+}
+
+.nx-ast-table th {
+    text-align: left;
+    padding: 0.65rem 0.85rem;
+    background: #f8fafc;
+    color: #475569;
+    font-size: 0.73rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    border-bottom: 1px solid #e2e8f0;
+}
+
+.nx-ast-table td {
+    padding: 0.65rem 0.85rem;
+    border-bottom: 1px solid #f1f5f9;
+    color: #0f172a;
+    vertical-align: middle;
+}
+
+.nx-ast-table tbody tr:hover {
+    background: #f8fcff;
+}
+
+.nx-ast-mono {
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 0.76rem;
+}
+
+/* ── Slide-Over Asset Inspector Drawer ───────────────────────────────────── */
+.nx-ast-drawer-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.42);
+    backdrop-filter: blur(4px);
+    z-index: 1200;
+    display: flex;
+    justify-content: flex-end;
+}
+
+.nx-ast-drawer-backdrop[hidden] {
+    display: none;
+}
+
+.nx-ast-drawer {
+    width: min(620px, 96vw);
+    height: 100%;
+    background: #ffffff;
+    box-shadow: -12px 0 36px rgba(15, 23, 42, 0.18);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.nx-ast-drawer-head {
+    padding: 1.1rem 1.35rem;
+    border-bottom: 1px solid #e2e8f0;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem;
+    background: #f8fafc;
+}
+
+.nx-ast-drawer-title {
+    margin: 0 0 0.25rem;
+    font-size: 1.1rem;
+    font-weight: 800;
+    color: #0f172a;
+    word-break: break-word;
+}
+
+.nx-ast-drawer-tabs {
+    display: flex;
+    gap: 0.3rem;
+    padding: 0.55rem 1.35rem;
+    border-bottom: 1px solid #e2e8f0;
+    background: #ffffff;
+}
+
+.nx-ast-drawer-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 1.2rem 1.35rem 2rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1.1rem;
+}
+
+.nx-ast-preview-box {
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    background: #f8fafc;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    max-height: 280px;
+}
+
+.nx-ast-preview-box img {
+    max-width: 100%;
+    max-height: 278px;
+    object-fit: contain;
+    display: block;
+}
+
+.nx-ast-kv-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.65rem;
+}
+
+.nx-ast-kv {
+    padding: 0.6rem 0.75rem;
+    border-radius: 10px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+}
+
+.nx-ast-kv-label {
+    display: block;
+    font-size: 0.7rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #64748b;
+    margin-bottom: 0.18rem;
+}
+
+.nx-ast-kv-val {
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: #0f172a;
+    word-break: break-all;
+}
+
+.nx-ast-section {
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 0.95rem 1rem;
+    background: #ffffff;
+}
+
+.nx-ast-section-title {
+    margin: 0 0 0.7rem;
+    font-size: 0.84rem;
+    font-weight: 800;
+    color: #0f172a;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.nx-ast-form-row {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    margin-bottom: 0.7rem;
+}
+
+.nx-ast-form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.7rem;
+}
+
+.nx-ast-label {
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: #334155;
+}
+
+.nx-ast-check-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    align-items: center;
+    font-size: 0.82rem;
+    color: #334155;
+}
+
+.nx-ast-check-row label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    cursor: pointer;
+}
+
+.nx-ast-action-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+}
+
+/* ── Share Link One-Time Copy Callout ────────────────────────────────────── */
+.nx-ast-share-callout {
+    padding: 0.85rem 1rem;
+    border-radius: 10px;
+    border: 1px solid #86efac;
+    background: #f0fdf4;
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+}
+
+.nx-ast-share-url-row {
+    display: flex;
+    gap: 0.45rem;
+}
+
+.nx-ast-share-url-row input {
+    flex: 1;
+    font-family: var(--font-mono, monospace);
+    font-size: 0.78rem;
+}
+
+.nx-ast-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+}
+
+.nx-ast-list-item {
+    padding: 0.7rem 0.85rem;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    background: #f8fafc;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+.nx-ast-list-info {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+}
+
+.nx-ast-list-title {
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: #0f172a;
+}
+
+.nx-ast-list-sub {
+    font-size: 0.75rem;
+    color: #64748b;
+}
+
+/* ── Modal Dialog ────────────────────────────────────────────────────────── */
+.nx-ast-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.48);
+    backdrop-filter: blur(4px);
+    z-index: 1300;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+}
+
+.nx-ast-modal-backdrop[hidden] {
+    display: none;
+}
+
+.nx-ast-modal {
+    width: min(540px, 95vw);
+    background: #ffffff;
+    border-radius: 16px;
+    border: 1px solid #e2e8f0;
+    box-shadow: 0 22px 54px rgba(15, 23, 42, 0.25);
+    overflow: hidden;
+}
+
+.nx-ast-modal-head {
+    padding: 1rem 1.25rem;
+    border-bottom: 1px solid #e2e8f0;
+    background: #f8fafc;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.nx-ast-modal-head h3 {
+    margin: 0;
+    font-size: 1.02rem;
+    font-weight: 800;
+    color: #0f172a;
+}
+
+.nx-ast-modal-body {
+    padding: 1.15rem 1.25rem;
+}
+
+.nx-ast-modal-foot {
+    padding: 0.85rem 1.25rem;
+    border-top: 1px solid #e2e8f0;
+    background: #f8fafc;
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.55rem;
+}
+
+.nx-ast-empty {
+    text-align: center;
+    padding: 2.5rem 1rem;
+    color: #64748b;
+    font-size: 0.9rem;
+}
+
+/* ── Public Share Landing Page (/s/{token}) ──────────────────────────────── */
+.nx-share-shell {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2rem 1rem;
+    background: radial-gradient(circle at top right, #e0f2fe 0%, #f8fafc 45%, #eef2ff 100%);
+}
+
+.nx-share-card {
+    width: min(520px, 96vw);
+    background: #ffffff;
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    border-radius: 18px;
+    box-shadow: 0 20px 50px rgba(15, 23, 42, 0.1);
+    overflow: hidden;
+}
+
+.nx-share-card-top {
+    padding: 1.5rem 1.6rem 1.15rem;
+    background: linear-gradient(135deg, #0f172a, #1e3a5f);
+    color: #ffffff;
+}
+
+.nx-share-eyebrow {
+    font-family: var(--font-mono, monospace);
+    font-size: 0.72rem;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: #7dd3fc;
+    margin-bottom: 0.35rem;
+}
+
+.nx-share-heading {
+    margin: 0;
+    font-size: 1.28rem;
+    font-weight: 800;
+    word-break: break-word;
+}
+
+.nx-share-card-body {
+    padding: 1.4rem 1.6rem 1.6rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+.nx-share-burn-alert {
+    padding: 0.8rem 1rem;
+    border-radius: 10px;
+    border: 1px solid #fed7aa;
+    background: #fff7ed;
+    color: #9a3412;
+    font-size: 0.84rem;
+    line-height: 1.45;
+}
+
+.nx-share-burned-box {
+    padding: 1.15rem;
+    border-radius: 12px;
+    border: 1px solid #fecaca;
+    background: #fef2f2;
+    color: #991b1b;
+    text-align: center;
+    font-size: 0.9rem;
+    font-weight: 600;
+}
+
+.nx-share-btn-full {
+    width: 100%;
+    justify-content: center;
+    height: 42px;
+    font-weight: 700;
+}
+
+/* ── Responsive ──────────────────────────────────────────────────────────── */
+@media (max-width: 1120px) {
+    .nx-ast-telemetry {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .nx-ast-layout {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 640px) {
+    .nx-ast-telemetry,
+    .nx-ast-kv-grid,
+    .nx-ast-form-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* ── External Storage Provider Cards & Hybrid Vault Mounting ─────────────── */
+.nx-ast-ext-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+    gap: 1rem;
+    margin-bottom: 1.25rem;
+}
+
+.nx-ast-conn-card {
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 1rem 1.05rem;
+    background: linear-gradient(180deg, #ffffff, #f8fafc);
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+}
+
+.nx-ast-conn-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.nx-ast-conn-title {
+    margin: 0;
+    font-size: 0.96rem;
+    font-weight: 800;
+    color: #0f172a;
+}
+
+.nx-ast-conn-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 0.22rem;
+    font-size: 0.78rem;
+    color: #475569;
+    word-break: break-all;
+}
+
+.nx-ast-conn-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid #e2e8f0;
+}
+
+.nx-ast-provider-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.16rem 0.5rem;
+    border-radius: 6px;
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    background: #e0f2fe;
+    color: #0369a1;
+    border: 1px solid #bae6fd;
+}
+
+.nx-ast-provider-pill--gdrive { background: #fef3c7; color: #b45309; border-color: #fde68a; }
+.nx-ast-provider-pill--s3 { background: #ffedd5; color: #c2410c; border-color: #fed7aa; }
+.nx-ast-provider-pill--azure_blob { background: #dbeafe; color: #1d4ed8; border-color: #bfdbfe; }
+.nx-ast-provider-pill--webdav { background: #ede9fe; color: #6d28d9; border-color: #ddd6fe; }
+.nx-ast-provider-pill--sftp { background: #dcfce7; color: #15803d; border-color: #bbf7d0; }
+
+.nx-ast-mount-row {
+    display: grid;
+    grid-template-columns: minmax(140px, 1fr) minmax(180px, 1.3fr) minmax(120px, 1fr) auto;
+    gap: 0.55rem;
+    align-items: center;
+    padding: 0.65rem 0.85rem;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    background: #f8fafc;
+}
+
+.nx-ast-modal--wide {
+    width: min(740px, 96vw);
+}
+
+.nx-ast-modal-body--scroll {
+    max-height: 72vh;
+    overflow-y: auto;
+}
+
+@media (max-width: 820px) {
+    .nx-ast-mount-row {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* ── Hidden Guard & Side-by-Side Setup Guide Window ──────────────────────── */
+.nx-ast-form-row[hidden],
+.nx-ast-help-callout[hidden],
+.nx-ast-modal-help[hidden],
+#astConnFieldsS3[hidden],
+#astConnFieldsGdrive[hidden],
+#astConnFieldsAzure[hidden],
+#astConnFieldsWebdav[hidden],
+#astConnFieldsSftp[hidden],
+#astGdOauthRow[hidden] {
+    display: none;
+}
+
+.nx-ast-modal-pair {
+    display: flex;
+    align-items: stretch;
+    justify-content: center;
+    gap: 1rem;
+    max-width: min(1220px, 97vw);
+    width: 100%;
+}
+
+.nx-ast-modal-pair > .nx-ast-modal {
+    flex: 1 1 660px;
+    max-width: 720px;
+    width: auto;
+}
+
+.nx-ast-modal-help {
+    flex: 0 1 440px;
+    min-width: 320px;
+    max-width: 460px;
+    background: #ffffff;
+    border-radius: 16px;
+    border: 1px solid #bae6fd;
+    box-shadow: 0 22px 54px rgba(15, 23, 42, 0.25);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    animation: nxAstHelpSlide 0.18s ease-out;
+}
+
+@keyframes nxAstHelpSlide {
+    from { opacity: 0; transform: translateX(12px); }
+    to { opacity: 1; transform: translateX(0); }
+}
+
+.nx-ast-help-head {
+    padding: 1rem 1.2rem;
+    border-bottom: 1px solid #bae6fd;
+    background: linear-gradient(135deg, #f0f9ff, #eff6ff);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+}
+
+.nx-ast-help-head h3 {
+    margin: 0;
+    font-size: 0.96rem;
+    font-weight: 800;
+    color: #0369a1;
+}
+
+.nx-ast-help-body {
+    padding: 1.05rem 1.2rem 1.3rem;
+    overflow-y: auto;
+    max-height: 76vh;
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+    font-size: 0.83rem;
+    color: #334155;
+    line-height: 1.5;
+}
+
+.nx-ast-help-subtitle {
+    margin: 0;
+    font-size: 0.82rem;
+    color: #475569;
+}
+
+.nx-ast-help-steps {
+    margin: 0;
+    padding-left: 1.2rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.nx-ast-help-steps li {
+    color: #1e293b;
+}
+
+.nx-ast-help-links {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+
+.nx-ast-help-link {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.5rem 0.7rem;
+    border-radius: 9px;
+    border: 1px solid #bae6fd;
+    background: #f8fcff;
+    color: #0369a1;
+    font-weight: 700;
+    font-size: 0.8rem;
+    text-decoration: none;
+    transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.nx-ast-help-link:hover {
+    background: #e0f2fe;
+    border-color: #38bdf8;
+    color: #0c4a6e;
+}
+
+.nx-ast-help-callout {
+    padding: 0.7rem 0.85rem;
+    border-radius: 10px;
+    border: 1px solid #fde68a;
+    background: #fffbeb;
+    color: #92400e;
+    font-size: 0.79rem;
+    line-height: 1.45;
+}
+
+.nx-ast-help-callout--ok {
+    border-color: #a7f3d0;
+    background: #ecfdf5;
+    color: #065f46;
+}
+
+.nx-ast-modal-head-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+}
+
+.nx-ast-help-btn {
+    border-color: #7dd3fc;
+    background: #f0f9ff;
+    color: #0369a1;
+    font-weight: 700;
+}
+
+.nx-ast-help-btn.is-active {
+    background: #0284c7;
+    border-color: #0284c7;
+    color: #ffffff;
+}
+
+@media (max-width: 980px) {
+    .nx-ast-modal-pair {
+        flex-direction: column;
+        max-height: 92vh;
+        overflow-y: auto;
+    }
+    .nx-ast-modal-help {
+        max-width: none;
+        min-width: 0;
+    }
+}
+
+/* ── Live Multi-Stage Upload & Processing Progress Queue ─────────────────── */
+.nx-ast-queue {
+    margin-bottom: 1rem;
+    padding: 0.85rem 1rem;
+    border-radius: 12px;
+    border: 1px solid #bae6fd;
+    background: linear-gradient(180deg, #f8fcff, #f0f9ff);
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+}
+
+.nx-ast-queue[hidden] {
+    display: none;
+}
+
+.nx-ast-queue-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    font-size: 0.78rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #0369a1;
+}
+
+.nx-ast-q-item {
+    padding: 0.65rem 0.8rem;
+    border-radius: 10px;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.42rem;
+}
+
+.nx-ast-q-item.is-done {
+    border-color: #a7f3d0;
+    background: #f0fdf4;
+}
+
+.nx-ast-q-item.is-error {
+    border-color: #fecaca;
+    background: #fef2f2;
+}
+
+.nx-ast-q-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    font-size: 0.83rem;
+}
+
+.nx-ast-q-name {
+    font-weight: 700;
+    color: #0f172a;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.nx-ast-q-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: #0369a1;
+    white-space: nowrap;
+}
+
+.nx-ast-q-item.is-processing .nx-ast-q-status {
+    color: #6d28d9;
+}
+
+.nx-ast-q-item.is-done .nx-ast-q-status {
+    color: #047857;
+}
+
+.nx-ast-q-item.is-error .nx-ast-q-status {
+    color: #b91c1c;
+}
+
+.nx-ast-spinner {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    border: 2px solid rgba(3, 105, 161, 0.22);
+    border-top-color: #0284c7;
+    animation: nxAstSpin 0.75s linear infinite;
+    flex-shrink: 0;
+}
+
+.nx-ast-q-item.is-processing .nx-ast-spinner {
+    border-color: rgba(109, 40, 217, 0.22);
+    border-top-color: #7c3aed;
+}
+
+@keyframes nxAstSpin {
+    to { transform: rotate(360deg); }
+}
+
+.nx-ast-q-bar-wrap {
+    width: 100%;
+    height: 7px;
+    border-radius: 999px;
+    background: #e2e8f0;
+    overflow: hidden;
+    position: relative;
+}
+
+.nx-ast-q-bar-svg {
+    display: block;
+    width: 100%;
+    height: 7px;
+}
+
+.nx-ast-q-bar-indet {
+    position: absolute;
+    inset: 0;
+    width: 45%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #6366f1, #0ea5e9, #10b981);
+    animation: nxAstIndet 1.25s ease-in-out infinite;
+}
+
+.nx-ast-q-bar-indet[hidden] {
+    display: none;
+}
+
+@keyframes nxAstIndet {
+    0% { transform: translateX(-110%); }
+    100% { transform: translateX(240%); }
+}
+
+.nx-ast-q-sub {
+    font-size: 0.74rem;
+    color: #64748b;
+}
+
+.nx-ast-thumb.is-loading {
+    background: linear-gradient(110deg, #eef2f7 8%, #f8fafc 18%, #eef2f7 33%);
+    background-size: 200% 100%;
+    animation: nxAstShimmer 1.3s linear infinite;
+}
+
+@keyframes nxAstShimmer {
+    to { background-position-x: -200%; }
+}

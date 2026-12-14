@@ -391,8 +391,8 @@ $pageTitle = 'Dreambox Nexus // Telemetry & Observability HUD';
         window.switchTab = switchTab;
 
         // Guaranteed server-computed application base path & CSRF token
-        const API_BASE = <?= json_encode($appBase ?? '') ?> || window.location.pathname.replace(/\/(public|nexus|health)(\/.*)?$/i, '').replace(/\/index\.(html|php)$/, '').replace(/\/$/, '');
-        const CSRF_TOKEN = <?= json_encode($csrfToken ?? '') ?>;
+        const API_BASE = <?= json_encode($appBase ?? '', JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES) ?> || window.location.pathname.replace(/\/(public|nexus|health)(\/.*)?$/i, '').replace(/\/index\.(html|php)$/, '').replace(/\/$/, '');
+        const CSRF_TOKEN = <?= json_encode($csrfToken ?? '', JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES) ?>;
 
         async function fetchEndpoint(endpoint) {
             try {

@@ -239,6 +239,31 @@ $assert('OpenAPI 3.0.3 defines Sprint 2 task, bulk & dependency endpoints', str_
 $boardView = (string)file_get_contents($baseDir . '/resources/views/pm/board.php');
 $assert('board.php view enforces zero inline style attributes (100% CSP conformance)', !preg_match('/\sstyle\s*=/i', $boardView));
 
+// 13. F-32 Regression: Reject client-supplied git_branch_info, invalid git_branch ref, and cross-project sprint_id
+$fakeAuth->stubUser = ['id' => 'usr_dev_1', 'roles' => ['Developer'], 'guard' => 'bearer'];
+$otherProj = $projectRepo->create(['project_key' => 'OTH2', 'name' => 'Other Project', 'visibility' => 'private'], 'usr_dev_1');
+$sprintRepo = new \Nexus\Pm\SprintRepository($db, $tmpDir);
+$otherSprint = $sprintRepo->createSprint($otherProj['id'], ['name' => 'Foreign Sprint', 'start_date' => '2026-12-01', 'end_date' => '2026-12-15'], 'usr_dev_1');
+
+$badBranchInfo = $controller->store(new Request('POST', '/api/v1/pm/projects/' . $proj['id'] . '/tasks', [], [], [
+    'title' => 'Spoofed Branch Info',
+    'git_branch_info' => ['sha' => 'deadbeef'],
+]), $proj['id']);
+$badBranchRef = $controller->store(new Request('POST', '/api/v1/pm/projects/' . $proj['id'] . '/tasks', [], [], [
+    'title' => 'Bad Branch Ref',
+    'git_branch' => '--upload-pack=evil',
+]), $proj['id']);
+$crossSprint = $controller->store(new Request('POST', '/api/v1/pm/projects/' . $proj['id'] . '/tasks', [], [], [
+    'title' => 'Cross Project Sprint',
+    'sprint_id' => $otherSprint['id'],
+]), $proj['id']);
+$assert(
+    'F-32: TaskController rejects client git_branch_info (422), invalid git_branch ref (422), and cross-project sprint_id (422)',
+    $badBranchInfo->getStatusCode() === 422
+    && $badBranchRef->getStatusCode() === 422
+    && $crossSprint->getStatusCode() === 422
+);
+
 @unlink($tmpAudit);
 @unlink($tmpAudit . '.lock');
 @unlink($tmpDir . '/projects_store.json');

@@ -68,6 +68,9 @@ class ReportController
         if ($user === null) {
             return Response::redirect($appBase . '/auth/login?next=' . urlencode($appBase . '/projects/reports'));
         }
+        if (!$this->policy->canList($user)) {
+            return Response::error('Forbidden: You do not have permission to view PM reports.', [], 403, [], $request->getTraceId());
+        }
 
         $this->session->start();
         $csrfToken = $this->csrf->generateToken($this->session->getId());
@@ -99,6 +102,9 @@ class ReportController
         if ($user === null) {
             return Response::error('Authentication required.', [], 401, [], $request->getTraceId());
         }
+        if (!$this->policy->canList($user)) {
+            return Response::error('Forbidden: You do not have permission to generate PM reports.', [], 403, [], $request->getTraceId());
+        }
 
         $projects = $this->accessibleProjects($user);
         $filters = $this->extractFilters($request);
@@ -121,6 +127,9 @@ class ReportController
         $user = $this->auth->user($request);
         if ($user === null) {
             return Response::error('Authentication required.', [], 401, [], $request->getTraceId());
+        }
+        if (!$this->policy->canList($user)) {
+            return Response::error('Forbidden: You do not have permission to export PM reports.', [], 403, [], $request->getTraceId());
         }
 
         $format = strtolower(trim($request->getString('format', 'csv')));
@@ -177,8 +186,20 @@ class ReportController
      */
     private function accessibleProjects(array $user): array
     {
+        if (!$this->policy->canList($user)) {
+            return [];
+        }
         $isAdmin = $this->policy->isSystemAdmin($user);
-        return $this->projectRepo->listAccessible($user, $isAdmin, null, null);
+        $candidates = $this->projectRepo->listAccessible($user, $isAdmin, null, null);
+        $userId = (string)($user['id'] ?? '');
+        return array_values(array_filter($candidates, function (array $p) use ($user, $userId): bool {
+            $pid = (string)($p['id'] ?? '');
+            if ($pid === '') {
+                return false;
+            }
+            $membership = $this->projectRepo->getMember($pid, $userId);
+            return $this->policy->canViewTasks($user, $p, $membership);
+        }));
     }
 
     /**

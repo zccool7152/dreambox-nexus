@@ -60,6 +60,60 @@ class AuditLogger
     }
 
     /**
+     * Compute canonical keyed HMAC-SHA256 block hash (64-char hex, compatible with VARCHAR(64)).
+     * Returns null when APP_KEY is unavailable.
+     */
+    public static function computeKeyedHash(
+        string $previousHash,
+        string $traceId,
+        string $userId,
+        string $action,
+        string $resource,
+        string $resourceId,
+        string $ipAddress,
+        string $userAgent,
+        ?string $payloadBefore,
+        ?string $payloadAfter,
+        string $createdAt
+    ): ?string {
+        $appKey = class_exists(\Nexus\Core\Env::class) ? (string)\Nexus\Core\Env::get('APP_KEY', '') : '';
+        if (strlen($appKey) < 16) {
+            return null;
+        }
+        $hmacKey = hash_hkdf('sha256', $appKey, 32, 'nexus-audit-chain-v2');
+        $canonical = json_encode([
+            'v' => 2,
+            'previous_hash' => $previousHash,
+            'trace_id' => $traceId,
+            'user_id' => $userId,
+            'action' => $action,
+            'resource' => $resource,
+            'resource_id' => $resourceId,
+            'ip_address' => $ipAddress,
+            'user_agent' => $userAgent,
+            'payload_before' => $payloadBefore,
+            'payload_after' => $payloadAfter,
+            'created_at' => $createdAt,
+        ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+
+        return hash_hmac('sha256', (string)$canonical, $hmacKey);
+    }
+
+    /**
+     * Redact embedded emails and secret patterns from audit text/JSON values.
+     */
+    private static function sanitizeAuditString(string $value): string
+    {
+        if ($value === '') {
+            return '';
+        }
+        if (class_exists(\Nexus\Core\ErrorHandler::class)) {
+            $value = \Nexus\Core\ErrorHandler::redactSensitiveData($value);
+        }
+        return DataMasker::maskEmailsInText($value);
+    }
+
+    /**
      * Atomically append a new record to the cryptographic hash chain.
      */
     public function log(
@@ -88,21 +142,59 @@ class AuditLogger
             $cleanBefore,
             $cleanAfter
         ): string {
-            // 2. Fetch all existing records to determine sequence & last hash
-            $existing = $this->getAllLogsAscending();
-            $lastRow = !empty($existing) ? end($existing) : null;
+            // 2. Fetch latest record in O(1) from DB when online and aligned; fallback to full reconciliation only when needed
+            $dbOnline = $this->db !== null && $this->db->isAlive();
+            $fileLogs = $this->getFileLedger();
+            $fileLast = !empty($fileLogs) ? end($fileLogs) : null;
+            $lastRow = null;
+            $usedFastPath = false;
+
+            if ($dbOnline) {
+                $dbLast = $this->getLatestDbRow();
+                $maxDbId = $dbLast !== null ? (int)($dbLast['id'] ?? 0) : 0;
+                $maxFileId = $fileLast !== null ? (int)($fileLast['id'] ?? 0) : 0;
+
+                if ($dbLast !== null && $maxFileId <= $maxDbId) {
+                    $lastRow = $dbLast;
+                    $usedFastPath = true;
+                } else {
+                    $existing = $this->getAllLogsAscending();
+                    $lastRow = !empty($existing) ? end($existing) : null;
+                }
+            } else {
+                $existing = $fileLogs;
+                $lastRow = $fileLast;
+            }
+
             $previousHash = $lastRow['hash'] ?? self::GENESIS_HASH;
             $nextId = $lastRow ? ((int)$lastRow['id'] + 1) : 1;
 
             $timestamp = gmdate('Y-m-d H:i:s');
-            $jsonBefore = $cleanBefore !== null ? json_encode($cleanBefore, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) : null;
-            $jsonAfter = $cleanAfter !== null ? json_encode($cleanAfter, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) : null;
+            $jsonBefore = $cleanBefore !== null
+                ? self::sanitizeAuditString((string)json_encode($cleanBefore, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE))
+                : null;
+            $jsonAfter = $cleanAfter !== null
+                ? self::sanitizeAuditString((string)json_encode($cleanAfter, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE))
+                : null;
 
-            $effectiveUserId = $userId ?? 'SYSTEM';
-            $effectiveResourceId = $resourceId ?? '';
+            $effectiveUserId = self::sanitizeAuditString($userId ?? 'SYSTEM');
+            $effectiveResourceId = self::sanitizeAuditString($resourceId ?? '');
+            $safeUserAgent = self::sanitizeAuditString(substr((string)$userAgent, 0, 255));
 
-            // 3. Compute Cryptographic SHA-256 Hash
-            $currentHash = self::computeHash(
+            // 3. Compute Cryptographic Block Hash (keyed HMAC-SHA256 when APP_KEY available, else SHA-256)
+            $currentHash = self::computeKeyedHash(
+                $previousHash,
+                $traceId,
+                $effectiveUserId,
+                $action,
+                $resource,
+                $effectiveResourceId,
+                $ipAddress,
+                $safeUserAgent,
+                $jsonBefore,
+                $jsonAfter,
+                $timestamp
+            ) ?? self::computeHash(
                 $previousHash,
                 $traceId,
                 $effectiveUserId,
@@ -123,7 +215,7 @@ class AuditLogger
                 'resource' => $resource,
                 'resource_id' => $effectiveResourceId,
                 'ip_address' => $ipAddress,
-                'user_agent' => substr((string)$userAgent, 0, 255),
+                'user_agent' => $safeUserAgent,
                 'payload_before' => $jsonBefore,
                 'payload_after' => $jsonAfter,
                 'previous_hash' => $previousHash,
@@ -132,12 +224,19 @@ class AuditLogger
             ];
 
             // 4. Persist to active database if online and keep file ledger strictly synchronized
-            $dbOnline = $this->db !== null && $this->db->isAlive();
             $dbPersisted = $dbOnline ? $this->persistToDatabase($entry) : false;
 
             if (!$dbOnline || $dbPersisted) {
-                $existing[] = $entry;
-                $this->saveFileLedger($existing);
+                if ($usedFastPath) {
+                    $maxFileId = $fileLast !== null ? (int)($fileLast['id'] ?? 0) : 0;
+                    if ($maxFileId === ($nextId - 1)) {
+                        $fileLogs[] = $entry;
+                        $this->saveFileLedger($fileLogs);
+                    }
+                } else {
+                    $existing[] = $entry;
+                    $this->saveFileLedger($existing);
+                }
             }
 
             return $currentHash;
@@ -174,8 +273,9 @@ class AuditLogger
                     ];
                 }
 
-                // Recompute row hash
-                $recalculated = self::computeHash(
+                // Recompute row hash (supports both legacy SHA-256 and v2 keyed HMAC-SHA256 records)
+                $storedHash = (string)($row['hash'] ?? '');
+                $recalculatedLegacy = self::computeHash(
                     $rowPrev,
                     (string)($row['trace_id'] ?? ''),
                     (string)($row['user_id'] ?? ''),
@@ -187,8 +287,24 @@ class AuditLogger
                     $row['payload_after'] !== null ? (string)$row['payload_after'] : null,
                     (string)($row['created_at'] ?? '')
                 );
+                $recalculatedKeyed = self::computeKeyedHash(
+                    $rowPrev,
+                    (string)($row['trace_id'] ?? ''),
+                    (string)($row['user_id'] ?? ''),
+                    (string)($row['action'] ?? ''),
+                    (string)($row['resource'] ?? ''),
+                    (string)($row['resource_id'] ?? ''),
+                    (string)($row['ip_address'] ?? ''),
+                    (string)($row['user_agent'] ?? ''),
+                    $row['payload_before'] !== null ? (string)$row['payload_before'] : null,
+                    $row['payload_after'] !== null ? (string)$row['payload_after'] : null,
+                    (string)($row['created_at'] ?? '')
+                );
 
-                if (!hash_equals($recalculated, (string)($row['hash'] ?? ''))) {
+                $hashValid = hash_equals($recalculatedLegacy, $storedHash)
+                    || ($recalculatedKeyed !== null && hash_equals($recalculatedKeyed, $storedHash));
+
+                if (!$hashValid) {
                     return [
                         'intact' => false,
                         'broken_at_id' => $rowId,
@@ -228,6 +344,31 @@ class AuditLogger
     }
 
     /**
+     * Fetch only the latest audit row (O(1) query) for hash-chain tip calculation.
+     */
+    private function getLatestDbRow(): ?array
+    {
+        if ($this->db === null || !$this->db->isAlive()) {
+            return null;
+        }
+
+        try {
+            if ($this->db->isSql()) {
+                $row = $this->db->fetch("SELECT id, hash FROM audit_logs ORDER BY id DESC LIMIT 1");
+                return is_array($row) ? $row : null;
+            }
+            if ($this->db->getDriver() === 'mongodb') {
+                $docs = $this->db->mongoFind('audit_logs', [], ['sort' => ['id' => -1], 'limit' => 1]);
+                return !empty($docs) ? (array)$docs[0] : null;
+            }
+        } catch (\Throwable) {
+            return null;
+        }
+
+        return null;
+    }
+
+    /**
      * Retrieve all audit logs ordered ascending by sequence/ID and keep file & DB ledgers synchronized.
      */
     private function getAllLogsAscending(): array
@@ -254,33 +395,6 @@ class AuditLogger
             }
 
             if ($dbQueried) {
-                // Self-heal historical offline-replay fork in MongoDB where ID 7 branched from an offline ID 6
-                if ($this->db->getDriver() === 'mongodb' && !empty($dbLogs)) {
-                    $row6Hash = '';
-                    $hasForkAt7 = false;
-                    foreach ($dbLogs as $row) {
-                        $rid = (int)($row['id'] ?? 0);
-                        if ($rid === 6) {
-                            $row6Hash = (string)($row['hash'] ?? '');
-                        }
-                        if ($rid === 7 && ($row['previous_hash'] ?? '') === '7d900dc1aef2989742d960729edcb47e9acf8835dabfcf5336651ca4c677f21a') {
-                            $hasForkAt7 = true;
-                        }
-                    }
-                    if ($hasForkAt7 && $row6Hash === 'd4de86b882dc151a15d77077e0cba0e07fcf697cf581f5f112761909b06f6cb1') {
-                        try {
-                            $this->db->mongoCommand([
-                                'delete' => 'audit_logs',
-                                'deletes' => [['q' => ['id' => ['$gte' => 7]], 'limit' => 0]],
-                            ]);
-                            $dbLogs = array_values(array_filter(
-                                $dbLogs,
-                                static fn(array $r): bool => (int)($r['id'] ?? 0) <= 6
-                            ));
-                        } catch (\Throwable) {}
-                    }
-                }
-
                 $lastDb = !empty($dbLogs) ? end($dbLogs) : null;
                 $lastFile = !empty($fileLogs) ? end($fileLogs) : null;
                 $maxDbId = $lastDb ? (int)($lastDb['id'] ?? 0) : 0;
@@ -550,15 +664,24 @@ class AuditLogger
             $lockFile = is_link($tmpLockDir) ? '' : ($tmpLockDir . '/' . basename($lockFile));
         }
 
-        $fp = $lockFile !== '' && !is_link($lockFile) ? @fopen($lockFile, 'c+') : false;
-        if ($fp === false) {
-            return $callback();
+        $fp = false;
+        $locked = false;
+        for ($attempt = 0; $attempt < 5; $attempt++) {
+            $fp = ($lockFile !== '' && !is_link($lockFile)) ? @fopen($lockFile, 'c+') : false;
+            if ($fp !== false) {
+                @chmod($lockFile, 0600);
+                if (@flock($fp, LOCK_EX)) {
+                    $locked = true;
+                    break;
+                }
+                @fclose($fp);
+                $fp = false;
+            }
+            usleep(20000);
         }
-        @chmod($lockFile, 0640);
 
-        if (!@flock($fp, LOCK_EX)) {
-            fclose($fp);
-            return $callback();
+        if (!$locked || $fp === false) {
+            throw new \RuntimeException('Failed to acquire exclusive audit ledger lock.');
         }
 
         $this->inLock = true;

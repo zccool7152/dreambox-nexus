@@ -58,13 +58,25 @@ class ComplianceVerifier
             'frameworks' => ['PCI-DSS Req 10.2', 'HIPAA §164.312(b)', 'NIST PR.DS-2'],
         ];
 
-        // 3. Argon2id Password Hashing Support
+        // 3. Argon2id Password Hashing & PCI-DSS v4.0 Req 8.3.6/8.3.7 Policy Enforcement
         $argonSupported = defined('PASSWORD_ARGON2ID');
+        $minLenOk = \Nexus\Auth\UserRepository::MIN_PASSWORD_LENGTH >= 12;
+        $historyOk = \Nexus\Auth\UserRepository::PASSWORD_HISTORY_LIMIT >= 4;
+        $policyRejectsWeak = \Nexus\Auth\UserRepository::validatePasswordPolicy('short1') !== null
+            && \Nexus\Auth\UserRepository::validatePasswordPolicy('onlyalphabetslong') !== null
+            && \Nexus\Auth\UserRepository::validatePasswordPolicy('ValidPciPass2026') === null;
+        $pwdEngineOk = $argonSupported && $minLenOk && $historyOk && $policyRejectsWeak;
         $results['argon2id_support'] = [
-            'name' => 'Argon2id Password Security Engine',
-            'passed' => $argonSupported,
-            'details' => $argonSupported ? 'Argon2id algorithm active (memory=65536, time=4, threads=1).' : 'Missing Argon2id module.',
-            'frameworks' => ['PCI-DSS Req 8.3.6', 'NIST PR.AC-1', 'OWASP A02'],
+            'name' => 'Argon2id & PCI-DSS v4.0 Password Policy (12+ chars, 4-history)',
+            'passed' => $pwdEngineOk,
+            'details' => $pwdEngineOk
+                ? sprintf(
+                    'Argon2id active; min_length=%d (alpha+numeric), reuse_history=%d.',
+                    \Nexus\Auth\UserRepository::MIN_PASSWORD_LENGTH,
+                    \Nexus\Auth\UserRepository::PASSWORD_HISTORY_LIMIT
+                )
+                : 'Missing Argon2id support or non-compliant PCI-DSS v4.0 Req 8.3.6/8.3.7 password policy.',
+            'frameworks' => ['PCI-DSS Req 8.3.6', 'PCI-DSS Req 8.3.7', 'NIST PR.AC-1', 'OWASP A02'],
         ];
 
         // 4. Database Charset UTF8MB4 & Strict Injection Immunity
@@ -210,10 +222,10 @@ class ComplianceVerifier
                         'status' => 'ARMED & ACTIVE',
                     ],
                     [
-                        'mandate' => 'Req 8.3.6',
-                        'name' => 'Argon2id Memory-Hardened Password Hashing',
-                        'mechanism' => 'Rejects legacy MD5/SHA hashes. Uses PHP 8.2+ native Argon2id algorithm with 64 MB memory cost, 4 time iterations, and 1 parallel thread to resist GPU/ASIC cracking.',
-                        'implementation' => 'Nexus\\Crypto\\Hasher::hash()',
+                        'mandate' => 'Req 8.3.6 / 8.3.7',
+                        'name' => 'Argon2id Hashing & 12+ Char Password Policy with Reuse History',
+                        'mechanism' => 'Enforces >= 12-character passwords containing both alphabetic and numeric characters, blocks reuse of the last 4 passwords, and hashes credentials with PHP 8.2+ Argon2id.',
+                        'implementation' => 'Nexus\\Crypto\\Hasher::hash() & Nexus\\Auth\\UserRepository::validatePasswordPolicy()',
                         'status' => 'VERIFIED COMPLIANT',
                     ],
                     [

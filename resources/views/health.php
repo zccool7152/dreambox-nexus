@@ -160,8 +160,8 @@ $initialEnvelope = json_encode([
                                 <code id="nxHdrTrace" class="nx-hdr-val"><?= htmlspecialchars($traceVal, ENT_QUOTES, 'UTF-8') ?></code>
                             </div>
                             <div class="nx-hdr-row">
-                                <span class="nx-hdr-name">X-CSP-Nonce</span>
-                                <code id="nxHdrNonce" class="nx-hdr-val">Active (128-bit CSPRNG per request)</code>
+                                <span class="nx-hdr-name">Content-Security-Policy</span>
+                                <code id="nxHdrNonce" class="nx-hdr-val">Active (128-bit CSPRNG nonce per request)</code>
                             </div>
                             <div class="nx-hdr-row">
                                 <span class="nx-hdr-name">X-RateLimit-Remaining</span>
@@ -285,7 +285,7 @@ $initialEnvelope = json_encode([
                 renderSvgBars();
 
                 var traceHdr = liveRes.headers.get('X-Trace-Id') || ((liveJson.meta && liveJson.meta.trace_id) ? liveJson.meta.trace_id : 'verified');
-                var nonceHdr = liveRes.headers.get('X-CSP-Nonce') || 'active';
+                var cspHdr = liveRes.headers.get('Content-Security-Policy') || '';
                 var rateRem = liveRes.headers.get('X-RateLimit-Remaining') || '--';
                 var rateLim = liveRes.headers.get('X-RateLimit-Limit') || '120';
                 var nosniff = liveRes.headers.get('X-Content-Type-Options') || 'nosniff';
@@ -303,7 +303,7 @@ $initialEnvelope = json_encode([
                     : 'Inspecting dependency readiness';
 
                 document.getElementById('nxHdrTrace').textContent = traceHdr;
-                document.getElementById('nxHdrNonce').textContent = nonceHdr.slice(0, 22) + ' (rotated per request)';
+                document.getElementById('nxHdrNonce').textContent = cspHdr.indexOf('nonce-') !== -1 ? 'Enforced (per-request nonce active)' : 'Enforced';
                 document.getElementById('nxHdrRate').textContent = rateRem + ' / ' + rateLim + ' remaining';
                 document.getElementById('nxHdrNosniff').textContent = nosniff;
 

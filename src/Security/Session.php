@@ -323,21 +323,44 @@ class Session implements SessionHandlerInterface, \SessionUpdateTimestampHandler
 
     public function destroyUserSessions(string $userId, ?string $exceptSessionId = null): void
     {
-        if ($userId === '' || !$this->isDbActive()) {
+        if ($userId === '') {
             return;
         }
         try {
-            if ($this->db->getDriver() === 'mongodb') {
-                $filter = ['user_id' => $userId];
-                if ($exceptSessionId !== null && $exceptSessionId !== '') {
-                    $filter['session_id'] = ['$ne' => $exceptSessionId];
+            if ($this->isDbActive()) {
+                if ($this->db->getDriver() === 'mongodb') {
+                    $filter = ['user_id' => $userId];
+                    if ($exceptSessionId !== null && $exceptSessionId !== '') {
+                        $filter['session_id'] = ['$ne' => $exceptSessionId];
+                    }
+                    $this->db->mongoDelete('sessions', $filter);
+                } elseif ($this->db->isSql()) {
+                    try {
+                        if ($exceptSessionId !== null && $exceptSessionId !== '') {
+                            $this->db->execute("DELETE FROM sessions WHERE user_id = ? AND id <> ?", [$userId, $exceptSessionId]);
+                        } else {
+                            $this->db->execute("DELETE FROM sessions WHERE user_id = ?", [$userId]);
+                        }
+                    } catch (\Throwable) {}
                 }
-                $this->db->mongoDelete('sessions', $filter);
-            } elseif ($this->db->isSql()) {
-                if ($exceptSessionId !== null && $exceptSessionId !== '') {
-                    $this->db->execute("DELETE FROM sessions WHERE user_id = ? AND id <> ?", [$userId, $exceptSessionId]);
-                } else {
-                    $this->db->execute("DELETE FROM sessions WHERE user_id = ?", [$userId]);
+            }
+        } catch (\Throwable) {}
+
+        // Also purge file-backed sessions (used on SQL drivers and MongoDB fallback)
+        try {
+            $sessionPath = $this->resolveSessionDir();
+            $needle = 'user_id|s:' . strlen($userId) . ':"' . $userId . '";';
+            foreach (glob($sessionPath . '/sess_*') ?: [] as $file) {
+                if (is_link($file) || !is_file($file)) {
+                    continue;
+                }
+                $sid = substr(basename($file), 5);
+                if ($exceptSessionId !== null && $exceptSessionId !== '' && hash_equals($exceptSessionId, $sid)) {
+                    continue;
+                }
+                $raw = @file_get_contents($file);
+                if (is_string($raw) && str_contains($raw, $needle)) {
+                    @unlink($file);
                 }
             }
         } catch (\Throwable) {}

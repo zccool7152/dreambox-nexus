@@ -47,9 +47,14 @@ class App
         $debug = (bool)Env::get('APP_DEBUG', false);
         ErrorHandler::register($logger, $debug);
 
-        $appKey = (string)Env::get('APP_KEY', '');
-        if (trim($appKey) === '' || $appKey === 'default_secret' || strlen($appKey) < 16) {
-            throw new RuntimeException('Insecure or missing APP_KEY configuration. A high-entropy APP_KEY of at least 16 characters is required.');
+        $appKey = trim((string)Env::get('APP_KEY', ''));
+        $decodedAppKey = $appKey;
+        if (str_starts_with($appKey, 'base64:')) {
+            $decoded = base64_decode(substr($appKey, 7), true);
+            $decodedAppKey = $decoded === false ? '' : $decoded;
+        }
+        if ($appKey === '' || $appKey === 'default_secret' || strlen($decodedAppKey) < 32) {
+            throw new RuntimeException('Insecure or missing APP_KEY configuration. A high-entropy APP_KEY of at least 32 bytes (256 bits) is required.');
         }
 
         // 3. Register Database Layer

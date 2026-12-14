@@ -133,8 +133,36 @@ class ApprovalService
             }
         }
 
-        if ($changes !== [] && $this->taskRepo->findById((string)$approval['task_id']) === null) {
-            throw new RuntimeException('Target work item no longer exists; cannot apply approval.', 404);
+        $targetTask = null;
+        if ($changes !== []) {
+            $targetTask = $this->taskRepo->findById((string)$approval['task_id']);
+            if ($targetTask === null) {
+                throw new RuntimeException('Target work item no longer exists; cannot apply approval.', 404);
+            }
+        }
+
+        $allowVettingTransition = false;
+        if ($targetTask !== null) {
+            $isCurrentlyVetting = (($targetTask['status_slug'] ?? '') === 'vetting')
+                || (($targetTask['metadata']['vetting_status'] ?? '') === 'pending');
+            $proposedStatus = array_key_exists('status_slug', $changes)
+                ? strtolower(trim((string)$changes['status_slug']))
+                : (string)$targetTask['status_slug'];
+
+            if ($isCurrentlyVetting && $proposedStatus !== 'vetting') {
+                if (!$this->isPrivilegedProjectReviewer((string)$approval['project_id'], $reviewer)) {
+                    throw new RuntimeException(
+                        'Forbidden: Only System Admins or Project Owners/Admins can approve transitions out of the Vetting Queue.',
+                        403
+                    );
+                }
+                $meta = (array)($targetTask['metadata'] ?? []);
+                $meta['vetting_status'] = 'approved';
+                $meta['vetted_by'] = (string)$reviewer['id'];
+                $meta['vetted_at'] = gmdate('Y-m-d H:i:s');
+                $changes['metadata'] = $meta;
+                $allowVettingTransition = true;
+            }
         }
 
         $decided = $this->govRepo->decideApproval($approvalId, 'approved', (string)$reviewer['id'], $reason);
@@ -144,7 +172,7 @@ class ApprovalService
 
         $updatedTask = null;
         if ($changes !== []) {
-            $updatedTask = $this->taskRepo->update((string)$approval['task_id'], $changes);
+            $updatedTask = $this->taskRepo->update((string)$approval['task_id'], $changes, null, $allowVettingTransition);
         }
 
         if ($this->notifService !== null) {
@@ -222,5 +250,31 @@ class ApprovalService
         }
 
         return $approval;
+    }
+
+    /**
+     * Check whether a human reviewer holds System Admin or Project Owner/Admin authority.
+     *
+     * @param array<string, mixed> $reviewer
+     */
+    private function isPrivilegedProjectReviewer(string $projectId, array $reviewer): bool
+    {
+        if (!empty($reviewer['is_agent'])) {
+            return false;
+        }
+        $roles = (array)($reviewer['roles'] ?? []);
+        if (in_array('SuperAdmin', $roles, true) || in_array('Admin', $roles, true)) {
+            return true;
+        }
+        $project = $this->projectRepo->findById($projectId);
+        if ($project === null) {
+            return false;
+        }
+        $reviewerId = (string)($reviewer['id'] ?? '');
+        if ($reviewerId !== '' && (string)($project['owner_id'] ?? '') === $reviewerId) {
+            return true;
+        }
+        $membership = $this->projectRepo->getMember($projectId, $reviewerId);
+        return $membership !== null && in_array((string)($membership['role'] ?? ''), ['owner', 'admin'], true);
     }
 }

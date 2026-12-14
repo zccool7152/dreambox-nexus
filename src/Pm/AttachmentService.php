@@ -164,6 +164,20 @@ class AttachmentService
             ]
         );
 
+        // Live-sync into Dreambox Nexus Asset Manager catalog (non-blocking)
+        try {
+            $db = $this->collabRepo->getDatabase();
+            if ($db !== null && class_exists(\Nexus\Assets\AssetRepository::class)) {
+                $privateRoot = dirname($this->attachmentsDir, 2);
+                $assetRepo = new \Nexus\Assets\AssetRepository($db, $privateRoot . '/assets');
+                $assetStorage = new \Nexus\Assets\AssetStorageService($privateRoot);
+                $pmSync = new \Nexus\Assets\AssetPmSyncService($assetRepo, $assetStorage);
+                $pmSync->indexSinglePmAttachment($record, $taskKey);
+            }
+        } catch (\Throwable) {
+            // Asset Manager sync is best-effort; never interrupt PM attachment upload
+        }
+
         return $record;
     }
 
@@ -211,7 +225,25 @@ class AttachmentService
                 @unlink($path);
             }
         }
-        return $this->collabRepo->deleteAttachment((string)$attachment['id']);
+        $deleted = $this->collabRepo->deleteAttachment((string)$attachment['id']);
+
+        // Mirror deletion into Dreambox Nexus Asset Manager catalog (non-blocking)
+        try {
+            $db = $this->collabRepo->getDatabase();
+            if ($db !== null && class_exists(\Nexus\Assets\AssetRepository::class)) {
+                $privateRoot = dirname($this->attachmentsDir, 2);
+                $assetRepo = new \Nexus\Assets\AssetRepository($db, $privateRoot . '/assets');
+                $mirrored = $assetRepo->findAssetBySource('pm_attachment', (string)$attachment['id']);
+                if ($mirrored !== null) {
+                    $assetRepo->revokeAllShareLinksForAsset((string)$mirrored['id'], 'pm_sync');
+                    $assetRepo->softDeleteAsset((string)$mirrored['id']);
+                }
+            }
+        } catch (\Throwable) {
+            // best-effort sync
+        }
+
+        return $deleted;
     }
 
     public function getAttachmentsDir(): string

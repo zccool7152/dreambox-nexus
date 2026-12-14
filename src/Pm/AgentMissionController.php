@@ -269,8 +269,8 @@ class AgentMissionController
         }
 
         $membership = $this->projectRepo->getMember($projectId, (string)$user['id']);
-        if (!$this->policy->canManageTasks($user, $project, $membership)) {
-            return Response::error('Forbidden: Project manage permission required to decide HITL approvals.', [], 403, [], $req->getTraceId());
+        if (!$this->policy->canVetTasks($user, $project, $membership)) {
+            return Response::error('Forbidden: System Admin or Project Owner/Admin permission required to decide HITL approvals.', [], 403, [], $req->getTraceId());
         }
 
         $body = $req->getBody();

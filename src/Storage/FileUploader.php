@@ -170,6 +170,12 @@ class FileUploader
                     str_contains($normalized, 'expression(')
                 ) {
                     $node->removeAttributeNode($attr);
+                    continue;
+                }
+
+                // Restrict SVG url(...) paint-server references strictly to local #fragment IDs
+                if (preg_match('/url\s*\(/i', $decoded) && !preg_match('/^\s*url\(\s*["\']?#[A-Za-z0-9_-]+["\']?\s*\)\s*$/i', $decoded)) {
+                    $node->removeAttributeNode($attr);
                 }
             }
         }

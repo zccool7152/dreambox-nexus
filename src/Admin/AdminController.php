@@ -233,7 +233,8 @@ class AdminController
         $email = strtolower(trim($request->getString('email', '')));
         $name = trim($request->getString('name', ''));
         $role = trim($request->getString('role', 'Member'));
-        $password = $request->getString('password', '');
+        $rawPassword = $request->get('password', '');
+        $password = is_string($rawPassword) ? $rawPassword : '';
         $mailAccess = !empty($request->get('mail_access'));
         $appBase = Request::getAppBase();
 
@@ -245,12 +246,12 @@ class AdminController
             return Response::error('A valid email address and name are required.', 422);
         }
 
-        if (strlen($password) < 8) {
+        if (($policyErr = UserRepository::validatePasswordPolicy($password)) !== null) {
             if (!$request->wantsJson()) {
-                if ($this->session !== null) $this->session->flash('admin_error', 'Initial password must be at least 8 characters long.');
+                if ($this->session !== null) $this->session->flash('admin_error', $policyErr);
                 return Response::redirect($appBase . '/admin/users/');
             }
-            return Response::error('Initial password must be at least 8 characters long.', 422);
+            return Response::error($policyErr, 422);
         }
 
         $definedRoles = $this->roleMgr->getRoles();

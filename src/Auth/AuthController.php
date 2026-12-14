@@ -29,6 +29,7 @@ class AuthController
     private Csrf $csrf;
     private ?Database $db;
     private Logger $logger;
+    private static ?string $dummyPasswordHash = null;
 
     public function __construct(
         Auth $auth,
@@ -125,7 +126,8 @@ class AuthController
         }
 
         $email = strtolower(trim($request->getString('email', '')));
-        $password = $request->getString('password', '');
+        $rawPassword = $request->get('password', '');
+        $password = is_string($rawPassword) ? $rawPassword : '';
         $ip = $request->getClientIp();
         $appBase = Request::getAppBase();
 
@@ -158,6 +160,10 @@ class AuthController
         $validPassword = false;
         if ($user !== null && !empty($user['password_hash'])) {
             $validPassword = $hasher->verify($password, $user['password_hash']);
+        } else {
+            // Equalize Argon2id verification latency against account enumeration (CWE-208)
+            self::$dummyPasswordHash ??= $hasher->hash('nexus_timing_pad_' . bin2hex(random_bytes(8)));
+            $hasher->verify($password, self::$dummyPasswordHash);
         }
 
         if (!$validPassword) {
@@ -174,14 +180,14 @@ class AuthController
             return Response::error('Invalid credentials provided.', 401, 'INVALID_CREDENTIALS');
         }
 
-        if ($user['status'] === 'suspended') {
-            $this->logEvent(Logger::WARNING, 'auth.login.suspended', ['user_id' => $user['id'], 'email' => $email], $request);
-            $this->audit($request, $user['id'], 'auth.login.suspended', $user['id']);
+        if (($user['status'] ?? '') !== 'active') {
+            $this->logEvent(Logger::WARNING, 'auth.login.inactive', ['user_id' => $user['id'], 'email' => $email, 'status' => $user['status'] ?? 'unknown'], $request);
+            $this->audit($request, $user['id'], 'auth.login.inactive', $user['id'], ['status' => $user['status'] ?? 'unknown']);
             if (!$request->wantsJson()) {
-                $this->session->flash('auth_error', 'This account has been administratively suspended.');
+                $this->session->flash('auth_error', 'This account is not active and cannot sign in.');
                 return Response::redirect($appBase . '/auth/login/');
             }
-            return Response::error('This account has been administratively suspended.', 403, 'ACCOUNT_SUSPENDED');
+            return Response::error('This account is not active and cannot sign in.', 403, 'ACCOUNT_INACTIVE');
         }
 
         // Defer lockout reset until full MFA verification completes, and isolate pre-auth session state
@@ -329,8 +335,23 @@ class AuthController
         $acceptedStep = $this->mfa->verifyCodeWithTimeStep((string)$secret, $code, 1, 0);
         if (empty($code) || $acceptedStep === null) {
             $this->lockout->recordFailedAttempt($user['email'], $request->getClientIp());
-            $this->logEvent(Logger::WARNING, 'auth.2fa.setup_failed', ['user_id' => $userId], $request);
+            $setupFailures = (int)$this->session->get('pending_mfa_failures', 0) + 1;
+            $this->session->set('pending_mfa_failures', $setupFailures);
+            $this->logEvent(Logger::WARNING, 'auth.2fa.setup_failed', ['user_id' => $userId, 'attempt' => $setupFailures], $request);
             $this->audit($request, (string)$userId, 'auth.2fa.setup_failed', (string)$userId);
+
+            if ($setupFailures >= 5) {
+                $this->session->remove('pending_2fa_setup_user_id');
+                $this->session->remove('pending_totp_secret');
+                $this->session->remove('pending_mfa_failures');
+                $msg = 'Too many failed 2FA enrollment attempts. Please sign in again.';
+                if (!$request->wantsJson()) {
+                    $this->session->flash('auth_error', $msg);
+                    return Response::redirect($appBase . '/auth/login/');
+                }
+                return Response::error($msg, 401, 'MFA_CHALLENGE_EXPIRED');
+            }
+
             if (!$request->wantsJson()) {
                 $this->session->flash('mfa_error', 'Invalid verification code from Google Authenticator.');
                 return Response::redirect($appBase . '/auth/2fa/setup/');
@@ -458,8 +479,41 @@ class AuthController
         if ($secret !== '') {
             $acceptedStep = $this->mfa->verifyCodeWithTimeStep($secret, $code, 1, $lastUsedStep);
             if ($acceptedStep !== null) {
-                $verified = true;
-                $this->userRepo->update($user['id'], ['last_used_timestep' => $acceptedStep]);
+                // Atomic conditional timestep advance to prevent concurrent TOTP replay within the same 30s window
+                $consumed = false;
+                if ($this->db !== null && $this->db->isAlive()) {
+                    try {
+                        if (!$this->db->isSql()) {
+                            $mod = $this->db->mongoUpdate(
+                                'users',
+                                [
+                                    'id' => $user['id'],
+                                    '$or' => [
+                                        ['last_used_timestep' => ['$lt' => $acceptedStep]],
+                                        ['last_used_timestep' => ['$exists' => false]],
+                                        ['last_used_timestep' => null],
+                                    ],
+                                ],
+                                ['$set' => ['last_used_timestep' => $acceptedStep]]
+                            );
+                            $consumed = $mod > 0;
+                        } else {
+                            $mod = $this->db->execute(
+                                'UPDATE user_mfa SET last_used_timestamp = ? WHERE user_id = ? AND (last_used_timestamp IS NULL OR last_used_timestamp < ?)',
+                                [$acceptedStep, $user['id'], $acceptedStep]
+                            );
+                            $consumed = $mod > 0;
+                        }
+                    } catch (\Throwable) {
+                        $consumed = false;
+                    }
+                } else {
+                    $this->userRepo->update($user['id'], ['last_used_timestep' => $acceptedStep]);
+                    $consumed = true;
+                }
+                if ($consumed) {
+                    $verified = true;
+                }
             }
         }
 
@@ -567,17 +621,20 @@ class AuthController
             return Response::error('Unauthorized session.', 401);
         }
 
-        $currentPassword = $request->getString('current_password', '');
-        $newPassword = $request->getString('new_password', '');
-        $confirmPassword = $request->getString('confirm_password', '');
+        $rawCurrent = $request->get('current_password', '');
+        $rawNew = $request->get('new_password', '');
+        $rawConfirm = $request->get('confirm_password', '');
+        $currentPassword = is_string($rawCurrent) ? $rawCurrent : '';
+        $newPassword = is_string($rawNew) ? $rawNew : '';
+        $confirmPassword = is_string($rawConfirm) ? $rawConfirm : '';
 
         $err = null;
-        if (empty($currentPassword) || empty($newPassword)) {
+        if ($currentPassword === '' || $newPassword === '') {
             $err = 'Current password and new password are required.';
         } elseif ($newPassword !== $confirmPassword) {
             $err = 'New password and confirmation do not match.';
-        } elseif (strlen($newPassword) < 8) {
-            $err = 'New password must be at least 8 characters long.';
+        } elseif (($policyErr = UserRepository::validatePasswordPolicy($newPassword)) !== null) {
+            $err = $policyErr;
         } elseif ($newPassword === $currentPassword) {
             $err = 'New password cannot be identical to the temporary initial password.';
         }
@@ -616,9 +673,23 @@ class AuthController
         }
 
         $this->lockout->resetAttempts($pwdLockKey);
+
+        $existingHistory = (array)($fullUser['password_history'] ?? []);
+        if (UserRepository::isPasswordInHistory($newPassword, $existingHistory, $hasher)) {
+            $err = 'New password cannot reuse any of your last ' . UserRepository::PASSWORD_HISTORY_LIMIT . ' passwords (PCI-DSS v4.0 Req 8.3.7).';
+            $this->logEvent(Logger::WARNING, 'auth.password.history_reuse', ['user_id' => $user['id']], $request);
+            if (!$request->wantsJson()) {
+                $this->session->flash('pwd_error', $err);
+                return Response::redirect($appBase . '/auth/password/change/');
+            }
+            return Response::error($err, 422, 'PASSWORD_HISTORY_REUSE');
+        }
+
         $nextVersion = max(1, (int)($fullUser['session_version'] ?? 1)) + 1;
+        $updatedHistory = UserRepository::appendPasswordHistory($existingHistory, (string)($fullUser['password_hash'] ?? ''));
         $this->userRepo->update($user['id'], [
             'password_hash' => $hasher->hash($newPassword),
+            'password_history' => $updatedHistory,
             'must_change_password' => 0,
             'session_version' => $nextVersion,
         ]);
@@ -644,8 +715,14 @@ class AuthController
     {
         try {
             $state = $this->oauth->generateState();
+            $codeVerifier = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+            $codeChallenge = rtrim(strtr(base64_encode(hash('sha256', $codeVerifier, true)), '+/', '-_'), '=');
+            $nonce = bin2hex(random_bytes(16));
+            $this->session->set('oauth_pkce_verifier', $codeVerifier);
+            $this->session->set('oauth_nonce', $nonce);
+
             $oauthProvider = $this->oauth->getProvider($provider);
-            $url = $oauthProvider->getAuthorizationUrl($state);
+            $url = $oauthProvider->getAuthorizationUrl($state, $codeChallenge, $nonce);
             $this->logEvent(Logger::INFO, 'auth.oauth.redirect', [
                 'provider' => $provider,
                 'has_session' => $this->session->getId() !== '',
@@ -656,7 +733,7 @@ class AuthController
                 'provider' => $provider,
                 'error' => $e->getMessage(),
             ], $request);
-            $this->session->flash('auth_error', $e->getMessage());
+            $this->session->flash('auth_error', 'OAuth sign-in is currently unavailable for this provider. Please try another method.');
             return Response::redirect(Request::getAppBase() . '/auth/login/');
         }
     }
@@ -689,8 +766,12 @@ class AuthController
         }
 
         try {
+            $codeVerifier = (string)($this->session->get('oauth_pkce_verifier') ?? '');
+            $this->session->remove('oauth_pkce_verifier');
+            $this->session->remove('oauth_nonce');
+
             $oauthProvider = $this->oauth->getProvider($provider);
-            $profile = $oauthProvider->handleCallback($code);
+            $profile = $oauthProvider->handleCallback($code, $codeVerifier !== '' ? $codeVerifier : null);
 
             $email = strtolower(trim((string)($profile['email'] ?? '')));
             if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
@@ -730,8 +811,8 @@ class AuthController
                 }
             }
 
-            if ($user['status'] === 'suspended') {
-                $this->session->flash('auth_error', 'Your account has been administratively suspended.');
+            if (($user['status'] ?? '') !== 'active') {
+                $this->session->flash('auth_error', 'Your account is not active and cannot sign in.');
                 return Response::redirect(Request::getAppBase() . '/auth/login/');
             }
 
@@ -778,7 +859,7 @@ class AuthController
                 'error' => $e->getMessage(),
             ], $request);
             $this->audit($request, null, 'auth.oauth.failed', $provider, ['error' => $e->getMessage()]);
-            $this->session->flash('auth_error', 'OAuth authentication failed: ' . $e->getMessage());
+            $this->session->flash('auth_error', 'OAuth authentication failed. Please verify your provider account and try again.');
             return Response::redirect(Request::getAppBase() . '/auth/login/');
         }
     }
@@ -800,7 +881,8 @@ class AuthController
         if ($user !== null) {
             $this->audit($request, $user['id'], 'auth.logout', $user['id']);
         }
-        $this->auth->logout();
+        $rawBearer = $isBearer ? $request->getBearerToken() : null;
+        $this->auth->logout($rawBearer);
         if ($request->wantsJson()) {
             return Response::json([], 200, 'Successfully logged out.');
         }

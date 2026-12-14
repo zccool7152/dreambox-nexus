@@ -169,6 +169,65 @@ class ProjectPolicy
     }
 
     /**
+     * Check whether the caller holds project ownership or System Admin privileges.
+     *
+     * @param array<string, mixed> $user
+     * @param array<string, mixed> $project
+     * @param array<string, mixed>|null $membership
+     */
+    public function isProjectOwnerOrSystemAdmin(array $user, array $project, ?array $membership): bool
+    {
+        if (!$this->agentTokenAllows($user, 'pm:admin', (string)($project['id'] ?? ''))) {
+            return false;
+        }
+        if ($this->isSystemAdmin($user)) {
+            return true;
+        }
+        $userId = (string)($user['id'] ?? '');
+        if ($userId !== '' && ($project['owner_id'] ?? '') === $userId) {
+            return true;
+        }
+        return $membership !== null && (string)($membership['role'] ?? '') === 'owner';
+    }
+
+    /**
+     * Enforce role-hierarchy bounds when assigning/updating or removing a project member.
+     * Non-owner project admins cannot assign 'owner' or modify/demote/remove an existing 'owner'.
+     *
+     * @param array<string, mixed> $user
+     * @param array<string, mixed> $project
+     * @param array<string, mixed>|null $callerMembership
+     * @param array<string, mixed>|null $targetMembership
+     */
+    public function canManageMemberRole(
+        array $user,
+        array $project,
+        ?array $callerMembership,
+        ?array $targetMembership,
+        ?string $newRole = null
+    ): bool {
+        if (!$this->canManageMembers($user, $project, $callerMembership)) {
+            return false;
+        }
+
+        $targetIsOwner = $targetMembership !== null
+            && (
+                (string)($targetMembership['role'] ?? '') === 'owner'
+                || (
+                    (string)($targetMembership['user_id'] ?? '') !== ''
+                    && (string)($project['owner_id'] ?? '') === (string)($targetMembership['user_id'] ?? '')
+                )
+            );
+        $assigningOwner = $newRole !== null && strtolower(trim($newRole)) === 'owner';
+
+        if ($targetIsOwner || $assigningOwner) {
+            return $this->isProjectOwnerOrSystemAdmin($user, $project, $callerMembership);
+        }
+
+        return true;
+    }
+
+    /**
      * @param array<string, mixed> $user
      * @param array<string, mixed> $project
      * @param array<string, mixed>|null $membership
@@ -229,10 +288,10 @@ class ProjectPolicy
             if (!$this->agentTokenAllows($user, 'pm:claim', (string)($project['id'] ?? ''))) {
                 return false;
             }
-            // Agent must either be a project member or have explicit project_id allowlist on its token
-            $allowedProjects = (array)($user['token_project_ids'] ?? []);
-            $explicitlyPinned = in_array((string)($project['id'] ?? ''), $allowedProjects, true);
-            return $membership !== null || $explicitlyPinned;
+            // Agent must be an explicit non-viewer project member (or SystemAdmin) in addition to token scope
+            $hasClaimRole = $membership !== null
+                && in_array((string)($membership['role'] ?? ''), ['owner', 'admin', 'member', 'agent'], true);
+            return $this->isSystemAdmin($user) || $hasClaimRole;
         }
 
         return $this->canManageTasks($user, $project, $membership);
@@ -250,8 +309,9 @@ class ProjectPolicy
                 && !$this->agentTokenAllows($user, 'pm:write', (string)($project['id'] ?? ''))) {
                 return false;
             }
-            $allowedProjects = (array)($user['token_project_ids'] ?? []);
-            return $membership !== null || in_array((string)($project['id'] ?? ''), $allowedProjects, true);
+            $hasHandoffRole = $membership !== null
+                && in_array((string)($membership['role'] ?? ''), ['owner', 'admin', 'member', 'agent'], true);
+            return $this->isSystemAdmin($user) || $hasHandoffRole;
         }
 
         return $this->canManageTasks($user, $project, $membership);
@@ -298,7 +358,7 @@ class ProjectPolicy
     public function canManageAgents(array $user): bool
     {
         if (!empty($user['is_agent'])) {
-            return $this->agentTokenAllows($user, 'pm:admin');
+            return false;
         }
         return $this->isSystemAdmin($user) || $this->roleMgr->userHasPermission($user, 'pm.agents.manage');
     }

@@ -77,7 +77,11 @@ class ExecutiveController
         $projects = $this->getAccessibleProjects($user);
         $filterProjectId = trim($request->getString('project_id', ''));
         $overview = $this->analytics->buildOverview($projects, $filterProjectId !== '' ? $filterProjectId : null);
-        $savedViews = $this->vtRepo->listSavedViewsForUser((string)$user['id']);
+        $accessibleProjectIds = array_map(static fn(array $p): string => (string)$p['id'], $projects);
+        $savedViews = $this->filterAccessibleSavedViews(
+            $user,
+            $this->vtRepo->listSavedViewsForUser((string)$user['id'], null, $accessibleProjectIds)
+        );
         $templates = $this->templates->listTemplates();
 
         $html = $this->view->render('pm.dashboard', [
@@ -126,7 +130,24 @@ class ExecutiveController
             return $err;
         }
         $projectId = trim($request->getString('project_id', ''));
-        $views = $this->vtRepo->listSavedViewsForUser((string)$user['id'], $projectId !== '' ? $projectId : null);
+        if ($projectId !== '') {
+            $project = $this->projectRepo->findById($projectId);
+            if ($project === null) {
+                return Response::error('Project not found.', [], 404, [], $request->getTraceId());
+            }
+            $m = $this->projectRepo->getMember($projectId, (string)$user['id']);
+            if (!$this->policy->canView($user, $project, $m)) {
+                return Response::error('Forbidden: No access to target project.', [], 403, [], $request->getTraceId());
+            }
+        }
+        $accessibleProjects = $this->getAccessibleProjects($user);
+        $accessibleProjectIds = array_map(static fn(array $p): string => (string)$p['id'], $accessibleProjects);
+        $rawViews = $this->vtRepo->listSavedViewsForUser(
+            (string)$user['id'],
+            $projectId !== '' ? $projectId : null,
+            $accessibleProjectIds
+        );
+        $views = $this->filterAccessibleSavedViews($user, $rawViews);
         return Response::json(['saved_views' => $views], 'Saved views retrieved.', 200, [], $request->getTraceId());
     }
 
@@ -149,6 +170,8 @@ class ExecutiveController
         }
 
         $projectId = isset($body['project_id']) && trim((string)$body['project_id']) !== '' ? trim((string)$body['project_id']) : null;
+        $isShared = filter_var($body['is_shared'] ?? false, FILTER_VALIDATE_BOOLEAN);
+
         if (!empty($user['is_agent']) && !$this->policy->agentTokenAllows($user, 'pm:write', $projectId)) {
             return Response::error('Forbidden: Agent token lacks pm:write scope.', [], 403, [], $request->getTraceId());
         }
@@ -161,13 +184,18 @@ class ExecutiveController
             if (!$this->policy->canView($user, $project, $m)) {
                 return Response::error('Forbidden: No access to target project.', [], 403, [], $request->getTraceId());
             }
+            if ($isShared && !$this->policy->canManageTasks($user, $project, $m)) {
+                return Response::error('Forbidden: Project manage permission required to create shared views.', [], 403, [], $request->getTraceId());
+            }
+        } elseif ($isShared && !$this->policy->isSystemAdmin($user)) {
+            return Response::error('Forbidden: Only system administrators may create global shared views.', [], 403, [], $request->getTraceId());
         }
 
         $viewRec = $this->vtRepo->createSavedView((string)$user['id'], [
             'name' => $name,
             'project_id' => $projectId,
             'filters' => is_array($body['filters'] ?? null) ? $body['filters'] : [],
-            'is_shared' => !empty($body['is_shared']),
+            'is_shared' => $isShared,
         ]);
 
         return Response::json(['saved_view' => $viewRec], 'Saved view created.', 201, [], $request->getTraceId());
@@ -185,12 +213,12 @@ class ExecutiveController
         if ($csrfErr = $this->verifySessionCsrf($request, $user)) {
             return $csrfErr;
         }
-        if (!empty($user['is_agent']) && !$this->policy->agentTokenAllows($user, 'pm:write')) {
-            return Response::error('Forbidden: Agent token lacks pm:write scope.', [], 403, [], $request->getTraceId());
-        }
         $existing = $this->vtRepo->findSavedViewById($id);
         if ($existing === null) {
             return Response::error('Saved view not found.', [], 404, [], $request->getTraceId());
+        }
+        if (!empty($user['is_agent']) && !$this->policy->agentTokenAllows($user, 'pm:write', $existing['project_id'] ?? null)) {
+            return Response::error('Forbidden: Agent token lacks pm:write scope for target project.', [], 403, [], $request->getTraceId());
         }
         if ((string)$existing['owner_id'] !== (string)$user['id'] && !$this->policy->isSystemAdmin($user)) {
             return Response::error('Forbidden: Only the owner may delete this saved view.', [], 403, [], $request->getTraceId());
@@ -343,6 +371,43 @@ class ExecutiveController
             }
         }
         return $visible;
+    }
+
+    /**
+     * Filter saved views strictly through ProjectPolicy::canView() on each view's project_id.
+     *
+     * @param array<string, mixed> $user
+     * @param array<int, array<string, mixed>> $views
+     * @return array<int, array<string, mixed>>
+     */
+    private function filterAccessibleSavedViews(array $user, array $views): array
+    {
+        $userId = (string)($user['id'] ?? '');
+        $filtered = [];
+        foreach ($views as $v) {
+            $isOwner = (string)($v['owner_id'] ?? '') === $userId;
+            $viewProjectId = isset($v['project_id']) && trim((string)$v['project_id']) !== ''
+                ? trim((string)$v['project_id'])
+                : null;
+
+            if ($viewProjectId !== null) {
+                $proj = $this->projectRepo->findById($viewProjectId);
+                if ($proj === null) {
+                    continue;
+                }
+                $m = $this->projectRepo->getMember($viewProjectId, $userId);
+                if (!$this->policy->canView($user, $proj, $m)) {
+                    continue;
+                }
+            } elseif (!$isOwner && !$this->policy->canList($user)) {
+                continue;
+            }
+
+            if ($isOwner || !empty($v['is_shared'])) {
+                $filtered[] = $v;
+            }
+        }
+        return $filtered;
     }
 
     /**

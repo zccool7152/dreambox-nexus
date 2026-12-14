@@ -287,6 +287,9 @@ class ShareAndNotifyController
         if ($user === null) {
             return $err;
         }
+        if (!$this->policy->canList($user)) {
+            return Response::error('Forbidden: You do not have permission to view notifications.', [], 403, [], $req->getTraceId());
+        }
 
         $unreadFlag = strtolower(trim($req->getString('unread', '0')));
         $unreadOnly = ($unreadFlag === '1' || $unreadFlag === 'true');
@@ -305,6 +308,9 @@ class ShareAndNotifyController
         $user = $this->requireAuth($req, $err);
         if ($user === null) {
             return $err;
+        }
+        if (!$this->policy->canList($user)) {
+            return Response::error('Forbidden: You do not have permission to manage notifications.', [], 403, [], $req->getTraceId());
         }
         if (($csrfErr = $this->verifySessionCsrf($req, $user)) !== null) {
             return $csrfErr;
@@ -339,9 +345,21 @@ class ShareAndNotifyController
         if ($user === null) {
             return $err;
         }
+        if (!$this->policy->canList($user)) {
+            return Response::error('Forbidden: You do not have permission to view portfolio digests.', [], 403, [], $req->getTraceId());
+        }
 
         $isAdmin = $this->policy->isSystemAdmin($user);
-        $projects = $this->projectRepo->listAccessible($user, $isAdmin);
+        $candidates = $this->projectRepo->listAccessible($user, $isAdmin);
+        $userId = (string)($user['id'] ?? '');
+        $projects = array_values(array_filter($candidates, function (array $p) use ($user, $userId): bool {
+            $pid = (string)($p['id'] ?? '');
+            if ($pid === '') {
+                return false;
+            }
+            $membership = $this->projectRepo->getMember($pid, $userId);
+            return $this->policy->canViewTasks($user, $p, $membership);
+        }));
         $overview = $this->planning->buildPortfolioOverview($projects);
         $digest = $this->shareService->buildWeeklyDigest($overview);
 

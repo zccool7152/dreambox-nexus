@@ -432,24 +432,49 @@ class AgentRepository
      */
     public function createLease(array $lease): array
     {
+        $taskId = (string)($lease['task_id'] ?? '');
+        $now = time();
+
         if ($this->useMongo()) {
+            $existing = $this->db->mongoFindOne('pm_task_leases', [
+                'task_id' => $taskId,
+                'status' => 'active',
+                'expires_at' => ['$gt' => $now],
+            ]);
+            if ($existing !== null) {
+                throw new RuntimeException('Task already has an active lease.', 409);
+            }
             $this->db->mongoInsert('pm_task_leases', $lease);
             return $this->hydrateLease($lease);
         }
         if ($this->useSql()) {
             $this->ensureSqlTables();
-            $this->db->execute(
-                'INSERT INTO pm_task_leases (id, task_id, project_id, holder_id, holder_type, lease_token, status, claimed_at, heartbeat_at, expires_at, released_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-                [
-                    $lease['id'], $lease['task_id'], $lease['project_id'], $lease['holder_id'],
-                    $lease['holder_type'], $lease['lease_token'], $lease['status'],
-                    $lease['claimed_at'], $lease['heartbeat_at'], $lease['expires_at'], null,
-                ]
-            );
+            $this->db->transaction(function (Database $db) use ($lease, $taskId, $now): void {
+                $existing = $db->fetch(
+                    "SELECT id FROM pm_task_leases WHERE task_id = ? AND status = 'active' AND expires_at > ? LIMIT 1",
+                    [$taskId, $now]
+                );
+                if ($existing !== null) {
+                    throw new RuntimeException('Task already has an active lease.', 409);
+                }
+                $db->execute(
+                    'INSERT INTO pm_task_leases (id, task_id, project_id, holder_id, holder_type, lease_token, status, claimed_at, heartbeat_at, expires_at, released_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                    [
+                        $lease['id'], $lease['task_id'], $lease['project_id'], $lease['holder_id'],
+                        $lease['holder_type'], $lease['lease_token'], $lease['status'],
+                        $lease['claimed_at'], $lease['heartbeat_at'], $lease['expires_at'], null,
+                    ]
+                );
+            });
             return $this->hydrateLease($lease);
         }
         $store = $this->loadFileStore();
+        foreach ($store['leases'] as $l) {
+            if (($l['task_id'] ?? '') === $taskId && ($l['status'] ?? '') === 'active' && (int)($l['expires_at'] ?? 0) > $now) {
+                throw new RuntimeException('Task already has an active lease.', 409);
+            }
+        }
         $store['leases'][] = $lease;
         $this->saveFileStore($store);
         return $this->hydrateLease($lease);

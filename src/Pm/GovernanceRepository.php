@@ -413,7 +413,8 @@ class GovernanceRepository
     }
 
     /**
-     * Replace all time entries for a (task_id, logged_date) with an exact target hour count (0 clears the day).
+     * Replace time entries for a (task_id, actor_id, logged_date) with an exact target hour count (0 clears the day).
+     * Strictly scoped to $actorId unless $allActors is explicitly enabled by an authorized caller.
      *
      * @return array<string, mixed>
      */
@@ -424,14 +425,22 @@ class GovernanceRepository
         string $loggedDate,
         float $targetHours,
         bool $billable = true,
-        ?string $note = null
+        ?string $note = null,
+        bool $allActors = false
     ): array {
         $existing = $this->listTimeEntriesByTask($taskId);
         foreach ($existing as $entry) {
             $eDate = substr((string)($entry['logged_date'] ?? ''), 0, 10);
-            if ($eDate === $loggedDate) {
-                $this->deleteTimeEntry((string)$entry['id']);
+            if ($eDate !== $loggedDate) {
+                continue;
             }
+            if (($entry['project_id'] ?? '') !== $projectId) {
+                continue;
+            }
+            if (!$allActors && (string)($entry['actor_id'] ?? '') !== $actorId) {
+                continue;
+            }
+            $this->deleteTimeEntry((string)$entry['id']);
         }
 
         $minutes = (int)round(max(0.0, min(24.0, $targetHours)) * 60);
@@ -439,6 +448,7 @@ class GovernanceRepository
             return [
                 'cleared' => true,
                 'task_id' => $taskId,
+                'actor_id' => $actorId,
                 'logged_date' => $loggedDate,
                 'minutes' => 0,
                 'hours' => 0.0,
@@ -449,7 +459,7 @@ class GovernanceRepository
             'project_id' => $projectId,
             'task_id' => $taskId,
             'actor_id' => $actorId,
-            'actor_type' => 'human',
+            'actor_type' => str_starts_with($actorId, 'agt_') ? 'agent' : 'human',
             'minutes' => $minutes,
             'billable' => $billable,
             'note' => $note ?? ('Weekly timesheet (' . $loggedDate . ')'),

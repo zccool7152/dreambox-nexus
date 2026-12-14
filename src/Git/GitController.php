@@ -255,14 +255,34 @@ class GitController
         if ($connection === null) {
             return Response::error('Git connection not found.', [], 404, [], $request->getTraceId());
         }
-
-        $secret = $this->store->getDecryptedSecret($id, $user, $isAdmin);
-        $provider = $this->providers->resolve((string)$connection['provider']);
+        if (!$this->store->canModify($connection, $user, $isAdmin)) {
+            return Response::error(
+                'Forbidden: Only the connection owner or an administrator can verify this connection.',
+                [],
+                403,
+                [],
+                $request->getTraceId()
+            );
+        }
 
         $body = $request->getBody();
         if (!empty($body['test_url']) && is_string($body['test_url'])) {
-            $connection['test_url'] = $body['test_url'];
+            $testUrl = trim($body['test_url']);
+            try {
+                GitUrlValidator::assertMatchesConnectionOrigin($testUrl, (string)($connection['base_url'] ?? ''));
+                GitUrlValidator::validateCloneUrl(
+                    $testUrl,
+                    $isAdmin && $this->mirror->allowsLocalPaths(),
+                    $this->mirror->getAllowedLocalRoots()
+                );
+            } catch (InvalidArgumentException $e) {
+                return Response::error($e->getMessage(), ['test_url' => [$e->getMessage()]], 422, [], $request->getTraceId());
+            }
+            $connection['test_url'] = $testUrl;
         }
+
+        $secret = $this->store->getDecryptedSecret($id, $user, $isAdmin);
+        $provider = $this->providers->resolve((string)$connection['provider']);
 
         try {
             $result = $provider->verifyConnection($connection, $secret);
@@ -416,8 +436,9 @@ class GitController
                 $user,
                 $payload,
                 $isAdmin,
-                $this->mirror->allowsLocalPaths(),
-                $this->auditCtx($request)
+                $isAdmin && $this->mirror->allowsLocalPaths(),
+                $this->auditCtx($request),
+                $this->mirror->getAllowedLocalRoots()
             );
         } catch (InvalidArgumentException $e) {
             return Response::error($e->getMessage(), ['remote_url' => [$e->getMessage()]], 422, [], $request->getTraceId());
@@ -768,10 +789,26 @@ class GitController
         $ctx = $this->resolveRepoConnection($repo, $user, $isAdmin);
 
         try {
+            $remoteUrl = (string)($repo['remote_url'] ?? '');
+            if (str_starts_with(trim($remoteUrl), '/') && !$isAdmin) {
+                throw new RuntimeException('Forbidden: Local filesystem Git mirroring requires system administrator privileges.');
+            }
+            if ($ctx['connection'] !== null) {
+                $connProvider = strtolower((string)($ctx['connection']['provider'] ?? ''));
+                $repoProvider = strtolower((string)($repo['provider'] ?? ''));
+                if ($connProvider !== '' && $repoProvider !== '' && $connProvider !== $repoProvider) {
+                    throw new RuntimeException('Repository provider does not match linked Git connection provider.');
+                }
+                $connBase = trim((string)($ctx['connection']['base_url'] ?? ''));
+                if ($connBase !== '') {
+                    GitUrlValidator::assertMatchesConnectionOrigin($remoteUrl, $connBase);
+                }
+            }
+
             if (!$this->mirror->canExecuteCli() && strtolower((string)($repo['provider'] ?? '')) === 'github') {
                 $meta = $this->getGitHubProvider()->syncRepository($repo, $ctx['connection'], $ctx['secret']);
             } else {
-                $meta = $this->mirror->syncMirror($repoId, (string)$repo['remote_url'], $ctx['username'], $ctx['secret']);
+                $meta = $this->mirror->syncMirror($repoId, $remoteUrl, $ctx['username'], $ctx['secret']);
             }
             $updated = $this->store->updateSyncState($repoId, 'synced', $meta) ?? $repo;
             $this->logAudit($request, $user, 'GIT_REPOSITORY_SYNCED', 'git_repository', $repoId, null, [

@@ -18,3 +18,16 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     INDEX idx_audit_created (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Enforce append-only immutability at the database engine layer (PCI-DSS Req 10.5 & HIPAA §164.312)
+DROP TRIGGER IF EXISTS trg_audit_logs_no_update;
+CREATE TRIGGER trg_audit_logs_no_update
+BEFORE UPDATE ON audit_logs
+FOR EACH ROW
+SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Compliance Violation: audit_logs is strictly append-only (updates prohibited).';
+
+DROP TRIGGER IF EXISTS trg_audit_logs_no_delete;
+CREATE TRIGGER trg_audit_logs_no_delete
+BEFORE DELETE ON audit_logs
+FOR EACH ROW
+SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Compliance Violation: audit_logs is strictly append-only (deletions prohibited).';
+

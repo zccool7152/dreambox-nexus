@@ -120,6 +120,11 @@ class RecurringTaskService
         if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $nextRun) !== 1) {
             throw new InvalidArgumentException('next_run_date must be YYYY-MM-DD.', 422);
         }
+        $parsedNext = \DateTimeImmutable::createFromFormat('!Y-m-d', $nextRun, new \DateTimeZone('UTC'));
+        $year = (int)substr($nextRun, 0, 4);
+        if ($parsedNext === false || $parsedNext->format('Y-m-d') !== $nextRun || $year < 2000 || $year > 2100) {
+            throw new InvalidArgumentException('next_run_date must be a valid calendar date between 2000-01-01 and 2100-12-31.', 422);
+        }
 
         $priority = strtolower(trim((string)($input['priority'] ?? 'medium')));
         if (!in_array($priority, TaskRepository::VALID_PRIORITIES, true)) {
@@ -240,10 +245,18 @@ class RecurringTaskService
 
                 $spawned[] = $task;
                 $rule['last_run_at'] = $nowIso;
-                $rule['next_run_date'] = self::advanceDate($nextDate, (string)($rule['cadence'] ?? 'weekly'));
-                while ($rule['next_run_date'] <= $today) {
-                    $rule['next_run_date'] = self::advanceDate($rule['next_run_date'], (string)($rule['cadence'] ?? 'weekly'));
+                $cadence = (string)($rule['cadence'] ?? 'weekly');
+                $baseDate = ($nextDate < $today) ? $today : $nextDate;
+                $nextRunDate = self::advanceDate($baseDate, $cadence);
+                $guard = 0;
+                while ($nextRunDate <= $today && $guard < 16) {
+                    $nextRunDate = self::advanceDate($nextRunDate, $cadence);
+                    $guard++;
                 }
+                if ($nextRunDate <= $today) {
+                    $nextRunDate = self::advanceDate($today, 'daily');
+                }
+                $rule['next_run_date'] = $nextRunDate;
                 $dirty = true;
             }
             unset($rule);

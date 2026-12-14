@@ -131,7 +131,12 @@ class Database
         $strippedSql = preg_replace('/\/\*[\s\S]*?\*\/|--[^\r\n]*|#[^\r\n]*/', ' ', $sql) ?? $sql;
         $upper = strtoupper(trim($strippedSql));
         if (preg_match('/\bAUDIT_LOGS\b/', $upper)) {
-            if (preg_match('/^\s*(UPDATE|DELETE|DROP|TRUNCATE|ALTER|REPLACE)\b|\b(?:DELETE|UPDATE)\s+[^;]*\bAUDIT_LOGS\b/', $upper)) {
+            if (
+                preg_match('/^\s*(UPDATE|DELETE|DROP|TRUNCATE|ALTER|REPLACE|RENAME)\b/', $upper)
+                || preg_match('/\b(?:DELETE|UPDATE|REPLACE|DROP|TRUNCATE|ALTER|RENAME)\b[^;]*\bAUDIT_LOGS\b/', $upper)
+                || preg_match('/\bAUDIT_LOGS\b[^;]*\bON\s+DUPLICATE\s+KEY\s+UPDATE\b/', $upper)
+                || preg_match('/\bAUDIT_LOGS\b[^;]*\bON\s+CONFLICT\b[^;]*\bDO\s+UPDATE\b/', $upper)
+            ) {
                 throw new \RuntimeException("Compliance Violation: Table 'audit_logs' is strictly append-only (PCI-DSS Req 10.2 & HIPAA §164.312 immutable). Modifications and deletions are prohibited.");
             }
         }
@@ -352,6 +357,15 @@ class Database
 
     public function mongoCommand(array $command): array
     {
+        foreach (['delete', 'update', 'findAndModify', 'findandmodify', 'drop', 'renameCollection', 'renamecollection'] as $mutatingOp) {
+            if (isset($command[$mutatingOp]) && is_string($command[$mutatingOp])) {
+                $target = strtolower(trim($command[$mutatingOp]));
+                if ($target === 'audit_logs' || str_ends_with($target, '.audit_logs')) {
+                    throw new \RuntimeException("Compliance Violation: Collection 'audit_logs' is strictly append-only (PCI-DSS & HIPAA immutable). Command '{$mutatingOp}' is prohibited.");
+                }
+            }
+        }
+
         $manager = $this->getMongoManager();
         $db = $this->config['database'] ?? 'dreambox_nexus';
         $cmdClass = '\\MongoDB\\Driver\\Command';

@@ -20,14 +20,20 @@ class GitMirrorService
 {
     private string $mirrorsRoot;
     private bool $allowLocalPaths;
+    /** @var string[] */
+    private array $allowedLocalRoots;
     private int $commandTimeoutSeconds;
     private string $gitBin;
 
+    /**
+     * @param string[]|null $allowedLocalRoots
+     */
     public function __construct(
         ?string $mirrorsRoot = null,
         ?bool $allowLocalPaths = null,
         int $commandTimeoutSeconds = 60,
-        ?string $gitBin = null
+        ?string $gitBin = null,
+        ?array $allowedLocalRoots = null
     ) {
         if ($mirrorsRoot === null) {
             $envRoot = trim((string)Env::get('GIT_MIRROR_ROOT', ''));
@@ -42,7 +48,25 @@ class GitMirrorService
             $root = $mirrorsRoot;
         }
         $this->mirrorsRoot = rtrim(str_replace('\\', '/', $root), '/');
-        $this->allowLocalPaths = $allowLocalPaths ?? GitUrlValidator::isLocalEnv();
+
+        if ($allowedLocalRoots !== null) {
+            $this->allowedLocalRoots = $allowedLocalRoots;
+        } else {
+            $envRoots = trim((string)Env::get('GIT_LOCAL_REPO_ROOTS', ''));
+            $this->allowedLocalRoots = $envRoots !== ''
+                ? array_values(array_filter(array_map('trim', explode(',', $envRoots))))
+                : [];
+        }
+
+        // Local-path mirroring is disabled by default unless explicitly enabled with allowlisted roots
+        $this->allowLocalPaths = $allowLocalPaths ?? ($this->allowedLocalRoots !== []);
+        if ($this->allowLocalPaths && $this->allowedLocalRoots === [] && PHP_SAPI === 'cli') {
+            $tmpReal = realpath(sys_get_temp_dir());
+            if ($tmpReal !== false) {
+                $this->allowedLocalRoots = [$tmpReal];
+            }
+        }
+
         $this->commandTimeoutSeconds = max(5, $commandTimeoutSeconds);
         $configuredBin = trim((string)($gitBin ?? Env::get('GIT_BIN', 'git')));
         $this->gitBin = ($configuredBin !== '' && preg_match('/^[a-zA-Z0-9._\/-]+$/', $configuredBin) === 1)
@@ -52,7 +76,15 @@ class GitMirrorService
 
     public function allowsLocalPaths(): bool
     {
-        return $this->allowLocalPaths;
+        return $this->allowLocalPaths && $this->allowedLocalRoots !== [];
+    }
+
+    /**
+     * @return string[]
+     */
+    public function getAllowedLocalRoots(): array
+    {
+        return $this->allowedLocalRoots;
     }
 
     public function canExecuteCli(): bool
@@ -118,7 +150,7 @@ class GitMirrorService
      */
     public function probeRemote(string $cloneUrl, ?string $username = null, ?string $secret = null): array
     {
-        $safeUrl = GitUrlValidator::validateCloneUrl($cloneUrl, $this->allowLocalPaths);
+        $safeUrl = GitUrlValidator::validateCloneUrl($cloneUrl, $this->allowsLocalPaths(), $this->allowedLocalRoots);
 
         if (!$this->canExecuteCli()) {
             return $this->probeRemoteViaSmartHttp($safeUrl, $username, $secret);
@@ -158,7 +190,7 @@ class GitMirrorService
     public function syncMirror(string $repoId, string $cloneUrl, ?string $username = null, ?string $secret = null): array
     {
         $safeId = GitUrlValidator::validateMirrorId($repoId);
-        $safeUrl = GitUrlValidator::validateCloneUrl($cloneUrl, $this->allowLocalPaths);
+        $safeUrl = GitUrlValidator::validateCloneUrl($cloneUrl, $this->allowsLocalPaths(), $this->allowedLocalRoots);
         $this->ensureMirrorsRoot();
         $mirrorPath = $this->getMirrorPath($safeId);
 
@@ -216,7 +248,7 @@ class GitMirrorService
         ?string $secret = null
     ): array {
         $safeId = GitUrlValidator::validateMirrorId($repoId);
-        $safeUrl = GitUrlValidator::validateCloneUrl($cloneUrl, $this->allowLocalPaths);
+        $safeUrl = GitUrlValidator::validateCloneUrl($cloneUrl, $this->allowsLocalPaths(), $this->allowedLocalRoots);
         $safeBranch = GitUrlValidator::validateRef($branchName);
         $mirrorPath = $this->getMirrorPath($safeId);
 
@@ -389,6 +421,7 @@ class GitMirrorService
     ): array {
         $mirrorPath = $this->requireExistingMirror($repoId);
         $targetRef = $this->resolveRef($mirrorPath, $ref);
+        $qualifiedRef = $this->qualifyRevision($mirrorPath, $targetRef);
         $limit = max(1, min(100, $limit));
         $offset = max(0, $offset);
 
@@ -398,12 +431,12 @@ class GitMirrorService
             '--max-count=' . $limit,
             '--skip=' . $offset,
             '--format=%H%x1f%h%x1f%an%x1f%ae%x1f%aI%x1f%s%x1f%P%x1f%b%x1e',
-            $targetRef,
+            $qualifiedRef,
+            '--',
         ];
 
         if ($path !== null && trim($path) !== '') {
             $safePath = GitUrlValidator::validateRepoPath($path, false);
-            $args[] = '--';
             $args[] = $safePath;
         }
 
@@ -723,13 +756,28 @@ class GitMirrorService
     {
         $res = $this->runGit(['-C', $mirrorPath, 'symbolic-ref', '--short', 'HEAD']);
         if ($res['exit_code'] === 0 && trim($res['stdout']) !== '') {
-            return trim($res['stdout']);
+            $candidate = trim($res['stdout']);
+            try {
+                return GitUrlValidator::validateRef($candidate);
+            } catch (InvalidArgumentException) {
+                // Reject unsafe/flag-like remote default branch names (e.g. leading '-')
+            }
         }
 
-        // Fallback: pick first branch in refs/heads
-        $branches = $this->runGit(['-C', $mirrorPath, 'for-each-ref', '--format=%(refname:short)', '--count=1', 'refs/heads']);
+        // Fallback: pick first safe branch in refs/heads
+        $branches = $this->runGit(['-C', $mirrorPath, 'for-each-ref', '--format=%(refname:short)', 'refs/heads']);
         if ($branches['exit_code'] === 0 && trim($branches['stdout']) !== '') {
-            return trim($branches['stdout']);
+            foreach (preg_split('/\r\n|\n|\r/', trim($branches['stdout'])) ?: [] as $line) {
+                $candidate = trim($line);
+                if ($candidate === '') {
+                    continue;
+                }
+                try {
+                    return GitUrlValidator::validateRef($candidate);
+                } catch (InvalidArgumentException) {
+                    continue;
+                }
+            }
         }
 
         return null;
@@ -743,10 +791,31 @@ class GitMirrorService
 
         $default = $this->detectDefaultBranch($mirrorPath);
         if ($default !== null) {
-            return $default;
+            try {
+                return GitUrlValidator::validateRef($default);
+            } catch (InvalidArgumentException) {
+                return 'HEAD';
+            }
         }
 
         return 'HEAD';
+    }
+
+    /**
+     * Validate a revision and qualify local branch names as refs/heads/<branch>
+     * so untrusted ref names can never be misinterpreted as git CLI options.
+     */
+    private function qualifyRevision(string $mirrorPath, string $ref): string
+    {
+        $safeRef = GitUrlValidator::validateRef($ref);
+        if ($safeRef !== 'HEAD' && !str_starts_with($safeRef, 'refs/')) {
+            $check = $this->runGit(['-C', $mirrorPath, 'show-ref', '--verify', '--quiet', '--', 'refs/heads/' . $safeRef]);
+            if ($check['exit_code'] === 0) {
+                return 'refs/heads/' . $safeRef;
+            }
+        }
+
+        return $safeRef;
     }
 
     /**
@@ -754,13 +823,22 @@ class GitMirrorService
      */
     private function readHeadCommit(string $mirrorPath, ?string $ref): array
     {
-        $target = $ref ?? 'HEAD';
+        $target = 'HEAD';
+        if ($ref !== null && trim($ref) !== '') {
+            try {
+                $target = $this->qualifyRevision($mirrorPath, $ref);
+            } catch (InvalidArgumentException) {
+                $target = 'HEAD';
+            }
+        }
+
         $res = $this->runGit([
             '-C', $mirrorPath,
             'log',
             '-1',
             '--format=%H%x1f%s%x1f%aI',
             $target,
+            '--',
         ]);
 
         if ($res['exit_code'] !== 0 || trim($res['stdout']) === '') {

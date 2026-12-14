@@ -100,7 +100,7 @@ $router->get('/api/v1/security/csrf-token', function (Request $req) use ($app) {
 $router->post('/api/v1/security/csp-reports', function (Request $req) use ($app) {
     $reporter = new CspReporter($app->getBasePath() . '/storage/logs/csp_violations.log');
     return $reporter->ingest($req);
-}, [], 'security.csp_reports');
+}, [new \Nexus\Security\RateLimiter($app->getContainer()->make(Database::class), 30, 60)], 'security.csp_reports');
 
 // ── CIA Triad Authentication & Multi-Provider IAM ─────────────────────────────
 $getAuthController = function () use ($app): \Nexus\Auth\AuthController {
@@ -205,7 +205,9 @@ $getInquiryController = function () use ($app): \Nexus\Inquiry\InquiryController
     );
 };
 
-// Auth Views & Actions
+// Auth Views & Actions (with tighter brute-force rate limiting on credential & 2FA submission routes)
+$authStrictRateLimit = [new \Nexus\Security\RateLimiter($app->getContainer()->make(Database::class), 30, 60)];
+
 $router->get('/auth/login', function (Request $req) use ($getAuthController) {
     return $getAuthController()->showLogin($req);
 }, [], 'auth.show_login');
@@ -216,15 +218,15 @@ $router->get('/login', function (Request $req) use ($getAuthController) {
 
 $router->post('/auth/login', function (Request $req) use ($getAuthController) {
     return $getAuthController()->login($req);
-}, [], 'auth.post_login');
+}, $authStrictRateLimit, 'auth.post_login');
 
 $router->post('/login', function (Request $req) use ($getAuthController) {
     return $getAuthController()->login($req);
-}, [], 'auth.post_login_alias');
+}, $authStrictRateLimit, 'auth.post_login_alias');
 
 $router->post('/api/v1/auth/login', function (Request $req) use ($getAuthController) {
     return $getAuthController()->login($req);
-}, [], 'auth.login');
+}, $authStrictRateLimit, 'auth.login');
 
 $router->get('/auth/2fa/setup', function (Request $req) use ($getAuthController) {
     return $getAuthController()->showSetup2fa($req);
@@ -232,11 +234,11 @@ $router->get('/auth/2fa/setup', function (Request $req) use ($getAuthController)
 
 $router->post('/auth/2fa/setup', function (Request $req) use ($getAuthController) {
     return $getAuthController()->processSetup2fa($req);
-}, [], 'auth.post_setup_2fa');
+}, $authStrictRateLimit, 'auth.post_setup_2fa');
 
 $router->post('/api/v1/auth/2fa/setup', function (Request $req) use ($getAuthController) {
     return $getAuthController()->processSetup2fa($req);
-}, [], 'auth.process_setup_2fa');
+}, $authStrictRateLimit, 'auth.process_setup_2fa');
 
 $router->get('/auth/2fa', function (Request $req) use ($getAuthController) {
     return $getAuthController()->showTotp($req);
@@ -244,11 +246,11 @@ $router->get('/auth/2fa', function (Request $req) use ($getAuthController) {
 
 $router->post('/auth/2fa', function (Request $req) use ($getAuthController) {
     return $getAuthController()->verifyTotp($req);
-}, [], 'auth.post_verify_2fa');
+}, $authStrictRateLimit, 'auth.post_verify_2fa');
 
 $router->post('/api/v1/auth/2fa/verify', function (Request $req) use ($getAuthController) {
     return $getAuthController()->verifyTotp($req);
-}, [], 'auth.verify_2fa');
+}, $authStrictRateLimit, 'auth.verify_2fa');
 
 $router->get('/auth/password/change', function (Request $req) use ($getAuthController) {
     return $getAuthController()->showChangePassword($req);
@@ -571,6 +573,10 @@ $authorizeGdpr = function (Request $req) use ($app): array {
 
     if ($user === null) {
         return ['db' => $db, 'error' => Response::error('Authentication required.', [], 401, [], $req->getTraceId())];
+    }
+
+    if (!empty($user['is_agent'])) {
+        return ['db' => $db, 'error' => Response::error('Forbidden: Scoped AI agent tokens are not permitted on GDPR endpoints.', [], 403, [], $req->getTraceId())];
     }
 
     if (($user['guard'] ?? '') !== 'bearer') {
@@ -1731,4 +1737,181 @@ $router->group(['prefix' => '/api/v1/git'], function (Router $r) use ($getGitCon
     $r->get('/repositories/{id}/commits/{sha}/diff', function (Request $req, string $id, string $sha) use ($getGitController) {
         return $getGitController()->getCommitDiff($req, $id, $sha);
     }, [], 'api.git.repositories.commit_diff');
+});
+
+
+// ── Dreambox Nexus Asset Manager (Unified Vault, Telemetry, ACLs & One-Time Shares) ──
+$getAssetController = function () use ($app): \Nexus\Assets\AssetController {
+    /** @var Database $db */
+    $db = $app->getContainer()->make(Database::class);
+    $session = new \Nexus\Security\Session($db);
+    $hasher = new \Nexus\Crypto\Hasher();
+    $auth = new \Nexus\Auth\Auth($session, $hasher, $db);
+    $roleMgr = new \Nexus\Auth\Rbac\RoleManager($db);
+    $view = new View($app->getBasePath() . '/resources/views');
+    $csrf = new Csrf((string)\Nexus\Core\Env::get('APP_KEY', ''));
+    $audit = new \Nexus\Events\AuditLogger($db);
+
+    $privateRoot = $app->getBasePath() . '/storage/app/private';
+    $repo = new \Nexus\Assets\AssetRepository($db, $privateRoot . '/assets');
+    $extRegistry = new \Nexus\Assets\Providers\ExternalStorageRegistry();
+    $storage = new \Nexus\Assets\AssetStorageService($privateRoot, null, $repo, $extRegistry);
+    $perms = new \Nexus\Assets\AssetPermissionService($repo, $roleMgr);
+    $shares = new \Nexus\Assets\AssetShareService($repo, $privateRoot . '/assets');
+    $telemetry = new \Nexus\Assets\AssetDiskTelemetryService($repo, $storage);
+    $pmSync = new \Nexus\Assets\AssetPmSyncService($repo, $storage);
+
+    return new \Nexus\Assets\AssetController(
+        $repo,
+        $storage,
+        $perms,
+        $shares,
+        $telemetry,
+        $pmSync,
+        $auth,
+        $roleMgr,
+        $view,
+        $csrf,
+        $session,
+        $audit,
+        $extRegistry
+    );
+};
+
+$router->get('/assets', function (Request $req) use ($getAssetController) {
+    return $getAssetController()->index($req);
+}, [], 'assets.index');
+
+$router->get('/s/{token}', function (Request $req, string $token) use ($getAssetController) {
+    return $getAssetController()->shareLanding($req, $token);
+}, [], 'assets.share.landing');
+
+$router->group(['prefix' => '/api/v1/assets'], function (Router $r) use ($getAssetController) {
+    // Telemetry & Vaults (registered before /{id})
+    $r->get('/telemetry', function (Request $req) use ($getAssetController) {
+        return $getAssetController()->getTelemetry($req);
+    }, [], 'api.assets.telemetry');
+
+    $r->get('/vaults', function (Request $req) use ($getAssetController) {
+        return $getAssetController()->listVaults($req);
+    }, [], 'api.assets.vaults.index');
+
+    $r->post('/vaults', function (Request $req) use ($getAssetController) {
+        return $getAssetController()->createVault($req);
+    }, [], 'api.assets.vaults.create');
+
+    $r->patch('/vaults/{id}/mount', function (Request $req, string $id) use ($getAssetController) {
+        return $getAssetController()->mountVaultStorage($req, $id);
+    }, [], 'api.assets.vaults.mount');
+
+    // External Storage Provider Connections (AWS S3, Google Drive, Azure Blob, WebDAV, SFTP)
+    $r->get('/connections', function (Request $req) use ($getAssetController) {
+        return $getAssetController()->listConnections($req);
+    }, [], 'api.assets.connections.index');
+
+    $r->post('/connections', function (Request $req) use ($getAssetController) {
+        return $getAssetController()->createConnection($req);
+    }, [], 'api.assets.connections.create');
+
+    $r->put('/connections/{id}', function (Request $req, string $id) use ($getAssetController) {
+        return $getAssetController()->updateConnection($req, $id);
+    }, [], 'api.assets.connections.update');
+
+    $r->delete('/connections/{id}', function (Request $req, string $id) use ($getAssetController) {
+        return $getAssetController()->deleteConnection($req, $id);
+    }, [], 'api.assets.connections.delete');
+
+    $r->post('/connections/{id}/verify', function (Request $req, string $id) use ($getAssetController) {
+        return $getAssetController()->verifyConnection($req, $id);
+    }, [], 'api.assets.connections.verify');
+
+    $r->get('/connections/{id}/browse', function (Request $req, string $id) use ($getAssetController) {
+        return $getAssetController()->browseConnection($req, $id);
+    }, [], 'api.assets.connections.browse');
+
+    $r->post('/connections/{id}/import', function (Request $req, string $id) use ($getAssetController) {
+        return $getAssetController()->importFromConnection($req, $id);
+    }, [], 'api.assets.connections.import');
+
+    $r->post('/sync-pm', function (Request $req) use ($getAssetController) {
+        return $getAssetController()->syncPmAttachments($req);
+    }, [], 'api.assets.sync_pm');
+
+    $r->get('/logs', function (Request $req) use ($getAssetController) {
+        return $getAssetController()->listGlobalLogs($req);
+    }, [], 'api.assets.logs.global');
+
+    // Public Share Inspection & Atomic Redemption
+    $r->get('/share/{token}', function (Request $req, string $token) use ($getAssetController) {
+        return $getAssetController()->inspectPublicShare($req, $token);
+    }, [], 'api.assets.share.inspect');
+
+    $r->post('/share/{token}/redeem', function (Request $req, string $token) use ($getAssetController) {
+        return $getAssetController()->redeemPublicShare($req, $token);
+    }, [], 'api.assets.share.redeem');
+
+    // Unified Asset Catalog
+    $r->get('', function (Request $req) use ($getAssetController) {
+        return $getAssetController()->listAssets($req);
+    }, [], 'api.assets.index');
+
+    $r->post('', function (Request $req) use ($getAssetController) {
+        return $getAssetController()->uploadAsset($req);
+    }, [], 'api.assets.upload');
+
+    // Individual Asset Operations
+    $r->get('/{id}', function (Request $req, string $id) use ($getAssetController) {
+        return $getAssetController()->getAsset($req, $id);
+    }, [], 'api.assets.show');
+
+    $r->patch('/{id}', function (Request $req, string $id) use ($getAssetController) {
+        return $getAssetController()->updateAsset($req, $id);
+    }, [], 'api.assets.update');
+
+    $r->delete('/{id}', function (Request $req, string $id) use ($getAssetController) {
+        return $getAssetController()->shredAsset($req, $id);
+    }, [], 'api.assets.shred');
+
+    $r->get('/{id}/download', function (Request $req, string $id) use ($getAssetController) {
+        return $getAssetController()->downloadAsset($req, $id);
+    }, [], 'api.assets.download');
+
+    $r->post('/{id}/verify', function (Request $req, string $id) use ($getAssetController) {
+        return $getAssetController()->verifyAsset($req, $id);
+    }, [], 'api.assets.verify');
+
+    $r->post('/{id}/mirror', function (Request $req, string $id) use ($getAssetController) {
+        return $getAssetController()->mirrorAsset($req, $id);
+    }, [], 'api.assets.mirror');
+
+    // Granular ACL Permissions
+    $r->get('/{id}/permissions', function (Request $req, string $id) use ($getAssetController) {
+        return $getAssetController()->listPermissions($req, $id);
+    }, [], 'api.assets.permissions.index');
+
+    $r->post('/{id}/permissions', function (Request $req, string $id) use ($getAssetController) {
+        return $getAssetController()->grantPermission($req, $id);
+    }, [], 'api.assets.permissions.grant');
+
+    $r->delete('/{id}/permissions/{permId}', function (Request $req, string $id, string $permId) use ($getAssetController) {
+        return $getAssetController()->revokePermission($req, $id, $permId);
+    }, [], 'api.assets.permissions.revoke');
+
+    // One-Time & Expiring Share Links
+    $r->get('/{id}/shares', function (Request $req, string $id) use ($getAssetController) {
+        return $getAssetController()->listShares($req, $id);
+    }, [], 'api.assets.shares.index');
+
+    $r->post('/{id}/shares', function (Request $req, string $id) use ($getAssetController) {
+        return $getAssetController()->createShare($req, $id);
+    }, [], 'api.assets.shares.create');
+
+    $r->delete('/{id}/shares/{shareId}', function (Request $req, string $id, string $shareId) use ($getAssetController) {
+        return $getAssetController()->revokeShare($req, $id, $shareId);
+    }, [], 'api.assets.shares.revoke');
+
+    // Per-Asset Audit Timeline
+    $r->get('/{id}/logs', function (Request $req, string $id) use ($getAssetController) {
+        return $getAssetController()->listAssetLogs($req, $id);
+    }, [], 'api.assets.logs.asset');
 });

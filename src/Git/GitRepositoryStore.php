@@ -482,6 +482,7 @@ class GitRepositoryStore
     /**
      * @param array<string, mixed> $user
      * @param array<string, mixed> $data
+     * @param string[] $allowedLocalRoots
      * @return array<string, mixed>
      */
     public function createRepository(
@@ -489,9 +490,14 @@ class GitRepositoryStore
         array $data,
         bool $isAdmin = false,
         bool $allowLocalPaths = false,
-        array $auditCtx = []
+        array $auditCtx = [],
+        array $allowedLocalRoots = []
     ): array {
-        $remoteUrl = GitUrlValidator::validateCloneUrl((string)($data['remote_url'] ?? ''), $allowLocalPaths);
+        $remoteUrl = GitUrlValidator::validateCloneUrl(
+            (string)($data['remote_url'] ?? ''),
+            $allowLocalPaths && $isAdmin,
+            $allowedLocalRoots
+        );
 
         $connectionId = isset($data['connection_id']) && trim((string)$data['connection_id']) !== ''
             ? trim((string)$data['connection_id'])
@@ -503,8 +509,15 @@ class GitRepositoryStore
             if ($conn === null) {
                 throw new InvalidArgumentException('Referenced Git connection not found or not accessible.');
             }
-            if ($provider === '') {
-                $provider = (string)$conn['provider'];
+            $connProvider = strtolower((string)$conn['provider']);
+            if ($provider !== '' && $provider !== $connProvider) {
+                throw new InvalidArgumentException("Repository provider '{$provider}' must match linked connection provider '{$connProvider}'.");
+            }
+            $provider = $connProvider;
+
+            $connBaseUrl = trim((string)($conn['base_url'] ?? ''));
+            if ($connBaseUrl !== '') {
+                GitUrlValidator::assertMatchesConnectionOrigin($remoteUrl, $connBaseUrl);
             }
         }
         if ($provider === '') {

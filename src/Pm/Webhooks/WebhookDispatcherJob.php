@@ -109,6 +109,9 @@ class WebhookDispatcherJob implements JobInterface
         $maxAttempts = max(1, min(5, $maxAttempts));
         $url = (string)($webhook['target_url'] ?? '');
         $secret = (string)($webhook['signing_secret'] ?? '');
+        if (str_starts_with($secret, AutomationRepository::SECRET_ENC_PREFIX)) {
+            $secret = $this->repo->decryptSigningSecret($secret);
+        }
         $bodyArr = [
             'event' => $eventType,
             'project_id' => (string)$webhook['project_id'],

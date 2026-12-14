@@ -25,9 +25,9 @@ class PortabilityService
      */
     public static function neutralizeCsvCell(string $value): string
     {
-        $trimmed = ltrim($value, " \x0B");
+        $trimmed = ltrim($value, " \t\r\n\x0B\0");
         if ($value !== '' && (
-            preg_match('/^[\t\r=+\-@]/', $value) === 1
+            preg_match('/^[\t\r\n=+\-@]/', $value) === 1
             || preg_match('/^[=+\-@]/', $trimmed) === 1
         )) {
             return "'" . $value;

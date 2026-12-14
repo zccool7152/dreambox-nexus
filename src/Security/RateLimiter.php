@@ -59,7 +59,7 @@ class RateLimiter implements MiddlewareInterface
     public function handle(Request $request, callable $next): Response
     {
         $scope = $this->resolveBucketScope($request->getPath());
-        $key = 'rate:' . hash('sha256', $request->getClientIp() . '|' . $scope);
+        $key = 'rate_' . hash('sha256', $request->getClientIp() . '|' . $scope);
         $now = time();
 
         if (random_int(1, 50) === 1) {
@@ -193,36 +193,43 @@ class RateLimiter implements MiddlewareInterface
             @mkdir($this->storagePath, 0750, true);
         }
 
-        $filePath = $this->storagePath . '/' . $key . '.rate';
-        $isNew = !file_exists($filePath);
-        $fp = @fopen($filePath, 'c+');
-
-        $hits = 1;
+        $safeKey = preg_replace('/[^a-zA-Z0-9_-]/', '_', $key) ?: 'rate_unknown';
+        $filePath = $this->storagePath . '/' . $safeKey . '.rate';
         $resetAt = $now + $this->decaySeconds;
 
+        // Fail closed on symlink or unreadable/unopenable rate-limit storage
+        if (is_link($this->storagePath) || is_link($filePath)) {
+            return ['hits' => $this->maxAttempts + 1, 'reset_at' => $resetAt];
+        }
+
+        $isNew = !file_exists($filePath);
+        $fp = @fopen($filePath, 'c+');
         if ($fp === false) {
-            return ['hits' => 1, 'reset_at' => $resetAt];
+            return ['hits' => $this->maxAttempts + 1, 'reset_at' => $resetAt];
         }
 
         if ($isNew) {
             @chmod($filePath, 0600);
         }
-            if (flock($fp, LOCK_EX)) {
-                $content = stream_get_contents($fp);
-                if (!empty($content)) {
-                    $data = json_decode($content, true);
-                    if (is_array($data) && ($data['reset_at'] ?? 0) >= $now) {
-                        $hits = ((int)($data['hits'] ?? 0)) + 1;
-                        $resetAt = (int)$data['reset_at'];
-                    }
-                }
 
-                ftruncate($fp, 0);
-                rewind($fp);
-                fwrite($fp, json_encode(['hits' => $hits, 'reset_at' => $resetAt]));
-                fflush($fp);
-                flock($fp, LOCK_UN);
+        $hits = $this->maxAttempts + 1;
+        if (@flock($fp, LOCK_EX)) {
+            $hits = 1;
+            $content = stream_get_contents($fp);
+            if (!empty($content)) {
+                $data = json_decode($content, true);
+                if (is_array($data) && ($data['reset_at'] ?? 0) >= $now) {
+                    $hits = ((int)($data['hits'] ?? 0)) + 1;
+                    $resetAt = (int)$data['reset_at'];
+                }
             }
+
+            ftruncate($fp, 0);
+            rewind($fp);
+            fwrite($fp, (string)json_encode(['hits' => $hits, 'reset_at' => $resetAt]));
+            fflush($fp);
+            @flock($fp, LOCK_UN);
+        }
         fclose($fp);
 
         return ['hits' => $hits, 'reset_at' => $resetAt];
@@ -246,7 +253,14 @@ class RateLimiter implements MiddlewareInterface
         }
 
         if (is_dir($this->storagePath)) {
-            foreach (glob($this->storagePath . '/rate:*.rate') ?: [] as $file) {
+            $rateFiles = array_merge(
+                glob($this->storagePath . '/rate_*.rate') ?: [],
+                glob($this->storagePath . '/rate:*.rate') ?: []
+            );
+            foreach ($rateFiles as $file) {
+                if (is_link($file)) {
+                    continue;
+                }
                 $raw = (string)@file_get_contents($file);
                 $data = json_decode($raw, true);
                 if (!is_array($data) || ((int)($data['reset_at'] ?? 0)) < $now) {

@@ -79,6 +79,7 @@ class ProjectRepository
 
         $agentPolicy = $this->normalizeAgentPolicy(is_array($input['agent_policy'] ?? null) ? $input['agent_policy'] : []);
         $settings = is_array($input['settings'] ?? null) ? $input['settings'] : [];
+        unset($settings['git_repo_id']);
         if (array_key_exists('git_repo_id', $input)) {
             $gitRepoId = trim((string)($input['git_repo_id'] ?? ''));
             if ($gitRepoId !== '') {
@@ -312,9 +313,16 @@ class ProjectRepository
             ? $this->normalizeAgentPolicy(array_merge((array)($existing['agent_policy'] ?? self::DEFAULT_AGENT_POLICY), $changes['agent_policy']))
             : (array)($existing['agent_policy'] ?? self::DEFAULT_AGENT_POLICY);
 
+        $existingGitRepoId = isset($existing['settings']['git_repo_id']) && trim((string)$existing['settings']['git_repo_id']) !== ''
+            ? trim((string)$existing['settings']['git_repo_id'])
+            : null;
         $settings = array_key_exists('settings', $changes) && is_array($changes['settings'])
             ? $changes['settings']
             : (array)($existing['settings'] ?? []);
+        unset($settings['git_repo_id']);
+        if ($existingGitRepoId !== null) {
+            $settings['git_repo_id'] = $existingGitRepoId;
+        }
         if (array_key_exists('git_repo_id', $changes)) {
             $gitRepoId = trim((string)($changes['git_repo_id'] ?? ''));
             if ($gitRepoId !== '') {

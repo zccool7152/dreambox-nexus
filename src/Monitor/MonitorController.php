@@ -319,7 +319,7 @@ class MonitorController
             $this->db->mongoDelete('failed_jobs', isset($doc['job_id']) ? ['job_id' => $doc['job_id']] : ['id' => $rawId]);
 
             try {
-                (new AuditLogger($this->db))->log($request->getTraceId(), 'SECOPS', 'QUEUE_JOB_RETRY', 'queue_jobs', $rawId, $request->getClientIp(), $request->getUserAgent());
+                (new AuditLogger($this->db))->log($request->getTraceId(), $this->resolveActorId($request), 'QUEUE_JOB_RETRY', 'queue_jobs', $rawId, $request->getClientIp(), $request->getUserAgent());
             } catch (\Throwable) {}
 
             return Response::json(['retried_job_id' => $rawId], 'Job returned to active queue.', 200, [], $request->getTraceId());
@@ -344,7 +344,7 @@ class MonitorController
         });
 
         try {
-            (new AuditLogger($this->db))->log($request->getTraceId(), 'SECOPS', 'QUEUE_JOB_RETRY', 'queue_jobs', (string)$jobId, $request->getClientIp(), $request->getUserAgent());
+            (new AuditLogger($this->db))->log($request->getTraceId(), $this->resolveActorId($request), 'QUEUE_JOB_RETRY', 'queue_jobs', (string)$jobId, $request->getClientIp(), $request->getUserAgent());
         } catch (\Throwable) {}
 
         return Response::json(['retried_job_id' => $jobId], 'Job returned to active queue.', 200, [], $request->getTraceId());
@@ -376,7 +376,7 @@ class MonitorController
     {
         $this->cache->flush();
         try {
-            (new AuditLogger($this->db))->log($request->getTraceId(), 'SECOPS', 'CACHE_FLUSH', 'cache_store', 'all', $request->getClientIp(), $request->getUserAgent());
+            (new AuditLogger($this->db))->log($request->getTraceId(), $this->resolveActorId($request), 'CACHE_FLUSH', 'cache_store', 'all', $request->getClientIp(), $request->getUserAgent());
         } catch (\Throwable) {}
         return Response::json(['flushed' => true], 'Cache flushed successfully.', 200, [], $request->getTraceId());
     }
@@ -410,6 +410,23 @@ class MonitorController
         }
 
         return Response::json(['routes' => $formatted, 'total' => count($formatted)], 'Route registry retrieved.', 200, [], $request->getTraceId());
+    }
+
+    /**
+     * Resolve the authenticated administrator user ID for individual audit accountability (PCI-DSS Req 10.2.2).
+     */
+    private function resolveActorId(Request $request): string
+    {
+        try {
+            $session = new \Nexus\Security\Session($this->db);
+            $auth = new \Nexus\Auth\Auth($session, new \Nexus\Crypto\Hasher(), $this->db);
+            $user = $auth->user($request);
+            if (is_array($user) && !empty($user['id'])) {
+                return (string)$user['id'];
+            }
+        } catch (\Throwable) {
+        }
+        return 'SECOPS';
     }
 }
 

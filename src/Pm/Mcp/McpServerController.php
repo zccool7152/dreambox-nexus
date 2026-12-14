@@ -5,6 +5,7 @@ namespace Nexus\Pm\Mcp;
 
 use Nexus\Auth\Auth;
 use Nexus\Auth\Rbac\RoleManager;
+use Nexus\Core\Env;
 use Nexus\Core\Request;
 use Nexus\Core\Response;
 use Nexus\Database\Database;
@@ -20,6 +21,8 @@ use Nexus\Pm\ProjectRepository;
 use Nexus\Pm\TaskContextBuilder;
 use Nexus\Pm\TaskLeaseService;
 use Nexus\Pm\TaskRepository;
+use Nexus\Security\Csrf;
+use Nexus\Security\Session;
 use Throwable;
 
 /**
@@ -44,6 +47,8 @@ class McpServerController
     private ?Database $db;
     private AuditLogger $audit;
     private ActivityService $activity;
+    private ?Csrf $csrf;
+    private Session $session;
 
     public function __construct(
         ProjectRepository $projectRepo,
@@ -54,7 +59,9 @@ class McpServerController
         RoleManager $roleManager,
         ?Database $db,
         AuditLogger $audit,
-        ?string $lockDir = null
+        ?string $lockDir = null,
+        ?Csrf $csrf = null,
+        ?Session $session = null
     ) {
         $this->projectRepo = $projectRepo;
         $this->taskRepo = $taskRepo;
@@ -69,6 +76,8 @@ class McpServerController
         $this->db = $db;
         $this->audit = $audit;
         $this->activity = new ActivityService($collabRepo, $db);
+        $this->csrf = $csrf;
+        $this->session = $session ?? new Session($db);
     }
 
     /**
@@ -79,6 +88,34 @@ class McpServerController
         $user = $this->auth->user($request);
         if ($user === null) {
             return Response::error('Unauthorized: Valid Bearer token or session required for MCP.', [], 401, [], $request->getTraceId());
+        }
+
+        // Enforce CSRF verification for session-cookie authenticated requests (Bearer tokens are exempt)
+        if (($user['guard'] ?? '') !== 'bearer' && $request->getBearerToken() === null) {
+            $this->session->start();
+            $csrf = $this->csrf;
+            if ($csrf === null) {
+                try {
+                    $csrf = new Csrf((string)Env::get('APP_KEY', ''));
+                } catch (Throwable) {
+                    return Response::error(
+                        'CSRF security token validation failed or expired. Please refresh and retry.',
+                        ['csrf' => ['Invalid or missing CSRF token.']],
+                        419,
+                        [],
+                        $request->getTraceId()
+                    );
+                }
+            }
+            if (!$csrf->verifyRequest($request, $this->session->getId(), false)) {
+                return Response::error(
+                    'CSRF security token validation failed or expired. Please refresh and retry.',
+                    ['csrf' => ['Invalid or missing CSRF token.']],
+                    419,
+                    [],
+                    $request->getTraceId()
+                );
+            }
         }
 
         $body = $request->getBody();
@@ -343,10 +380,15 @@ class McpServerController
             throw new \RuntimeException('Forbidden: Missing pm:write scope or project manage permission.', 403);
         }
         if (isset($args['status_slug']) && trim((string)$args['status_slug']) !== '') {
-            $validSlugs = array_map(static fn(array $s): string => (string)$s['slug'], $project['workflow_statuses'] ?? []);
-            if ($validSlugs !== [] && !in_array(trim((string)$args['status_slug']), $validSlugs, true)) {
+            $requestedSlug = strtolower(trim((string)$args['status_slug']));
+            $validSlugs = array_map(
+                static fn(array $s): string => strtolower((string)($s['slug'] ?? '')),
+                $this->projectRepo->getWorkflowStatuses($projectId)
+            );
+            if ($validSlugs !== [] && !in_array($requestedSlug, $validSlugs, true)) {
                 throw new \InvalidArgumentException("Invalid status_slug for this project.", 422);
             }
+            $args['status_slug'] = $requestedSlug;
         }
         if (isset($args['git_branch']) && trim((string)$args['git_branch']) !== '') {
             $safeBranch = GitUrlValidator::validateRef((string)$args['git_branch']);
@@ -388,10 +430,20 @@ class McpServerController
             throw new \RuntimeException('Forbidden: Missing pm:write scope or project manage permission.', 403);
         }
         if (isset($args['status_slug']) && trim((string)$args['status_slug']) !== '') {
-            $validSlugs = array_map(static fn(array $s): string => (string)$s['slug'], $project['workflow_statuses'] ?? []);
-            if ($validSlugs !== [] && !in_array(trim((string)$args['status_slug']), $validSlugs, true)) {
+            $requestedSlug = strtolower(trim((string)$args['status_slug']));
+            $validSlugs = array_map(
+                static fn(array $s): string => strtolower((string)($s['slug'] ?? '')),
+                $this->projectRepo->getWorkflowStatuses((string)$project['id'])
+            );
+            if ($validSlugs !== [] && !in_array($requestedSlug, $validSlugs, true)) {
                 throw new \InvalidArgumentException("Invalid status_slug for this project.", 422);
             }
+            $isPendingVetting = strtolower((string)($task['status_slug'] ?? '')) === 'vetting'
+                || (($task['metadata']['vetting_status'] ?? '') === 'pending');
+            if ($isPendingVetting && $requestedSlug !== 'vetting') {
+                throw new \RuntimeException('Forbidden: Unvetted tasks cannot be moved out of the vetting queue via MCP; human vetting approval is required.', 403);
+            }
+            $args['status_slug'] = $requestedSlug;
         }
         if (array_key_exists('git_branch', $args)) {
             $rawBranch = trim((string)($args['git_branch'] ?? ''));
@@ -460,8 +512,8 @@ class McpServerController
             throw new \RuntimeException('Project not found.', 404);
         }
         $m = $this->projectRepo->getMember((string)$project['id'], (string)$user['id']);
-        if (!$this->policy->canViewTasks($user, $project, $m)) {
-            throw new \RuntimeException('Forbidden: No project access.', 403);
+        if (!$this->policy->canManageTasks($user, $project, $m)) {
+            throw new \RuntimeException('Forbidden: Missing pm:write scope or project manage permission.', 403);
         }
         $ledger = new \Nexus\Pm\TimeAndUsageService(new \Nexus\Pm\GovernanceRepository($this->db));
         return ['time_entry' => $ledger->logTime($task, $user, $args)];
@@ -484,14 +536,16 @@ class McpServerController
             throw new \RuntimeException('Project not found.', 404);
         }
         $m = $this->projectRepo->getMember((string)$project['id'], (string)$user['id']);
-        if (!$this->policy->canViewTasks($user, $project, $m)) {
-            throw new \RuntimeException('Forbidden: No project access.', 403);
+        if (!$this->policy->canManageTasks($user, $project, $m)) {
+            throw new \RuntimeException('Forbidden: Missing pm:write scope or project manage permission.', 403);
         }
         if (!isset($args['model_name']) && isset($args['model'])) {
             $args['model_name'] = (string)$args['model'];
         }
+        $agentId = !empty($user['is_agent']) ? (string)$user['id'] : trim((string)($args['agent_id'] ?? $user['id']));
+        unset($args['agent_id']);
         $ledger = new \Nexus\Pm\TimeAndUsageService(new \Nexus\Pm\GovernanceRepository($this->db));
-        return ['usage' => $ledger->logAgentUsage($task, (string)$user['id'], $args, $traceId)];
+        return ['usage' => $ledger->logAgentUsage($task, $agentId, $args, $traceId)];
     }
 
     /**
@@ -507,8 +561,8 @@ class McpServerController
             throw new \RuntimeException('Project not found.', 404);
         }
         $m = $this->projectRepo->getMember($projectId, (string)$user['id']);
-        if (!$this->policy->canViewTasks($user, $project, $m)) {
-            throw new \RuntimeException('Forbidden: No project access.', 403);
+        if (!$this->policy->canManageTasks($user, $project, $m)) {
+            throw new \RuntimeException('Forbidden: Missing pm:write scope or project manage permission.', 403);
         }
         $taskId = trim((string)($args['task_id'] ?? ''));
         $task = ['id' => ''];

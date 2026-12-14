@@ -11,10 +11,60 @@ use RuntimeException;
 
 class UserRepository
 {
+    /** PCI-DSS v4.0 Req 8.3.6 minimum password length (alphabetic + numeric required) */
+    public const MIN_PASSWORD_LENGTH = 12;
+
+    /** PCI-DSS v4.0 Req 8.3.7 password reuse history depth */
+    public const PASSWORD_HISTORY_LIMIT = 4;
+
     private ?Database $db;
     private Hasher $hasher;
     private ?Crypto $crypto;
     private static array $memoryStore = [];
+
+    /**
+     * Validate password against PCI-DSS v4.0 Req 8.3.6 (>= 12 chars, both alphabetic and numeric).
+     */
+    public static function validatePasswordPolicy(string $password): ?string
+    {
+        if (strlen($password) < self::MIN_PASSWORD_LENGTH) {
+            return 'Password must be at least ' . self::MIN_PASSWORD_LENGTH . ' characters long (PCI-DSS v4.0 Req 8.3.6).';
+        }
+        if (!preg_match('/[A-Za-z]/', $password) || !preg_match('/[0-9]/', $password)) {
+            return 'Password must contain both alphabetic and numeric characters (PCI-DSS v4.0 Req 8.3.6).';
+        }
+        return null;
+    }
+
+    /**
+     * Check whether a candidate plaintext password matches any hash in password history (PCI-DSS Req 8.3.7).
+     *
+     * @param array<int, string> $historyHashes
+     */
+    public static function isPasswordInHistory(string $candidatePassword, array $historyHashes, Hasher $hasher): bool
+    {
+        foreach (array_slice($historyHashes, 0, self::PASSWORD_HISTORY_LIMIT) as $oldHash) {
+            if (is_string($oldHash) && $oldHash !== '' && $hasher->verify($candidatePassword, $oldHash)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Prepend the previous password hash and cap history to PASSWORD_HISTORY_LIMIT entries.
+     *
+     * @param array<int, string> $existingHistory
+     * @return array<int, string>
+     */
+    public static function appendPasswordHistory(array $existingHistory, ?string $previousHash): array
+    {
+        $history = array_values(array_filter($existingHistory, static fn($h): bool => is_string($h) && $h !== ''));
+        if ($previousHash !== null && $previousHash !== '') {
+            array_unshift($history, $previousHash);
+        }
+        return array_slice($history, 0, self::PASSWORD_HISTORY_LIMIT);
+    }
 
     public function __construct(?Database $db = null, ?Hasher $hasher = null, ?Crypto $crypto = null)
     {
@@ -205,6 +255,7 @@ class UserRepository
                 'username' => $username,
                 'display_preference' => $displayPreference,
                 'password_hash' => $passwordHash,
+                'password_history' => is_array($data['password_history'] ?? null) ? array_values($data['password_history']) : [],
                 'auth_provider' => $provider,
                 'provider_id' => $providerId,
                 'avatar_url' => $data['avatar_url'] ?? '',
@@ -471,6 +522,9 @@ class UserRepository
             'username' => (string)($u['username'] ?? ''),
             'display_preference' => in_array((string)($u['display_preference'] ?? 'name'), ['name', 'username'], true) ? (string)($u['display_preference'] ?? 'name') : 'name',
             'password_hash' => $u['password_hash'] ?? null,
+            'password_history' => is_array($u['password_history'] ?? null)
+                ? array_values($u['password_history'])
+                : (is_string($u['password_history'] ?? null) ? (json_decode($u['password_history'], true) ?: []) : []),
             'auth_provider' => (string)($u['auth_provider'] ?? 'email'),
             'provider_id' => $u['provider_id'] ?? null,
             'avatar_url' => (string)($u['avatar_url'] ?? ''),
@@ -496,6 +550,7 @@ class UserRepository
     {
         unset(
             $user['password_hash'],
+            $user['password_history'],
             $user['totp_secret'],
             $user['recovery_codes'],
             $user['last_used_timestep']
@@ -638,7 +693,7 @@ class UserRepository
         }
     }
 
-    private function deleteMailOverlay(string $userId): void
+    public function deleteMailOverlay(string $userId): void
     {
         $path = $this->mailOverlayPath();
         if (!is_file($path) || !is_writable($path)) {
@@ -687,31 +742,40 @@ class UserRepository
         return array_column($rows, 'name');
     }
 
-    private function resolveMfaCrypto(): ?Crypto
+    private function resolveValidatedAppKey(): string
+    {
+        $appKey = trim((string)Env::get('APP_KEY', ''));
+        if ($appKey === '' && PHP_SAPI === 'cli' && !Env::isLoaded()) {
+            $envFile = dirname(__DIR__, 2) . '/.env';
+            if (is_file($envFile)) {
+                Env::load($envFile);
+                $appKey = trim((string)Env::get('APP_KEY', ''));
+            }
+        }
+        $decoded = $appKey;
+        if (str_starts_with($appKey, 'base64:')) {
+            $raw = base64_decode(substr($appKey, 7), true);
+            $decoded = $raw === false ? '' : $raw;
+        }
+        if ($appKey === '' || $appKey === 'default_secret' || strlen($decoded) < 32) {
+            throw new RuntimeException('APP_KEY must be configured with at least 32 bytes (256 bits) for MFA cryptographic operations.');
+        }
+        return $appKey;
+    }
+
+    private function resolveMfaCrypto(): Crypto
     {
         if ($this->crypto !== null) {
             return $this->crypto;
         }
-        $appKey = trim((string)Env::get('APP_KEY', ''));
-        if ($appKey === '') {
-            return null;
-        }
-        try {
-            return Crypto::fromMasterKey($appKey, 'nexus-mfa-v1');
-        } catch (\Throwable) {
-            return null;
-        }
+        $appKey = $this->resolveValidatedAppKey();
+        return Crypto::fromMasterKey($appKey, 'nexus-mfa-v1');
     }
 
     private function getMfaHmacKey(): string
     {
-        $appKey = trim((string)Env::get('APP_KEY', ''));
-        if ($appKey !== '') {
-            try {
-                return Crypto::deriveSubkey($appKey, 'nexus-mfa-recovery-v1', 32);
-            } catch (\Throwable) {}
-        }
-        return hash('sha256', __FILE__ . '|recovery-fallback', true);
+        $appKey = $this->resolveValidatedAppKey();
+        return Crypto::deriveSubkey($appKey, 'nexus-mfa-recovery-v1', 32);
     }
 
     private function encryptTotpSecret(string $secret, string $userId): string
@@ -720,9 +784,6 @@ class UserRepository
             return $secret;
         }
         $crypto = $this->resolveMfaCrypto();
-        if ($crypto === null) {
-            return $secret;
-        }
         return 'enc:v1:' . $crypto->encrypt($secret, 'mfa:totp|' . $userId);
     }
 
@@ -732,9 +793,6 @@ class UserRepository
             return $stored;
         }
         $crypto = $this->resolveMfaCrypto();
-        if ($crypto === null) {
-            return null;
-        }
         try {
             return $crypto->decrypt(substr($stored, 7), 'mfa:totp|' . $userId);
         } catch (\Throwable) {

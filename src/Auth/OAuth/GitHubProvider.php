@@ -28,14 +28,14 @@ class GitHubProvider implements OAuthProviderInterface
             && (string)\Nexus\Core\Env::get('APP_ENV', 'development') !== 'production';
     }
 
-    public function getAuthorizationUrl(string $state): string
+    public function getAuthorizationUrl(string $state, ?string $codeChallenge = null, ?string $nonce = null): string
     {
         if ($this->isMock()) {
             return $this->config['redirect_uri'] . '?code=mock_github_code&state=' . rawurlencode($state);
         }
 
         if (empty($this->config['client_id'])) {
-            throw new RuntimeException("GitHub OAuth Client ID is not configured in .env. Please set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET.");
+            throw new RuntimeException("GitHub OAuth Client ID is not configured.");
         }
 
         $params = [
@@ -45,29 +45,38 @@ class GitHubProvider implements OAuthProviderInterface
             'state' => $state,
             'allow_signup' => 'true',
         ];
+        if ($codeChallenge !== null && $codeChallenge !== '') {
+            $params['code_challenge'] = $codeChallenge;
+            $params['code_challenge_method'] = 'S256';
+        }
 
         return ($this->config['authorize_url'] ?? 'https://github.com/login/oauth/authorize') . '?' . http_build_query($params);
     }
 
-    public function handleCallback(string $code): array
+    public function handleCallback(string $code, ?string $codeVerifier = null): array
     {
         if ($this->isMock() && $code === 'mock_github_code') {
             return $this->getMockUser();
         }
 
         if (empty($this->config['client_id']) || empty($this->config['client_secret'])) {
-            throw new RuntimeException("GitHub OAuth credentials missing in .env (GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET).");
+            throw new RuntimeException("GitHub OAuth credentials are not configured.");
         }
 
         // 1. Exchange code for access token
+        $tokenPayload = [
+            'client_id' => $this->config['client_id'],
+            'client_secret' => $this->config['client_secret'],
+            'code' => $code,
+            'redirect_uri' => $this->config['redirect_uri'],
+        ];
+        if ($codeVerifier !== null && $codeVerifier !== '') {
+            $tokenPayload['code_verifier'] = $codeVerifier;
+        }
+
         $tokenRes = $this->http->post(
             $this->config['token_url'] ?? 'https://github.com/login/oauth/access_token',
-            [
-                'client_id' => $this->config['client_id'],
-                'client_secret' => $this->config['client_secret'],
-                'code' => $code,
-                'redirect_uri' => $this->config['redirect_uri'],
-            ],
+            $tokenPayload,
             [
                 'Accept: application/json',
                 'Content-Type: application/json',
@@ -77,8 +86,8 @@ class GitHubProvider implements OAuthProviderInterface
 
         if ($tokenRes['status'] !== 200) {
             $errBody = json_decode($tokenRes['body'], true);
-            $errDesc = $errBody['error_description'] ?? $errBody['error'] ?? $tokenRes['body'];
-            throw new RuntimeException("GitHub OAuth token exchange failed with status {$tokenRes['status']}: {$errDesc}");
+            $errCode = is_array($errBody) && is_string($errBody['error'] ?? null) ? $errBody['error'] : 'token_exchange_failed';
+            throw new RuntimeException("GitHub OAuth token exchange failed (HTTP {$tokenRes['status']}, error={$errCode}).");
         }
 
         $tokenData = json_decode($tokenRes['body'], true);

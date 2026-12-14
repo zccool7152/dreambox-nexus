@@ -68,14 +68,25 @@ class TaskRepository
         }
 
         $assigneeId = isset($input['assignee_id']) && trim((string)$input['assignee_id']) !== '' ? trim((string)$input['assignee_id']) : null;
-        $sprintId = isset($input['sprint_id']) && trim((string)$input['sprint_id']) !== '' ? trim((string)$input['sprint_id']) : null;
+        $sprintId = isset($input['sprint_id']) && trim((string)$input['sprint_id']) !== '' && trim((string)$input['sprint_id']) !== 'backlog' ? trim((string)$input['sprint_id']) : null;
         $milestoneId = isset($input['milestone_id']) && trim((string)$input['milestone_id']) !== '' ? trim((string)$input['milestone_id']) : null;
+        $this->assertProjectScopedRefs($projectId, $sprintId, $milestoneId);
         $description = isset($input['description']) && trim((string)$input['description']) !== '' ? trim((string)$input['description']) : null;
         $acceptanceCriteria = isset($input['acceptance_criteria']) && trim((string)$input['acceptance_criteria']) !== '' ? trim((string)$input['acceptance_criteria']) : null;
         $storyPoints = isset($input['story_points']) && $input['story_points'] !== '' && $input['story_points'] !== null ? (int)$input['story_points'] : null;
         $dueDate = isset($input['due_date']) && trim((string)$input['due_date']) !== '' ? trim((string)$input['due_date']) : null;
         $labels = $this->normalizeLabels(is_array($input['labels'] ?? null) ? $input['labels'] : []);
         $metadata = $this->applySchedulingMetadata(is_array($input['metadata'] ?? null) ? $input['metadata'] : [], $input);
+        if (array_key_exists('git_branch', $input)) {
+            $gb = trim((string)($input['git_branch'] ?? ''));
+            if ($gb !== '') {
+                $metadata['git_branch'] = \Nexus\Git\GitUrlValidator::validateRef($gb);
+            } else {
+                unset($metadata['git_branch'], $metadata['git_branch_info']);
+            }
+        } elseif (isset($metadata['git_branch']) && trim((string)$metadata['git_branch']) !== '') {
+            $metadata['git_branch'] = \Nexus\Git\GitUrlValidator::validateRef((string)$metadata['git_branch']);
+        }
         $position = isset($input['position']) && is_numeric($input['position']) ? (int)$input['position'] : $this->nextPosition($projectId, $statusSlug);
 
         $seq = $this->nextTaskSequence($projectId);
@@ -294,7 +305,7 @@ class TaskRepository
      * @param array<string, mixed> $changes
      * @return array<string, mixed>
      */
-    public function update(string $id, array $changes, ?int $expectedVersion = null): array
+    public function update(string $id, array $changes, ?int $expectedVersion = null, bool $allowVettingTransition = false): array
     {
         $existing = $this->findById($id);
         if ($existing === null) {
@@ -305,6 +316,25 @@ class TaskRepository
         if ($expectedVersion !== null && $expectedVersion !== $currentVersion) {
             throw new RuntimeException(
                 "Optimistic concurrency conflict: expected version {$expectedVersion}, current version is {$currentVersion}.",
+                409
+            );
+        }
+
+        // Centralized Vetting Lock Guard: unvetted tickets cannot leave the Vetting Queue
+        // or clear pending vetting_status unless explicitly authorized via $allowVettingTransition.
+        $isCurrentlyVetting = (($existing['status_slug'] ?? '') === 'vetting')
+            || (($existing['metadata']['vetting_status'] ?? '') === 'pending');
+        $targetStatusForLock = array_key_exists('status_slug', $changes)
+            ? strtolower(trim((string)$changes['status_slug']))
+            : (string)$existing['status_slug'];
+        $targetMetaForLock = array_key_exists('metadata', $changes) && is_array($changes['metadata'])
+            ? $changes['metadata']
+            : (array)($existing['metadata'] ?? []);
+        $clearsPendingVetting = (($existing['metadata']['vetting_status'] ?? '') === 'pending')
+            && (($targetMetaForLock['vetting_status'] ?? '') !== 'pending');
+        if (!$allowVettingTransition && $isCurrentlyVetting && ($targetStatusForLock !== 'vetting' || $clearsPendingVetting)) {
+            throw new RuntimeException(
+                'Work item is locked in the Vetting Queue and must be approved by an Admin or Project Owner before moving forward.',
                 409
             );
         }
@@ -371,6 +401,7 @@ class TaskRepository
         $milestoneId = array_key_exists('milestone_id', $changes)
             ? ($changes['milestone_id'] !== null && trim((string)$changes['milestone_id']) !== '' ? trim((string)$changes['milestone_id']) : null)
             : ($existing['milestone_id'] ?? null);
+        $this->assertProjectScopedRefs((string)$existing['project_id'], $sprintId, $milestoneId);
         $assigneeId = array_key_exists('assignee_id', $changes)
             ? ($changes['assignee_id'] !== null && trim((string)$changes['assignee_id']) !== '' ? trim((string)$changes['assignee_id']) : null)
             : $existing['assignee_id'];
@@ -390,10 +421,12 @@ class TaskRepository
         if (array_key_exists('git_branch', $changes)) {
             $gb = trim((string)($changes['git_branch'] ?? ''));
             if ($gb !== '') {
-                $metadata['git_branch'] = $gb;
+                $metadata['git_branch'] = \Nexus\Git\GitUrlValidator::validateRef($gb);
             } else {
                 unset($metadata['git_branch'], $metadata['git_branch_info']);
             }
+        } elseif (isset($metadata['git_branch']) && trim((string)$metadata['git_branch']) !== '') {
+            $metadata['git_branch'] = \Nexus\Git\GitUrlValidator::validateRef((string)$metadata['git_branch']);
         }
         if (array_key_exists('git_branch_info', $changes)) {
             if (is_array($changes['git_branch_info'])) {
@@ -1133,6 +1166,29 @@ class TaskRepository
             $metadata['is_milestone'] = filter_var($input['is_milestone'], FILTER_VALIDATE_BOOLEAN);
         }
         return $metadata;
+    }
+
+    /**
+     * Reject cross-project sprint_id or milestone_id references when the target record exists in another project.
+     */
+    private function assertProjectScopedRefs(string $projectId, ?string $sprintId, ?string $milestoneId): void
+    {
+        if ($sprintId === null && $milestoneId === null) {
+            return;
+        }
+        $sprintRepo = new SprintRepository($this->db, $this->storeDir);
+        if ($sprintId !== null) {
+            $sprint = $sprintRepo->findSprintById($sprintId);
+            if ($sprint !== null && (string)($sprint['project_id'] ?? '') !== $projectId) {
+                throw new InvalidArgumentException('Sprint does not belong to this project.', 422);
+            }
+        }
+        if ($milestoneId !== null) {
+            $milestone = $sprintRepo->findMilestoneById($milestoneId);
+            if ($milestone !== null && (string)($milestone['project_id'] ?? '') !== $projectId) {
+                throw new InvalidArgumentException('Milestone does not belong to this project.', 422);
+            }
+        }
     }
 
     /**

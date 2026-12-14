@@ -357,8 +357,9 @@ class ConsoleKernel
     {
         $downDir = $this->basePath . '/storage/framework';
         if (!is_dir($downDir)) {
-            mkdir($downDir, 0750, true);
+            mkdir($downDir, 0700, true);
         }
+        @chmod($downDir, 0700);
 
         $token = $secret ?: bin2hex(random_bytes(16));
         $appKey = (string)\Nexus\Core\Env::get('APP_KEY', '');
@@ -370,7 +371,7 @@ class ConsoleKernel
 
         $downFile = $downDir . '/down';
         file_put_contents($downFile, json_encode($data, JSON_PRETTY_PRINT), LOCK_EX);
-        @chmod($downFile, 0644);
+        @chmod($downFile, 0600);
         echo "\033[0;33mApplication is now in maintenance mode.\033[0m\n";
         echo "Bypass Secret Cookie: \033[1;37mnexus_maintenance_bypass={$token}\033[0m\n";
         return 0;

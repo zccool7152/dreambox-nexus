@@ -317,6 +317,11 @@ try {
         'file:///etc/passwd' => 'file:// scheme',
         "https://github.com/org/repo\n--evil" => 'newline injection',
         "https://github.com/org/repo\0.git" => 'null-byte injection',
+        'http://127.0.0.1/internal/repo.git' => 'loopback SSRF IP',
+        'https://169.254.169.254/latest/meta-data' => 'cloud metadata SSRF IP',
+        'ssh://10.0.0.5/org/repo.git' => 'RFC1918 private SSRF IP',
+        'https://localhost/org/repo.git' => 'localhost domain SSRF',
+        'git@-evil.example:org/repo.git' => 'leading-hyphen SCP host',
     ];
     foreach ($unsafeUrls as $badUrl => $desc) {
         $rejected = false;
@@ -328,9 +333,31 @@ try {
         $assert("GitUrlValidator rejects unsafe URL ({$desc})", $rejected);
     }
 
-    // Also confirm GenericGitProvider::verifyConnection rejects unsafe test_url cleanly
+    // Confirm local path is rejected when allowLocalPaths=false or outside allowedLocalRoots
+    $localDisabledRejected = false;
+    try {
+        GitUrlValidator::validateCloneUrl($baseDir, false);
+    } catch (\InvalidArgumentException) {
+        $localDisabledRejected = true;
+    }
+    $assert('GitUrlValidator rejects local path when allowLocalPaths is disabled', $localDisabledRejected);
+
+    $localOutsideRootRejected = false;
+    try {
+        GitUrlValidator::validateCloneUrl($baseDir, true, [sys_get_temp_dir()]);
+    } catch (\InvalidArgumentException) {
+        $localOutsideRootRejected = true;
+    }
+    $assert('GitUrlValidator rejects local path outside configured allowedLocalRoots', $localOutsideRootRejected);
+
+    // Also confirm GenericGitProvider::verifyConnection rejects unsafe or cross-origin test_url cleanly
     $badProbe = $genericProvider->verifyConnection(['test_url' => 'ext::sh -c id']);
     $assert('GenericGitProvider::verifyConnection rejects ext:: test_url', $badProbe['ok'] === false);
+    $crossOriginProbe = $genericProvider->verifyConnection([
+        'base_url' => 'https://gitlab.com',
+        'test_url' => 'https://attacker.example/repo.git',
+    ]);
+    $assert('GenericGitProvider::verifyConnection rejects cross-origin test_url', $crossOriginProbe['ok'] === false);
 
     // ── 4. GitMirrorService: End-to-End Local Git Repo Mirror & Inspection ───
     echo "\n\033[1;37m[4] GitMirrorService (Live Temp Git Repo Sync & Inspection)\033[0m\n";
@@ -499,8 +526,55 @@ try {
         && isset($noCsrfBody['meta']['trace_id'], $noCsrfBody['meta']['timestamp'], $noCsrfBody['message'])
     );
 
-    // Bearer-authenticated user -> 201 on POST /api/v1/git/repositories + sync + inspect
+    // Non-owner User B blocked from verifying User A's workspace connection (F-03)
+    $fakeAuth->stubUser = ['id' => 'usr_bravo_02', 'roles' => ['Developer'], 'guard' => 'bearer'];
+    $unauthVerifyRes = $controller->verifyConnection(
+        new Request('POST', '/api/v1/git/connections/' . $wsConn['id'] . '/verify', [], [], [
+            'test_url' => 'https://attacker.example/steal.git',
+        ]),
+        $wsConn['id']
+    );
+    $assert('Non-owner User B gets 403 verifying User A workspace connection (F-03)', $unauthVerifyRes->getStatusCode() === 403);
+
+    // Owner blocked from passing cross-origin test_url to verifyConnection (F-03)
     $fakeAuth->stubUser = ['id' => 'usr_alpha_01', 'roles' => ['Developer'], 'guard' => 'bearer'];
+    $crossOriginVerifyRes = $controller->verifyConnection(
+        new Request('POST', '/api/v1/git/connections/' . $wsConn['id'] . '/verify', [], [], [
+            'test_url' => 'https://attacker.example/steal.git',
+        ]),
+        $wsConn['id']
+    );
+    $assert('Owner gets 422 when verifyConnection test_url mismatches connection base_url (F-03)', $crossOriginVerifyRes->getStatusCode() === 422);
+
+    // Linking a workspace connection to mismatched host or mismatched provider is rejected (F-03)
+    $fakeAuth->stubUser = ['id' => 'usr_bravo_02', 'roles' => ['Developer'], 'guard' => 'bearer'];
+    $mismatchHostRepoRes = $controller->createRepository(new Request('POST', '/api/v1/git/repositories', [], [], [
+        'connection_id' => $wsConn['id'],
+        'remote_url' => 'https://github.com/org/repo.git',
+        'provider' => 'gitlab',
+    ]));
+    $mismatchProvRepoRes = $controller->createRepository(new Request('POST', '/api/v1/git/repositories', [], [], [
+        'connection_id' => $wsConn['id'],
+        'remote_url' => 'https://gitlab.com/org/repo.git',
+        'provider' => 'generic',
+    ]));
+    $assert(
+        'createRepository rejects mismatched connection host or provider override (F-03)',
+        $mismatchHostRepoRes->getStatusCode() === 422 && $mismatchProvRepoRes->getStatusCode() === 422
+    );
+
+    // Non-admin Developer blocked from mirroring local filesystem paths (F-04)
+    $fakeAuth->stubUser = ['id' => 'usr_alpha_01', 'roles' => ['Developer'], 'guard' => 'bearer'];
+    $nonAdminLocalRes = $controller->createRepository(new Request('POST', '/api/v1/git/repositories', [], [], [
+        'remote_url' => $tmpOriginDir,
+        'name' => 'non-admin-local-attempt',
+        'provider' => 'generic',
+        'visibility' => 'private',
+    ]));
+    $assert('Non-admin Developer blocked from creating local-path Git repository (F-04)', $nonAdminLocalRes->getStatusCode() === 422);
+
+    // Bearer-authenticated SystemAdmin -> 201 on POST /api/v1/git/repositories (allowlisted local path) + sync + inspect
+    $fakeAuth->stubUser = ['id' => 'usr_alpha_01', 'roles' => ['SuperAdmin'], 'guard' => 'bearer'];
     $createRepoReq = new Request('POST', '/api/v1/git/repositories', [], [], [
         'remote_url' => $tmpOriginDir,
         'name' => 'qa-controller-repo',
@@ -526,7 +600,7 @@ try {
     $assert('Private repository IDOR blocked via controller (User B gets 404)', $idorRes->getStatusCode() === 404);
 
     // Reorder repositories (401, 419, 422, and 200 persistence)
-    $fakeAuth->stubUser = ['id' => 'usr_alpha_01', 'roles' => ['Developer'], 'guard' => 'bearer'];
+    $fakeAuth->stubUser = ['id' => 'usr_alpha_01', 'roles' => ['SuperAdmin'], 'guard' => 'bearer'];
     $secondRepoRes = $controller->createRepository(new Request('POST', '/api/v1/git/repositories', [], [], [
         'remote_url' => $tmpOriginDir,
         'name' => 'qa-controller-repo-two',
@@ -691,6 +765,54 @@ try {
     } finally {
         $rmTree($tmpPmDir);
         $rmTree($tmpBareRemoteDir);
+    }
+
+    // ── 9. F-24 Regression: Leading-Dash Remote Default Branch Argument Injection Defense ──
+    echo "\n\033[1;37m[9] F-24 Regression (Leading-Dash Remote Default Branch Defense)\033[0m\n";
+    $tmpEvilOriginDir = sys_get_temp_dir() . '/nexus_git_f24_origin_' . bin2hex(random_bytes(6));
+    $evilOutputProbe = sys_get_temp_dir() . '/nexus_git_f24_probe_' . bin2hex(random_bytes(6)) . '.txt';
+    $evilBranchName = '--output=' . $evilOutputProbe;
+    try {
+        mkdir($tmpEvilOriginDir, 0700, true);
+        $runLocalGit(['init', '-b', 'main'], $tmpEvilOriginDir);
+        $runLocalGit(['config', 'user.name', 'Nexus QA'], $tmpEvilOriginDir);
+        $runLocalGit(['config', 'user.email', 'qa@nexus.local'], $tmpEvilOriginDir);
+        file_put_contents($tmpEvilOriginDir . '/README.md', "F-24 regression test\n");
+        $runLocalGit(['add', 'README.md'], $tmpEvilOriginDir);
+        $runLocalGit(['commit', '-m', 'F-24 initial commit'], $tmpEvilOriginDir);
+        $evilHeadSha = $runLocalGit(['rev-parse', 'HEAD'], $tmpEvilOriginDir);
+
+        // Create a leading-dash branch name as the sole branch and point HEAD to it
+        $runLocalGit(['update-ref', 'refs/heads/' . $evilBranchName, $evilHeadSha], $tmpEvilOriginDir);
+        $runLocalGit(['symbolic-ref', 'HEAD', 'refs/heads/' . $evilBranchName], $tmpEvilOriginDir);
+        $runLocalGit(['update-ref', '-d', 'refs/heads/main'], $tmpEvilOriginDir);
+
+        $evilSync = $mirrorService->syncMirror('grepo_f24_evil_01', $tmpEvilOriginDir);
+        $assert(
+            'syncMirror() rejects leading-dash remote default branch and never executes --output flag',
+            $evilSync['default_branch'] === null
+            && $evilSync['head_commit_sha'] === $evilHeadSha
+            && !file_exists($evilOutputProbe)
+        );
+
+        $evilCommits = $mirrorService->getCommits('grepo_f24_evil_01', null, 5);
+        $assert(
+            'getCommits() safely falls back to HEAD without creating --output target file',
+            count($evilCommits) === 1
+            && $evilCommits[0]['sha'] === $evilHeadSha
+            && !file_exists($evilOutputProbe)
+        );
+
+        $explicitDashRejected = false;
+        try {
+            $mirrorService->getCommits('grepo_f24_evil_01', $evilBranchName, 5);
+        } catch (\InvalidArgumentException) {
+            $explicitDashRejected = true;
+        }
+        $assert('getCommits() rejects explicit leading-dash ref argument', $explicitDashRejected && !file_exists($evilOutputProbe));
+    } finally {
+        $rmTree($tmpEvilOriginDir);
+        @unlink($evilOutputProbe);
     }
 } finally {
     $rmTree($tmpOriginDir);

@@ -23,6 +23,8 @@ use Nexus\Crypto\Hasher;
 use Nexus\Database\Database;
 use Nexus\Events\AuditLogger;
 use Nexus\Pm\AgentRepository;
+use Nexus\Pm\ApprovalService;
+use Nexus\Pm\GovernanceRepository;
 use Nexus\Pm\ProjectRepository;
 use Nexus\Pm\TaskController;
 use Nexus\Pm\TaskLeaseService;
@@ -226,7 +228,63 @@ $assert(
         && ($adminStored['metadata']['vetting_status'] ?? '') === 'pending'
 );
 
-// 10. View & JS CSP / XSS invariants
+// 10. F-12 Security Regression Tests: Centralized Vetting Lock in TaskRepository, Bulk Update & ApprovalService
+$repoBypassCode = 0;
+try {
+    $taskRepo->update($adminIssueId, ['status_slug' => 'todo']);
+} catch (\RuntimeException $e) {
+    $repoBypassCode = $e->getCode();
+}
+$metaBypassCode = 0;
+try {
+    $taskRepo->update($adminIssueId, ['metadata' => ['vetting_status' => 'approved']]);
+} catch (\RuntimeException $e) {
+    $metaBypassCode = $e->getCode();
+}
+$assert(
+    'F-12: TaskRepository::update() centrally blocks unvetted status & metadata.vetting_status bypasses (409)',
+    $repoBypassCode === 409 && $metaBypassCode === 409
+);
+
+$fakeAuth->stubUser = $adminUser;
+$bulkRes = $controller->bulkUpdate($makeReq('POST', '/api/v1/pm/projects/' . $project['id'] . '/tasks/bulk', [
+    'task_ids' => [$adminIssueId],
+    'changes' => ['status_slug' => 'todo'],
+]), $project['id']);
+$bulkBody = json_decode($bulkRes->getBody(), true)['data'] ?? [];
+$stillVettingAfterBulk = $taskRepo->findById($adminIssueId);
+$assert(
+    'F-12: bulkUpdate cannot move locked vetting ticket out of vetting queue',
+    $bulkRes->getStatusCode() === 200
+        && (int)($bulkBody['updated_count'] ?? -1) === 0
+        && (int)($bulkBody['failed_count'] ?? 0) === 1
+        && ($stillVettingAfterBulk['status_slug'] ?? '') === 'vetting'
+);
+
+$govRepo = new GovernanceRepository($db, $tmpDir);
+$approvalService = new ApprovalService($govRepo, $taskRepo, $projectRepo);
+$projectRepo->upsertMember($project['id'], 'usr_plain_member', 'member', 'human', $adminUser['id']);
+$vetApproval = $approvalService->requestApproval(
+    $project,
+    $stillVettingAfterBulk,
+    ['id' => 'agt_requester_1', 'is_agent' => true],
+    'status_transition',
+    'Try moving vetting ticket to todo',
+    ['status_slug' => 'todo']
+);
+$memberApproveCode = 0;
+try {
+    $approvalService->approve((string)$vetApproval['id'], ['id' => 'usr_plain_member', 'roles' => ['Developer']]);
+} catch (\RuntimeException $e) {
+    $memberApproveCode = $e->getCode();
+}
+$stillVettingAfterApr = $taskRepo->findById($adminIssueId);
+$assert(
+    'F-12: ApprovalService::approve() blocks non-owner/non-admin member from approving vetting transition (403)',
+    $memberApproveCode === 403 && ($stillVettingAfterApr['status_slug'] ?? '') === 'vetting'
+);
+
+// 11. View & JS CSP / XSS invariants
 $issuesView = (string)file_get_contents($baseDir . '/resources/views/pm/issues.php');
 $issuesJs = (string)file_get_contents($baseDir . '/js/pm-issues.js');
 $assert(

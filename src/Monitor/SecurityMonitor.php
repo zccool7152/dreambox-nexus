@@ -69,7 +69,7 @@ class SecurityMonitor
         // Read recent CSP violation count safely from tail bytes without loading large logs into memory
         $cspFile = $this->storagePath . '/logs/csp_violations.log';
         $recentCspViolations = [];
-        if (is_file($cspFile) && is_readable($cspFile)) {
+        if (is_file($cspFile) && !is_link($cspFile) && is_readable($cspFile)) {
             $fp = @fopen($cspFile, 'rb');
             if ($fp !== false) {
                 $size = filesize($cspFile);

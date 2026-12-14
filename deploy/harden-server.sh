@@ -169,7 +169,7 @@ FPM_HARDENING_INI="${PHP_FPM_DIR}/conf.d/99-dreambox-nexus-hardening.ini"
 cat <<'INI' > "${FPM_HARDENING_INI}"
 ; Dreambox Nexus PHP-FPM Security Hardening
 cgi.fix_pathinfo = 0
-disable_functions = exec,shell_exec,system,passthru,proc_open,popen
+disable_functions = exec,shell_exec,system,passthru,proc_open,popen,pcntl_exec,dl
 expose_php = Off
 display_errors = Off
 display_startup_errors = Off
@@ -200,8 +200,8 @@ if [[ -f "${APP_DIR}/.env" ]]; then
 fi
 
 if [[ -d "${APP_DIR}/storage/logs" ]]; then
-    chown "${OWNER_USER}:www-data" "${APP_DIR}/storage/logs"
-    chmod 0770 "${APP_DIR}/storage/logs"
+    chown -R "${OWNER_USER}:www-data" "${APP_DIR}/storage/logs"
+    chmod 0750 "${APP_DIR}/storage/logs"
     for f in nexus.log audit_chain.json audit_chain.json.lock; do
         if [[ -e "${APP_DIR}/storage/logs/${f}" ]]; then
             chown "${OWNER_USER}:www-data" "${APP_DIR}/storage/logs/${f}"
@@ -211,11 +211,25 @@ if [[ -d "${APP_DIR}/storage/logs" ]]; then
 fi
 
 if [[ -d "${APP_DIR}/storage/app/private" ]]; then
-    chown "${OWNER_USER}:www-data" "${APP_DIR}/storage/app/private"
-    chmod 0770 "${APP_DIR}/storage/app/private"
+    chown -R "${OWNER_USER}:www-data" "${APP_DIR}/storage/app/private"
+    find "${APP_DIR}/storage/app/private" -type d -exec chmod 0750 {} +
+    find "${APP_DIR}/storage/app/private" -type f -exec chmod 0640 {} +
+fi
+
+if [[ -d "${APP_DIR}/storage/cache" ]]; then
+    chown -R "${OWNER_USER}:www-data" "${APP_DIR}/storage/cache"
+    find "${APP_DIR}/storage/cache" -type d -exec chmod 0750 {} +
+    find "${APP_DIR}/storage/cache" -type f -exec chmod 0640 {} +
+fi
+
+if [[ -d "${APP_DIR}/storage/framework" ]]; then
+    chown -R "${OWNER_USER}:www-data" "${APP_DIR}/storage/framework"
+    find "${APP_DIR}/storage/framework" -type d -exec chmod 0700 {} +
+    find "${APP_DIR}/storage/framework" -type f -exec chmod 0600 {} +
 fi
 
 if [[ -d "${APP_DIR}/storage/sessions" ]]; then
+    chown -R "${OWNER_USER}:www-data" "${APP_DIR}/storage/sessions"
     chmod 0700 "${APP_DIR}/storage/sessions"
 fi
 echo "[OK] Filesystem and secret permissions tightened."

@@ -85,10 +85,18 @@ class Cache
         $file = $this->getFilePath($key);
         $dir = dirname($file);
         if (!is_dir($dir)) {
-            mkdir($dir, 0750, true);
+            mkdir($dir, 0700, true);
+        }
+        @chmod($dir, 0700);
+        if (is_link($file)) {
+            return false;
         }
 
-        return file_put_contents($file, json_encode(['val' => $serialized, 'exp' => $exp]), LOCK_EX) !== false;
+        $written = file_put_contents($file, json_encode(['val' => $serialized, 'exp' => $exp]), LOCK_EX) !== false;
+        if ($written) {
+            @chmod($file, 0600);
+        }
+        return $written;
     }
 
     public function has(string $key): bool

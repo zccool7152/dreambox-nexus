@@ -119,9 +119,10 @@ class ViewsAndTemplatesRepository
     }
 
     /**
+     * @param array<int, string>|null $accessibleProjectIds When provided, shared views scoped to a project_id are only returned if that project_id is in this list.
      * @return array<int, array<string, mixed>>
      */
-    public function listSavedViewsForUser(string $userId, ?string $projectId = null): array
+    public function listSavedViewsForUser(string $userId, ?string $projectId = null, ?array $accessibleProjectIds = null): array
     {
         if ($this->useMongo()) {
             $docs = $this->db->mongoFind('pm_saved_views', []);
@@ -137,8 +138,14 @@ class ViewsAndTemplatesRepository
 
         $out = [];
         foreach ($all as $v) {
-            if (($v['owner_id'] ?? '') !== $userId && empty($v['is_shared'])) {
+            $isOwner = ($v['owner_id'] ?? '') === $userId;
+            if (!$isOwner && empty($v['is_shared'])) {
                 continue;
+            }
+            if (!$isOwner && $accessibleProjectIds !== null && !empty($v['project_id'])) {
+                if (!in_array((string)$v['project_id'], $accessibleProjectIds, true)) {
+                    continue;
+                }
             }
             if ($projectId !== null && $projectId !== '' && ($v['project_id'] ?? null) !== $projectId) {
                 continue;

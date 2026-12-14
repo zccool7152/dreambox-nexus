@@ -21,6 +21,11 @@ class CollaborationRepository
         $this->storeDir = rtrim($storeDir ?? (dirname(__DIR__, 2) . '/storage/app/private/pm'), '/\\');
     }
 
+    public function getDatabase(): ?Database
+    {
+        return $this->db;
+    }
+
     // ── Comments ─────────────────────────────────────────────────────────────
 
     /**

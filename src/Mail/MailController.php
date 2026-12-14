@@ -30,6 +30,8 @@ use RuntimeException;
  */
 class MailController
 {
+    private const ALLOWED_MAIL_PORTS = [25, 465, 587, 110, 143, 993, 995];
+
     private Auth $auth;
     private UserRepository $userRepo;
     private RoleManager $roleMgr;
@@ -425,7 +427,9 @@ class MailController
         if ($recipientMailbox === null) {
             try {
                 if ($externalAccount !== null) {
-                    $this->validateExternalHost((string)$externalAccount['smtp_host'], $user);
+                    $smtpPort = (int)($externalAccount['smtp_port'] ?? 587);
+                    $this->validateExternalPort($smtpPort, $user, 'SMTP');
+                    $externalAccount['smtp_resolved_ip'] = $this->validateExternalHost((string)$externalAccount['smtp_host'], $user);
                     $smtpDispatched = Mailer::sendViaAccount($externalAccount, $to, $subject, $scan['sanitized_html'], $bodyText);
                     if (!$smtpDispatched) {
                         $smtpError = 'External SMTP server rejected or failed TLS/AUTH handshake.';
@@ -732,8 +736,10 @@ class MailController
                 $msgId = (string)($jailMeta['message_id'] ?? '');
                 $message = $msgId !== '' ? $this->mailRepo->getMessage((string)$user['id'], $msgId) : null;
                 if ($message !== null) {
+                    $msgFrom = (string)($message['from_address'] ?? '');
+                    $matchesTrusted = $this->mailRepo->isSenderTrusted((string)$user['id'], $msgFrom) !== null;
                     $authVerified = $this->mailRepo->isMessageSenderVerified($message);
-                    if ($authVerified) {
+                    if ($matchesTrusted && $authVerified) {
                         $trustedActiveForCurrent = true;
                         $updatedScan = $this->buildBaselineScanFromJail($jailMeta, $message);
                         $loaded = $this->jail->loadRemoteImages((string)$user['id'], $jailId, $message, $updatedScan, $this->scanner);
@@ -743,7 +749,7 @@ class MailController
                             $infectedImgCount = $loaded['infected_image_count'];
                         }
                         $remainingBlocked = MailJail::extractBlockedImageUrls((string)($updatedScan['sanitized_html'] ?? ''));
-                    } else {
+                    } elseif ($matchesTrusted && !$authVerified) {
                         $trustedSpoofBlocked = true;
                         $remainingBlocked = MailJail::extractBlockedImageUrls((string)($jailMeta['sandbox_html'] ?? ''));
                     }
@@ -1066,11 +1072,16 @@ class MailController
         $payload = $request->getBody();
 
         $smtpHost = trim((string)($payload['smtp_host'] ?? ''));
+        $smtpPort = (int)($payload['smtp_port'] ?? 587);
+        $incomingProto = strtolower(trim((string)($payload['incoming_protocol'] ?? 'imap')));
         $incomingHost = trim((string)($payload['incoming_host'] ?? ''));
+        $incomingPort = (int)($payload['incoming_port'] ?? ($incomingProto === 'pop3' ? 995 : 993));
         $existingId = trim((string)($payload['id'] ?? ''));
         $isUpdate = $existingId !== '' && $this->mailRepo->getAccountById((string)$user['id'], $existingId) !== null;
 
         try {
+            $this->validateExternalPort($smtpPort, $user, 'SMTP');
+            $this->validateExternalPort($incomingPort, $user, 'Incoming mail');
             $this->validateExternalHost($smtpHost, $user);
             $this->validateExternalHost($incomingHost, $user);
 
@@ -1190,12 +1201,15 @@ class MailController
         }
 
         try {
-            $this->validateExternalHost((string)$account['smtp_host'], $user);
-            $this->validateExternalHost((string)$account['incoming_host'], $user);
+            $this->validateExternalPort((int)($account['smtp_port'] ?? 587), $user, 'SMTP');
+            $this->validateExternalPort((int)($account['incoming_port'] ?? 993), $user, 'Incoming mail');
+            $smtpPinnedIp = $this->validateExternalHost((string)$account['smtp_host'], $user);
+            $incomingPinnedIp = $this->validateExternalHost((string)$account['incoming_host'], $user);
         } catch (InvalidArgumentException $e) {
             return Response::error($e->getMessage(), 422, 'SSRF_BLOCKED');
         }
 
+        $account['smtp_resolved_ip'] = $smtpPinnedIp;
         $allowSelfSigned = !empty($account['allow_self_signed']);
         $smtpResult = Mailer::testSmtpConnection($account);
 
@@ -1208,7 +1222,8 @@ class MailController
                 (string)$account['incoming_username'],
                 (string)$account['incoming_password'],
                 4.0,
-                $allowSelfSigned
+                $allowSelfSigned,
+                $incomingPinnedIp
             );
             $incomingResult = $popClient->testConnection();
         } else {
@@ -1219,20 +1234,34 @@ class MailController
                 (string)$account['incoming_username'],
                 (string)$account['incoming_password'],
                 4.0,
-                $allowSelfSigned
+                $allowSelfSigned,
+                $incomingPinnedIp
             );
             $incomingResult = $imapClient->testConnection();
         }
 
-        $allOk = $smtpResult['success'] && $incomingResult['success'];
+        $safeSmtp = [
+            'success' => !empty($smtpResult['success']),
+            'message' => !empty($smtpResult['success'])
+                ? 'SMTP connection and authentication successful.'
+                : 'SMTP connection or authentication failed.',
+        ];
+        $safeIncoming = [
+            'success' => !empty($incomingResult['success']),
+            'message' => !empty($incomingResult['success'])
+                ? strtoupper($incomingProto === 'pop3' ? 'POP3' : 'IMAP') . ' connection and authentication successful.'
+                : 'Incoming mail connection or authentication failed.',
+        ];
+
+        $allOk = $safeSmtp['success'] && $safeIncoming['success'];
         $status = $allOk ? 200 : 422;
         $message = $allOk
             ? 'SMTP and incoming mail connections verified successfully.'
-            : 'Connectivity test failed: ' . (!$smtpResult['success'] ? 'SMTP: ' . $smtpResult['message'] . '; ' : '') . (!$incomingResult['success'] ? 'Incoming: ' . $incomingResult['message'] : '');
+            : 'Connectivity test failed: ' . (!$safeSmtp['success'] ? 'SMTP failed; ' : '') . (!$safeIncoming['success'] ? 'Incoming mail failed.' : '');
 
         return Response::json([
-            'smtp' => $smtpResult,
-            'incoming' => $incomingResult,
+            'smtp' => $safeSmtp,
+            'incoming' => $safeIncoming,
             'status' => $allOk ? 'success' : 'failed',
         ], $status, $message);
     }
@@ -1263,7 +1292,8 @@ class MailController
         }
 
         try {
-            $this->validateExternalHost((string)$account['incoming_host'], $user);
+            $this->validateExternalPort((int)($account['incoming_port'] ?? 993), $user, 'Incoming mail');
+            $incomingPinnedIp = $this->validateExternalHost((string)$account['incoming_host'], $user);
         } catch (InvalidArgumentException $e) {
             return Response::error($e->getMessage(), 422, 'SSRF_BLOCKED');
         }
@@ -1282,7 +1312,8 @@ class MailController
                     (string)$account['incoming_username'],
                     (string)$account['incoming_password'],
                     4.0,
-                    $allowSelfSigned
+                    $allowSelfSigned,
+                    $incomingPinnedIp
                 );
                 $client->connect();
                 $msgIds = $client->listMessages();
@@ -1306,7 +1337,8 @@ class MailController
                     (string)$account['incoming_username'],
                     (string)$account['incoming_password'],
                     4.0,
-                    $allowSelfSigned
+                    $allowSelfSigned,
+                    $incomingPinnedIp
                 );
                 if (function_exists('set_time_limit')) {
                     @set_time_limit(120);
@@ -1449,50 +1481,93 @@ class MailController
         return true;
     }
 
-    private function validateExternalHost(string $host, array $user): void
+    private function isSuperAdmin(array $user): bool
     {
-        $host = trim($host);
-        if ($host === '') {
-            throw new InvalidArgumentException('Host cannot be empty.');
-        }
-
-        // Allow localhost/private IPs if user holds SuperAdmin role
         $roles = array_map('strval', (array)($user['roles'] ?? []));
-        $isSuperAdmin = !empty($user['is_superadmin'])
+        return !empty($user['is_superadmin'])
             || ($user['role'] ?? '') === 'SuperAdmin'
             || in_array('SuperAdmin', $roles, true);
-        if ($isSuperAdmin) {
+    }
+
+    private function validateExternalPort(int $port, array $user, string $label): void
+    {
+        if ($port < 1 || $port > 65535) {
+            throw new InvalidArgumentException("{$label} port must be between 1 and 65535.");
+        }
+        if ($this->isSuperAdmin($user)) {
             return;
+        }
+        if (!in_array($port, self::ALLOWED_MAIL_PORTS, true)) {
+            throw new InvalidArgumentException(
+                "{$label} port {$port} is not permitted. Only standard mail ports (" . implode(', ', self::ALLOWED_MAIL_PORTS) . ') are allowed.'
+            );
+        }
+    }
+
+    /**
+     * Validate an external mail host against SSRF (failing closed on empty DNS)
+     * and return the validated IP to pin socket connections against DNS rebinding.
+     */
+    private function validateExternalHost(string $host, array $user): string
+    {
+        $host = trim($host);
+        if ($host === '' || preg_match('/[\x00-\x1F\x7F\s\/\\\\]/', $host) === 1) {
+            throw new InvalidArgumentException('Host cannot be empty or contain invalid characters.');
         }
 
         $bareHost = trim($host, '[]');
-        $ipsToCheck = filter_var($bareHost, FILTER_VALIDATE_IP) ? [$bareHost] : [];
 
-        $hostsIps = @gethostbynamel($bareHost);
-        if (is_array($hostsIps)) {
-            foreach ($hostsIps as $ip) {
-                $ipsToCheck[] = $ip;
-            }
+        // Allow localhost/private IPs if user holds SuperAdmin role
+        if ($this->isSuperAdmin($user)) {
+            return $bareHost;
         }
 
-        foreach ([DNS_A, DNS_AAAA] as $recordType) {
-            $resolvedIps = @dns_get_record($bareHost, $recordType);
-            if (is_array($resolvedIps)) {
-                foreach ($resolvedIps as $rec) {
-                    $ip = $rec['ip'] ?? $rec['ipv6'] ?? null;
-                    if (is_string($ip) && $ip !== '') {
-                        $ipsToCheck[] = $ip;
+        $lowerHost = strtolower($bareHost);
+        if (
+            in_array($lowerHost, ['localhost', 'ip6-localhost', 'ip6-loopback', 'metadata.google.internal', 'metadata.goog'], true)
+            || str_ends_with($lowerHost, '.localhost')
+            || str_ends_with($lowerHost, '.local')
+            || str_ends_with($lowerHost, '.internal')
+        ) {
+            throw new InvalidArgumentException("Host '{$host}' resolves to protected internal IP. Only SuperAdmins may configure private relay endpoints.");
+        }
+
+        $ipsToCheck = filter_var($bareHost, FILTER_VALIDATE_IP) ? [$bareHost] : [];
+
+        if ($ipsToCheck === []) {
+            $hostsIps = @gethostbynamel($bareHost);
+            if (is_array($hostsIps)) {
+                foreach ($hostsIps as $ip) {
+                    $ipsToCheck[] = $ip;
+                }
+            }
+
+            foreach ([DNS_A, DNS_AAAA] as $recordType) {
+                $resolvedIps = @dns_get_record($bareHost, $recordType);
+                if (is_array($resolvedIps)) {
+                    foreach ($resolvedIps as $rec) {
+                        $ip = $rec['ip'] ?? $rec['ipv6'] ?? null;
+                        if (is_string($ip) && $ip !== '') {
+                            $ipsToCheck[] = $ip;
+                        }
                     }
                 }
             }
         }
 
+        $uniqueIps = array_values(array_unique($ipsToCheck));
+        if ($uniqueIps === []) {
+            throw new InvalidArgumentException("Unable to resolve host '{$host}'. Only resolvable public mail endpoints are allowed.");
+        }
+
         $httpClient = new HttpClient();
-        foreach (array_unique($ipsToCheck) as $ip) {
+        foreach ($uniqueIps as $ip) {
             if ($httpClient->isPrivateOrReservedIp($ip)) {
                 throw new InvalidArgumentException("Host '{$host}' resolves to protected internal IP '{$ip}'. Only SuperAdmins may configure private relay endpoints.");
             }
         }
+
+        return $uniqueIps[0];
     }
 
     private function verifyCsrf(Request $request): ?Response

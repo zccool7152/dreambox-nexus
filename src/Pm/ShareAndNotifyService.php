@@ -701,8 +701,8 @@ class ShareAndNotifyService
         $text = (string)preg_replace('/\b\d{3}-\d{2}-\d{4}\b/', '[REDACTED_SSN]', $text);
         // Phone numbers (US/intl 10+ digits with separators)
         $text = (string)preg_replace('/(?<!\d)(?:\+?\d{1,3}[\s.-]?)?\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}(?!\d)/', '[REDACTED_PHONE]', $text);
-        // Bearer / API keys / raw hex tokens (32+ chars)
-        $text = (string)preg_replace('/\b(?:Bearer\s+[A-Za-z0-9._-]{16,}|(?:sk|pk|tok|key)_[A-Za-z0-9_-]{12,})\b/i', '[REDACTED_SECRET]', $text);
+        // Bearer / API keys / Nexus PM & webhook secrets
+        $text = (string)preg_replace('/\b(?:Bearer\s+[A-Za-z0-9._-]{16,}|(?:sk|pk|tok|key|nxpm|whsec)_[A-Za-z0-9_-]{12,})\b/i', '[REDACTED_SECRET]', $text);
         return $text;
     }
 

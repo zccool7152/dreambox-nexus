@@ -229,9 +229,12 @@ class AccountController
             return Response::redirect(Request::getAppBase() . '/account/');
         }
 
-        $currentPassword = $request->getString('current_password');
-        $newPassword = $request->getString('new_password');
-        $confirmPassword = $request->getString('new_password_confirmation', $request->getString('confirm_password'));
+        $rawCurrent = $request->get('current_password', '');
+        $rawNew = $request->get('new_password', '');
+        $rawConfirm = $request->get('new_password_confirmation', $request->get('confirm_password', ''));
+        $currentPassword = is_string($rawCurrent) ? $rawCurrent : '';
+        $newPassword = is_string($rawNew) ? $rawNew : '';
+        $confirmPassword = is_string($rawConfirm) ? $rawConfirm : '';
 
         $fullUser = $this->userRepo->findById($sessionUser['id']);
         if ($fullUser === null || ($fullUser['status'] ?? '') !== 'active') {
@@ -265,9 +268,17 @@ class AccountController
         }
         $lockout->resetAttempts($pwdLockKey);
 
-        // Validate new password
-        if (strlen($newPassword) < 8) {
-            $msg = 'New password must be at least 8 characters long.';
+        // Validate new password against PCI-DSS v4.0 Req 8.3.6 & 8.3.7
+        if (($policyErr = UserRepository::validatePasswordPolicy($newPassword)) !== null) {
+            if ($request->wantsJson()) {
+                return Response::error('Validation failure.', ['new_password' => $policyErr], 422, [], $request->getTraceId());
+            }
+            $this->session->flash('account_error', $policyErr);
+            return Response::redirect(Request::getAppBase() . '/account/');
+        }
+
+        if ($newPassword === $currentPassword) {
+            $msg = 'New password must be different from your current password.';
             if ($request->wantsJson()) {
                 return Response::error('Validation failure.', ['new_password' => $msg], 422, [], $request->getTraceId());
             }
@@ -275,8 +286,9 @@ class AccountController
             return Response::redirect(Request::getAppBase() . '/account/');
         }
 
-        if ($newPassword === $currentPassword) {
-            $msg = 'New password must be different from your current password.';
+        $existingHistory = (array)($fullUser['password_history'] ?? []);
+        if (UserRepository::isPasswordInHistory($newPassword, $existingHistory, $this->hasher)) {
+            $msg = 'New password cannot reuse any of your last ' . UserRepository::PASSWORD_HISTORY_LIMIT . ' passwords (PCI-DSS v4.0 Req 8.3.7).';
             if ($request->wantsJson()) {
                 return Response::error('Validation failure.', ['new_password' => $msg], 422, [], $request->getTraceId());
             }
@@ -293,11 +305,13 @@ class AccountController
             return Response::redirect(Request::getAppBase() . '/account/');
         }
 
-        // Update password with Argon2id hash and invalidate older sessions
+        // Update password with Argon2id hash, record password history, and invalidate older sessions/tokens
         $newHash = $this->hasher->hash($newPassword);
         $nextVersion = max(1, (int)($fullUser['session_version'] ?? 1)) + 1;
+        $updatedHistory = UserRepository::appendPasswordHistory($existingHistory, (string)($fullUser['password_hash'] ?? ''));
         $this->userRepo->update($sessionUser['id'], [
             'password_hash' => $newHash,
+            'password_history' => $updatedHistory,
             'must_change_password' => 0,
             'session_version' => $nextVersion,
         ]);

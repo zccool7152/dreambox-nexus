@@ -58,8 +58,7 @@ class TaskLeaseService
         $defaultTtl = (int)($project['agent_policy']['default_lease_seconds'] ?? 900);
         $ttl = $leaseSeconds !== null ? max(60, min(86400, $leaseSeconds)) : max(60, min(86400, $defaultTtl));
 
-        $lockFile = $this->lockDir . '/pm_lease_' . hash('sha256', $taskId) . '.lock';
-        $lock = new Lock($this->db, 'pm_task_claim_' . $taskId, 10, $lockFile);
+        $lock = new Lock($this->db, 'pm_task_claim_' . $taskId, 10, $this->lockDir);
         if (!$lock->acquire()) {
             throw new RuntimeException('Task claim lock is currently contended; retry shortly.', 409);
         }

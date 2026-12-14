@@ -55,6 +55,7 @@ $wsIcons = [
     'code'   => '<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>',
     'kanban' => '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/><path d="M15 3v12"/>',
     'git'    => '<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/><path d="M18 15V9a3 3 0 0 0-3-3h-3"/>',
+    'vault'  => '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="12" cy="12" r="3.5"/><path d="M12 8.5v-1"/><path d="M12 16.5v-1"/><path d="M8.5 12h-1"/><path d="M16.5 12h-1"/>',
 ];
 
 $wsGroupsDef = [
@@ -79,6 +80,7 @@ $wsGroupsDef = [
         ['/nexus/monitor', 'SecOps Cockpit', 'radar', $wsSecOps || $wsSuper],
     ],
     'Platform & Tools' => [
+        ['/assets', 'Asset Manager', 'vault', true],
         ['/git', 'Git Workspace', 'git', true],
         ['/mail', 'Webmail', 'mail', $wsMail],
         ['/compliance', 'Compliance', 'check', true],

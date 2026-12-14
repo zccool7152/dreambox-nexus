@@ -195,13 +195,202 @@ $req8 = new \Nexus\Core\Request(
 $res8 = $app->handle($req8);
 $it("Valid password change returns HTTP 200", $res8->getStatusCode() === 200);
 
+// 10. Regression tests for F-09 (AccountLockout post-expiry re-lockout & Env thresholds)
+$envLockout = new \Nexus\Auth\AccountLockout($db);
+$it("AccountLockout enforces PCI-DSS bounds from Env", $envLockout->getMaxAttempts() >= 1 && $envLockout->getMaxAttempts() <= 10 && $envLockout->getLockoutMinutes() >= 15);
+
+if ($db->isAlive()) {
+    $lockIdentity = 'lockout_reg_' . bin2hex(random_bytes(5)) . '@example.com';
+    $lockoutReg = new \Nexus\Auth\AccountLockout($db, 2, 1);
+    $lockoutReg->resetAttempts($lockIdentity);
+    $lockoutReg->recordFailedAttempt($lockIdentity, '203.0.113.10');
+    $it("F-09: Account not locked after 1/2 failed attempts", !$lockoutReg->isLocked($lockIdentity));
+    $lockoutReg->recordFailedAttempt($lockIdentity, '203.0.113.10');
+    $it("F-09: Account locked after reaching threshold (2/2)", $lockoutReg->isLocked($lockIdentity));
+
+    // Simulate expired lockout window
+    $expiredIso = gmdate('Y-m-d H:i:s', time() - 300);
+    if (!$db->isSql()) {
+        $db->mongoUpdate('login_attempts', ['identity' => $lockIdentity], ['$set' => ['locked_until' => $expiredIso]]);
+    } else {
+        $db->execute("UPDATE login_attempts SET locked_until = ? WHERE identity = ?", [$expiredIso, $lockIdentity]);
+    }
+    $it("F-09: Expired lockout window unlocks account", !$lockoutReg->isLocked($lockIdentity));
+
+    // Subsequent failed attempts after expiry must re-arm a fresh lockout
+    $lockoutReg->recordFailedAttempt($lockIdentity, '203.0.113.10');
+    $it("F-09: First failure after expiry resets strike window (1/2)", !$lockoutReg->isLocked($lockIdentity));
+    $lockoutReg->recordFailedAttempt($lockIdentity, '203.0.113.10');
+    $it("F-09: Second failure after expiry re-locks account (2/2)", $lockoutReg->isLocked($lockIdentity));
+    $lockoutReg->resetAttempts($lockIdentity);
+}
+
+// 11. Regression tests for F-10 (Request::capture XFF sparse keys & IPv4/IPv6 CIDR TRUSTED_PROXIES)
+$origServer = $_SERVER;
+try {
+    $_SERVER['REQUEST_METHOD'] = 'GET';
+    $_SERVER['REQUEST_URI'] = '/health';
+    $_SERVER['SCRIPT_NAME'] = '/public/index.php';
+    $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+    $_SERVER['HTTP_X_FORWARDED_FOR'] = '1.2.3.4, , 203.0.113.5';
+    unset($_SERVER['HTTP_X_REAL_IP']);
+    $xffSparseReq = \Nexus\Core\Request::capture(['127.0.0.1']);
+    $it("F-10: XFF with empty middle segment does not crash and resolves real IP", $xffSparseReq->getClientIp() === '203.0.113.5');
+
+    $_SERVER['HTTP_X_FORWARDED_FOR'] = ', , 198.51.100.42';
+    $xffLeadingReq = \Nexus\Core\Request::capture(['127.0.0.1']);
+    $it("F-10: XFF with leading empty segments resolves real IP", $xffLeadingReq->getClientIp() === '198.51.100.42');
+
+    $_SERVER['REMOTE_ADDR'] = '10.24.5.9';
+    $_SERVER['HTTP_X_FORWARDED_FOR'] = '198.51.100.88, 10.99.0.1';
+    $cidrV4Req = \Nexus\Core\Request::capture(['10.0.0.0/8']);
+    $it("F-10: IPv4 CIDR TRUSTED_PROXIES resolves client IP past trusted hops", $cidrV4Req->getClientIp() === '198.51.100.88');
+
+    $_SERVER['REMOTE_ADDR'] = 'fd12::1';
+    $_SERVER['HTTP_X_FORWARDED_FOR'] = '2001:db8::9, fd34::2';
+    $cidrV6Req = \Nexus\Core\Request::capture(['fd00::/8']);
+    $it("F-10: IPv6 CIDR TRUSTED_PROXIES resolves client IP past trusted hops", $cidrV6Req->getClientIp() === '2001:db8::9');
+
+    $_SERVER['REMOTE_ADDR'] = '192.0.2.50';
+    $_SERVER['HTTP_X_FORWARDED_FOR'] = '127.0.0.1';
+    $untrustedReq = \Nexus\Core\Request::capture(['10.0.0.0/8']);
+    $it("F-10: Untrusted REMOTE_ADDR cannot spoof X-Forwarded-For", $untrustedReq->getClientIp() === '192.0.2.50');
+} finally {
+    $_SERVER = $origServer;
+}
+
+// 12. Phase 3 Regression Tests: F-26 (Bearer revocation & session_version binding), F-27 (GDPR erasure & active-only login), F-28 (PCI-DSS 8.3.6/8.3.7), F-29 (Fail-closed crypto), F-30 (Agent token path isolation)
+// F-28: Password policy rejects < 12 chars, alpha-only, and history reuse
+$it("F-28: Password policy rejects short (<12) and alpha-only passwords",
+    \Nexus\Auth\UserRepository::validatePasswordPolicy('Short123!') !== null
+    && \Nexus\Auth\UserRepository::validatePasswordPolicy('OnlyLettersPassword!') !== null
+    && \Nexus\Auth\UserRepository::validatePasswordPolicy('ValidPciPass2026!') === null
+);
+$csrfToken12a = $csrf->generate($session->getId());
+$reqShortPwd = new \Nexus\Core\Request(
+    'POST',
+    '/auth/password/change',
+    ['accept' => 'application/json', 'content-type' => 'application/json', 'x-csrf-token' => $csrfToken12a],
+    [],
+    ['current_password' => $rotatedPassword, 'new_password' => 'Short123!', 'confirm_password' => 'Short123!'],
+    json_encode(['current_password' => $rotatedPassword, 'new_password' => 'Short123!', 'confirm_password' => 'Short123!']),
+    '127.0.0.1',
+    null,
+    '/auth/password/change'
+);
+$resShortPwd = $app->handle($reqShortPwd);
+$it("F-28: /auth/password/change rejects <12 char password with HTTP 422", $resShortPwd->getStatusCode() === 422);
+
+// F-28: Password reuse history rejects reusing previous temporary password
+$csrfToken12b = $csrf->generate($session->getId());
+$reqReusePwd = new \Nexus\Core\Request(
+    'POST',
+    '/auth/password/change',
+    ['accept' => 'application/json', 'content-type' => 'application/json', 'x-csrf-token' => $csrfToken12b],
+    [],
+    ['current_password' => $rotatedPassword, 'new_password' => $tempPassword, 'confirm_password' => $tempPassword],
+    json_encode(['current_password' => $rotatedPassword, 'new_password' => $tempPassword, 'confirm_password' => $tempPassword]),
+    '127.0.0.1',
+    null,
+    '/auth/password/change'
+);
+$resReusePwd = $app->handle($reqReusePwd);
+$it("F-28: /auth/password/change rejects reusing previous password in 4-password history (HTTP 422)", $resReusePwd->getStatusCode() === 422);
+
+// F-29: DataAnonymizer fails closed on short salt
+$anonThrew = false;
+try {
+    new \Nexus\Compliance\DataAnonymizer('too_short');
+} catch (\RuntimeException) {
+    $anonThrew = true;
+}
+$it("F-29: DataAnonymizer fails closed with RuntimeException on short key material", $anonThrew);
+
+// F-30: AgentTokenService::isAllowedPath confines nxpm_ tokens strictly to PM routes
+$it("F-30: AgentTokenService::isAllowedPath allows /api/v1/pm/* & /projects/* and blocks /api/v1/gdpr/* & /api/v1/admin/*",
+    \Nexus\Pm\AgentTokenService::isAllowedPath('/api/v1/pm/tasks')
+    && \Nexus\Pm\AgentTokenService::isAllowedPath('/projects/123')
+    && !\Nexus\Pm\AgentTokenService::isAllowedPath('/api/v1/gdpr/export')
+    && !\Nexus\Pm\AgentTokenService::isAllowedPath('/api/v1/admin/users')
+);
+
+if ($db->isAlive()) {
+    // F-26: Bearer token bound to session_version and revoked on logout
+    $bearerAuth = new \Nexus\Auth\Auth(new \Nexus\Security\Session($db), new \Nexus\Crypto\Hasher(), $db);
+    $rawBearer = $bearerAuth->issueBearerToken($lifecycleUserId, 300);
+    $probeReq = new \Nexus\Core\Request('GET', '/api/v1/account', ['authorization' => 'Bearer ' . $rawBearer], [], [], '', '127.0.0.1', null, '/api/v1/account');
+    $it("F-26: Issued Bearer token authenticates active user with matching session_version", $bearerAuth->user($probeReq) !== null);
+
+    // Bump session_version -> token must immediately become invalid
+    $userRepo->incrementSessionVersion($lifecycleUserId);
+    $bearerAuth2 = new \Nexus\Auth\Auth(new \Nexus\Security\Session($db), new \Nexus\Crypto\Hasher(), $db);
+    $it("F-26: Incrementing session_version immediately invalidates existing Bearer token", $bearerAuth2->user($probeReq) === null);
+    $bearerAuth2->revokeBearerToken($rawBearer);
+
+    // Issue fresh token and verify logout revokes it
+    $rawBearer2 = $bearerAuth2->issueBearerToken($lifecycleUserId, 300);
+    $logoutReq = new \Nexus\Core\Request('POST', '/api/v1/auth/logout', ['accept' => 'application/json', 'authorization' => 'Bearer ' . $rawBearer2], [], [], '', '127.0.0.1', null, '/api/v1/auth/logout');
+    $logoutRes = $app->handle($logoutReq);
+    $bearerAuth3 = new \Nexus\Auth\Auth(new \Nexus\Security\Session($db), new \Nexus\Crypto\Hasher(), $db);
+    $probeReq2 = new \Nexus\Core\Request('GET', '/api/v1/account', ['authorization' => 'Bearer ' . $rawBearer2], [], [], '', '127.0.0.1', null, '/api/v1/account');
+    $it("F-26: POST /api/v1/auth/logout revokes presented Bearer token", $logoutRes->getStatusCode() === 200 && $bearerAuth3->user($probeReq2) === null);
+}
+
+// 13. Phase 4 Hardening Regression Tests: F-43 (RateLimiter rate_ prefix & fail-closed), F-47 (Auth DB-offline fail-closed), F-56 (OAuth PKCE/nonce)
+$tmpRlDir = sys_get_temp_dir() . '/nexus_rl_p4_' . bin2hex(random_bytes(4));
+@mkdir($tmpRlDir, 0700, true);
+$rlP4 = new \Nexus\Security\RateLimiter(null, 2, 60, $tmpRlDir);
+$rlReq = new \Nexus\Core\Request('GET', '/health', [], [], [], '', '198.51.100.77', null, '/health');
+$rlRes1 = $rlP4->handle($rlReq, static fn($r) => \Nexus\Core\Response::json(['ok' => true]));
+$createdRateFiles = glob($tmpRlDir . '/rate_*.rate') ?: [];
+$it("F-43: RateLimiter writes Windows-safe rate_ prefix files (no colon)", $rlRes1->getStatusCode() === 200 && count($createdRateFiles) === 1);
+foreach ($createdRateFiles as $f) {
+    @unlink($f);
+}
+@rmdir($tmpRlDir);
+
+// F-47: Auth::user() fails closed when configured DB is offline
+$offlineDb = new class(['driver' => 'mongodb']) extends \Nexus\Database\Database {
+    public function isAlive(): bool { return false; }
+};
+$offlineSess = new \Nexus\Security\Session(null);
+$offlineSess->start();
+$_SESSION['user_id'] = 'usr_stale_offline';
+$offlineAuth = new \Nexus\Auth\Auth($offlineSess, new \Nexus\Crypto\Hasher(), $offlineDb);
+$it("F-47: Auth::user() fails closed (returns null) when configured datastore is offline",
+    $offlineAuth->user(new \Nexus\Core\Request('GET', '/admin')) === null
+);
+
+// F-56: GoogleProvider & GitHubProvider emit PKCE S256 (and OIDC nonce for Google)
+$googlePkce = new \Nexus\Auth\OAuth\GoogleProvider([
+    'client_id' => 'test-client-id',
+    'redirect_uri' => 'https://example.test/auth/google/callback/',
+    'mock_enabled' => false,
+]);
+$gUrl = $googlePkce->getAuthorizationUrl('state123', 'challengeXYZ', 'nonce999');
+$it("F-56: GoogleProvider includes PKCE code_challenge=S256 and OIDC nonce in authorization URL",
+    str_contains($gUrl, 'code_challenge=challengeXYZ')
+    && str_contains($gUrl, 'code_challenge_method=S256')
+    && str_contains($gUrl, 'nonce=nonce999')
+);
+$githubPkce = new \Nexus\Auth\OAuth\GitHubProvider([
+    'client_id' => 'test-gh-id',
+    'redirect_uri' => 'https://example.test/auth/github/callback/',
+    'mock_enabled' => false,
+]);
+$ghUrl = $githubPkce->getAuthorizationUrl('state456', 'challengeGH');
+$it("F-56: GitHubProvider includes PKCE code_challenge=S256 in authorization URL",
+    str_contains($ghUrl, 'code_challenge=challengeGH')
+    && str_contains($ghUrl, 'code_challenge_method=S256')
+);
+
 // Clean up disposable lifecycle user and temporary session/rate artifacts
 $userRepo->delete($lifecycleUserId);
 $session->destroy();
 foreach (glob(dirname(__DIR__) . '/storage/sessions/sess_*') ?: [] as $sf) {
     @unlink($sf);
 }
-foreach (glob(dirname(__DIR__) . '/storage/cache/rate:*.rate') ?: [] as $rf) {
+foreach (array_merge(glob(dirname(__DIR__) . '/storage/cache/rate_*.rate') ?: [], glob(dirname(__DIR__) . '/storage/cache/rate:*.rate') ?: []) as $rf) {
     @unlink($rf);
 }
 echo "  ℹ Cleaned up disposable lifecycle test user without modifying live accounts\n";

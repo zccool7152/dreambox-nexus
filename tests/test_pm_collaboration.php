@@ -284,6 +284,41 @@ $assert(
         && !preg_match('/\.innerHTML\s*=|\.outerHTML\s*=|insertAdjacentHTML|document\.write|\beval\s*\(/', $collabJsSrc)
 );
 
+// 16. Phase 2 Regression Test: F-15 (Viewer can self-watch/unwatch, but cannot add/remove other watchers)
+$projectRepo->upsertMember($pid, 'usr_viewer_w', 'viewer', 'human');
+$viewerCsrf = $setUser('usr_viewer_w', ['Member']);
+$resSelfWatch = $ctrl->addWatcher(new Request('POST', "/api/v1/pm/tasks/{$tid}/watchers", ['x-csrf-token' => $viewerCsrf], [], []), $tid);
+$resOtherWatch = $ctrl->addWatcher(new Request('POST', "/api/v1/pm/tasks/{$tid}/watchers", ['x-csrf-token' => $viewerCsrf], [], ['user_id' => 'usr_bob']), $tid);
+$resOtherUnwatch = $ctrl->removeWatcher(new Request('DELETE', "/api/v1/pm/tasks/{$tid}/watchers/usr_bob", ['x-csrf-token' => $viewerCsrf]), $tid, 'usr_bob');
+$resSelfUnwatch = $ctrl->removeWatcher(new Request('DELETE', "/api/v1/pm/tasks/{$tid}/watchers/self", ['x-csrf-token' => $viewerCsrf]), $tid, 'self');
+$assert(
+    'F-15: Read-only viewer may self-watch/unwatch (200) but is blocked (403) from adding/removing other users as watchers',
+    $resSelfWatch->getStatusCode() === 200
+        && $resOtherWatch->getStatusCode() === 403
+        && $resOtherUnwatch->getStatusCode() === 403
+        && $resSelfUnwatch->getStatusCode() === 200
+);
+
+// 17. Phase 4 Regression Test: F-49 (Markdown @mention inside URL href + updateComment non-static call)
+$aliceCsrfF49 = $setUser('usr_alice', ['Developer']);
+$commentSvcF49 = new \Nexus\Pm\CommentService($collabRepo, new \Nexus\Pm\NotificationService($collabRepo), $agentRepo);
+$renderedLink = $commentSvcF49->renderSafeMarkdown('Check [Profile](https://example.com/@alice) and ping @bob');
+$postCmtF49 = $ctrl->postComment(new Request('POST', "/api/v1/pm/tasks/{$tid}/comments", ['x-csrf-token' => $aliceCsrfF49], [], [
+    'body' => 'Initial body before edit',
+]), $tid);
+$cmtIdF49 = (string)(json_decode($postCmtF49->getBody(), true)['data']['comment']['id'] ?? '');
+$editCmtF49 = $ctrl->updateComment(new Request('PATCH', "/api/v1/pm/comments/{$cmtIdF49}", ['x-csrf-token' => $aliceCsrfF49], [], [
+    'body' => 'Updated [Docs](https://example.com/@docs) @bob',
+]), $cmtIdF49);
+$editBodyHtml = (string)(json_decode($editCmtF49->getBody(), true)['data']['comment']['body_html'] ?? '');
+$assert(
+    'F-49: renderSafeMarkdown preserves @ inside href attributes and updateComment invokes renderSafeMarkdown cleanly (200)',
+    str_contains($renderedLink, 'href="https://example.com/@alice"')
+        && str_contains($renderedLink, '<span class="pm-mention">@bob</span>')
+        && $editCmtF49->getStatusCode() === 200
+        && str_contains($editBodyHtml, 'href="https://example.com/@docs"')
+);
+
 // Cleanup
 foreach (glob($attDir . '/*') ?: [] as $f) {
     @unlink($f);

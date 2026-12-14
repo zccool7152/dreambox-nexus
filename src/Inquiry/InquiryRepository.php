@@ -270,6 +270,33 @@ class InquiryRepository
     }
 
     /**
+     * Delete all executive inquiry records matching a subject's email address (GDPR Art. 17 erasure).
+     */
+    public function eraseByEmail(string $email): int
+    {
+        $normalized = strtolower(trim($email));
+        if ($normalized === '') {
+            return 0;
+        }
+
+        $deleted = 0;
+        foreach ($this->loadAllRaw() as $row) {
+            try {
+                $decrypted = $this->decryptRecord($row);
+                if (strtolower(trim((string)($decrypted['email'] ?? ''))) === $normalized) {
+                    if ($this->delete((string)($row['id'] ?? ''))) {
+                        $deleted++;
+                    }
+                }
+            } catch (\Throwable) {
+                continue;
+            }
+        }
+
+        return $deleted;
+    }
+
+    /**
      * Delete an inquiry record across active datastores (primarily for GDPR erasure / test cleanup).
      */
     public function delete(string $id): bool

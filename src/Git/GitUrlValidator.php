@@ -5,12 +5,14 @@ namespace Nexus\Git;
 
 use InvalidArgumentException;
 use Nexus\Core\Env;
+use Nexus\Core\HttpClient;
 
 /**
  * Hardened Git URL, Ref, and Repository Path Validator
  *
  * Defends against Git CLI flag injection (-u, --upload-pack), unsafe transport
- * schemes (ext::, fd::, git://), null-byte smuggling, and path traversal.
+ * schemes (ext::, fd::, git://), SSRF (private/loopback/metadata IPs),
+ * null-byte smuggling, and path traversal.
  */
 final class GitUrlValidator
 {
@@ -23,11 +25,12 @@ final class GitUrlValidator
      *  - ssh://...
      *  - SCP-like SSH: user@host:owner/repo(.git)
      *  - Explicit local bare/git repository path ONLY when $allowLocalPaths is true
-     *    (or APP_ENV is testing/local/dev) and the target is a verified git repo directory.
+     *    AND the target resides strictly inside an explicitly allowlisted root directory.
      *
+     * @param string[] $allowedLocalRoots
      * @throws InvalidArgumentException
      */
-    public static function validateCloneUrl(string $url, bool $allowLocalPaths = false): string
+    public static function validateCloneUrl(string $url, bool $allowLocalPaths = false, array $allowedLocalRoots = []): string
     {
         $trimmed = trim($url);
         if ($trimmed === '') {
@@ -67,14 +70,20 @@ final class GitUrlValidator
             if (str_starts_with($host, '-')) {
                 throw new InvalidArgumentException('Git repository host must not start with a hyphen.');
             }
+            self::assertSsrfSafeHost($host);
             return $trimmed;
         }
 
         // 2. SCP-like SSH syntax: git@github.com:owner/repo.git
-        if (preg_match('/^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+:[a-zA-Z0-9._\/~-]+$/', $trimmed) === 1) {
+        if (preg_match('/^([a-zA-Z0-9._-]+)@([a-zA-Z0-9.-]+):([a-zA-Z0-9._\/~-]+)$/', $trimmed, $m) === 1) {
+            $scpHost = (string)$m[2];
+            if (str_starts_with($scpHost, '-')) {
+                throw new InvalidArgumentException('Git repository host must not start with a hyphen.');
+            }
             if (str_contains($trimmed, '..')) {
                 throw new InvalidArgumentException('Git SSH URL must not contain path traversal segments.');
             }
+            self::assertSsrfSafeHost($scpHost);
             return $trimmed;
         }
 
@@ -83,16 +92,38 @@ final class GitUrlValidator
             throw new InvalidArgumentException('Unsupported Git URL protocol scheme. Allowed: https, http, ssh, or git@host:path.');
         }
 
-        // 4. Explicit local git repository path (ONLY when allowed in test/dev)
-        $localAllowed = $allowLocalPaths || self::isLocalEnv();
-        if ($localAllowed && str_starts_with($trimmed, '/')) {
+        // 4. Explicit local git repository path (ONLY when explicitly enabled AND confined to allowlisted roots)
+        if ($allowLocalPaths && str_starts_with($trimmed, '/')) {
             if (str_contains($trimmed, '..')) {
                 throw new InvalidArgumentException('Local Git repository path must not contain traversal segments.');
             }
+            if (is_link($trimmed)) {
+                throw new InvalidArgumentException('Local Git repository path must not be a symlink.');
+            }
+
+            $roots = self::resolveAllowedLocalRoots($allowedLocalRoots);
+            if ($roots === []) {
+                throw new InvalidArgumentException('Local Git repository mirroring is disabled (no allowed local roots configured).');
+            }
+
             $real = realpath($trimmed);
             if ($real === false || !is_dir($real)) {
                 throw new InvalidArgumentException('Local Git repository directory does not exist.');
             }
+
+            $normReal = str_replace('\\', '/', $real);
+            $withinAllowedRoot = false;
+            foreach ($roots as $rootReal) {
+                $normRoot = rtrim(str_replace('\\', '/', $rootReal), '/');
+                if ($normReal === $normRoot || str_starts_with($normReal, $normRoot . '/')) {
+                    $withinAllowedRoot = true;
+                    break;
+                }
+            }
+            if (!$withinAllowedRoot) {
+                throw new InvalidArgumentException('Local Git repository path is outside the allowed repository roots.');
+            }
+
             $isGitDir = is_dir($real . '/.git')
                 || (is_file($real . '/HEAD') && is_dir($real . '/objects'));
             if (!$isGitDir) {
@@ -102,6 +133,168 @@ final class GitUrlValidator
         }
 
         throw new InvalidArgumentException('Invalid Git repository URL. Use https://, http://, ssh://, or git@host:owner/repo.git.');
+    }
+
+    /**
+     * Resolve DNS and reject private, loopback, link-local, or cloud metadata hosts (SSRF defense).
+     *
+     * @throws InvalidArgumentException
+     */
+    public static function assertSsrfSafeHost(string $host): void
+    {
+        $bareHost = strtolower(trim(trim($host), '[]'));
+        if ($bareHost === '' || str_starts_with($bareHost, '-')) {
+            throw new InvalidArgumentException('Invalid Git repository host.');
+        }
+
+        $blockedNames = [
+            'localhost',
+            'ip6-localhost',
+            'ip6-loopback',
+            'metadata.google.internal',
+            'metadata.goog',
+            'metadata',
+        ];
+        if (
+            in_array($bareHost, $blockedNames, true)
+            || str_ends_with($bareHost, '.localhost')
+            || str_ends_with($bareHost, '.local')
+            || str_ends_with($bareHost, '.internal')
+        ) {
+            throw new InvalidArgumentException("SSRF Protection Alert: Git host '{$bareHost}' targets a restricted internal domain.");
+        }
+
+        $httpClient = new HttpClient();
+        if (filter_var($bareHost, FILTER_VALIDATE_IP) !== false) {
+            if ($httpClient->isPrivateOrReservedIp($bareHost)) {
+                throw new InvalidArgumentException("SSRF Protection Alert: Git host '{$bareHost}' targets a private or reserved IP range.");
+            }
+            return;
+        }
+
+        $ips = [];
+        $records = @dns_get_record($bareHost, DNS_A | DNS_AAAA);
+        if (is_array($records)) {
+            foreach ($records as $rec) {
+                if (!empty($rec['ip']) && is_string($rec['ip'])) {
+                    $ips[] = $rec['ip'];
+                }
+                if (!empty($rec['ipv6']) && is_string($rec['ipv6'])) {
+                    $ips[] = $rec['ipv6'];
+                }
+            }
+        }
+        $ipv4s = @gethostbynamel($bareHost);
+        if (is_array($ipv4s)) {
+            foreach ($ipv4s as $ip) {
+                $ips[] = $ip;
+            }
+        }
+
+        $uniqueIps = array_values(array_unique($ips));
+        if ($uniqueIps === []) {
+            if (!self::isTestEnv()) {
+                throw new InvalidArgumentException("SSRF Protection Alert: Unable to resolve DNS for Git host '{$bareHost}'.");
+            }
+            return;
+        }
+
+        foreach ($uniqueIps as $ip) {
+            if ($httpClient->isPrivateOrReservedIp($ip)) {
+                throw new InvalidArgumentException("SSRF Protection Alert: Git host '{$bareHost}' resolves to a private or reserved IP range.");
+            }
+        }
+    }
+
+    /**
+     * Assert that a target Git URL (test_url or remote_url) matches a connection's validated base_url origin/host
+     * so decrypted credentials are never transmitted to an unrelated server.
+     *
+     * @throws InvalidArgumentException
+     */
+    public static function assertMatchesConnectionOrigin(string $targetUrl, string $connectionBaseUrl): void
+    {
+        $base = trim($connectionBaseUrl);
+        if ($base === '') {
+            throw new InvalidArgumentException('Git connection has no configured base_url to pin credentials against.');
+        }
+
+        $baseParsed = parse_url($base);
+        if (!is_array($baseParsed) || empty($baseParsed['scheme']) || empty($baseParsed['host'])) {
+            throw new InvalidArgumentException('Git connection base_url is invalid.');
+        }
+
+        $baseScheme = strtolower((string)$baseParsed['scheme']);
+        $baseHost = strtolower(trim((string)$baseParsed['host'], '[]'));
+        $basePort = isset($baseParsed['port']) ? (int)$baseParsed['port'] : ($baseScheme === 'https' ? 443 : 80);
+
+        $trimmed = trim($targetUrl);
+
+        // Standard HTTP(S)/SSH URL
+        if (preg_match('/^(https?|ssh):\/\//i', $trimmed) === 1) {
+            $parsed = parse_url($trimmed);
+            if (!is_array($parsed) || empty($parsed['scheme']) || empty($parsed['host'])) {
+                throw new InvalidArgumentException('Malformed target Git URL.');
+            }
+            $scheme = strtolower((string)$parsed['scheme']);
+            $host = strtolower(trim((string)$parsed['host'], '[]'));
+
+            if ($host !== $baseHost) {
+                throw new InvalidArgumentException("Target Git URL host '{$host}' does not match connection host '{$baseHost}'.");
+            }
+
+            if (in_array($scheme, ['http', 'https'], true)) {
+                $port = isset($parsed['port']) ? (int)$parsed['port'] : ($scheme === 'https' ? 443 : 80);
+                if ($scheme !== $baseScheme || $port !== $basePort) {
+                    throw new InvalidArgumentException('Target Git URL scheme/port must match the connection base_url origin.');
+                }
+            }
+            return;
+        }
+
+        // SCP-like SSH syntax: user@host:owner/repo.git
+        if (preg_match('/^[a-zA-Z0-9._-]+@([a-zA-Z0-9.-]+):[a-zA-Z0-9._\/~-]+$/', $trimmed, $m) === 1) {
+            $scpHost = strtolower((string)$m[1]);
+            if ($scpHost !== $baseHost) {
+                throw new InvalidArgumentException("Target Git SSH host '{$scpHost}' does not match connection host '{$baseHost}'.");
+            }
+            return;
+        }
+
+        throw new InvalidArgumentException('Target Git URL cannot be bound to a remote Git connection.');
+    }
+
+    /**
+     * @param string[] $explicitRoots
+     * @return string[]
+     */
+    private static function resolveAllowedLocalRoots(array $explicitRoots): array
+    {
+        $rawRoots = $explicitRoots;
+        if ($rawRoots === []) {
+            $envRoots = trim((string)Env::get('GIT_LOCAL_REPO_ROOTS', ''));
+            if ($envRoots !== '') {
+                $rawRoots = array_map('trim', explode(',', $envRoots));
+            }
+        }
+
+        $resolved = [];
+        foreach ($rawRoots as $root) {
+            if (!is_string($root) || trim($root) === '') {
+                continue;
+            }
+            $real = realpath(trim($root));
+            if ($real !== false && is_dir($real)) {
+                $resolved[] = $real;
+            }
+        }
+        return array_values(array_unique($resolved));
+    }
+
+    public static function isTestEnv(): bool
+    {
+        $env = strtolower(trim((string)Env::get('APP_ENV', 'production')));
+        return in_array($env, ['testing', 'test'], true);
     }
 
     /**

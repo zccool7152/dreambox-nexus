@@ -82,7 +82,8 @@ class HttpClient
         ];
 
         if ($resolved !== null && defined('CURLOPT_RESOLVE')) {
-            $options[CURLOPT_RESOLVE] = ["{$resolved['host']}:{$resolved['port']}:{$resolved['ip']}"];
+            $resolveIp = str_contains($resolved['ip'], ':') ? "[{$resolved['ip']}]" : $resolved['ip'];
+            $options[CURLOPT_RESOLVE] = ["{$resolved['host']}:{$resolved['port']}:{$resolveIp}"];
         }
 
         if (in_array(strtoupper($method), ['POST', 'PUT', 'PATCH'], true)) {

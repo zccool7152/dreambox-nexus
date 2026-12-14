@@ -394,6 +394,17 @@ if (!$isLoggedIn) {
         ];
     }
 
+    $nxCommands[] = [
+        'id' => 'assets-manager',
+        'group' => 'Platform & Tools',
+        'label' => 'Nexus Asset Manager & Vault',
+        'hint' => 'Unified file uploads, ticket screenshots, disk telemetry, ACLs & one-time share links',
+        'href' => $appBase . '/assets/',
+        'icon' => 'lock',
+        'keywords' => 'assets files uploads vault screenshots disk telemetry share link one-time burn acl permissions',
+        'chord' => 'g v',
+    ];
+
     if ($hasMailAccess) {
         $nxCommands[] = [
             'id' => 'mail',
@@ -687,6 +698,23 @@ $nxSentinelPayloadJson = json_encode(
                             </div>
                             <div class="nexus-divider"></div>
                         <?php endif; ?>
+
+                        <div class="nexus-dropdown-section">
+                            <div class="nexus-section-label">Workspaces &amp; Vaults</div>
+                            <a href="<?= $appBase ?>/projects/" class="nexus-menu-item" role="menuitem">
+                                <svg class="nexus-menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"></rect><path d="M9 3v18"></path><path d="M15 3v12"></path></svg>
+                                <span>Projects Hub</span>
+                            </a>
+                            <a href="<?= $appBase ?>/assets/" class="nexus-menu-item" role="menuitem">
+                                <svg class="nexus-menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"></rect><circle cx="12" cy="12" r="3.5"></circle></svg>
+                                <span>Asset Manager</span>
+                            </a>
+                            <a href="<?= $appBase ?>/git/" class="nexus-menu-item" role="menuitem">
+                                <svg class="nexus-menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="18" r="3"></circle><circle cx="6" cy="6" r="3"></circle><path d="M6 21V9a9 9 0 0 0 9 9"></path></svg>
+                                <span>Git Workspace</span>
+                            </a>
+                        </div>
+                        <div class="nexus-divider"></div>
 
                         <div class="nexus-dropdown-section">
                             <a href="<?= $appBase ?>/account/" class="nexus-menu-item" role="menuitem">

@@ -42,7 +42,14 @@ class GenericGitProvider implements GitProviderInterface
         // If a specific repository URL is supplied, run a live `git ls-remote` check
         if ($testUrl !== '') {
             try {
-                $safeUrl = GitUrlValidator::validateCloneUrl($testUrl, $this->mirrorService->allowsLocalPaths());
+                if ($baseUrl !== '') {
+                    GitUrlValidator::assertMatchesConnectionOrigin($testUrl, $baseUrl);
+                }
+                $safeUrl = GitUrlValidator::validateCloneUrl(
+                    $testUrl,
+                    $this->mirrorService->allowsLocalPaths(),
+                    $this->mirrorService->getAllowedLocalRoots()
+                );
             } catch (InvalidArgumentException $e) {
                 return [
                     'ok' => false,

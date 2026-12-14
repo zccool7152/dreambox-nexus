@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Nexus\Mail\Protocol;
 
 use InvalidArgumentException;
+use Nexus\Core\Env;
 use Nexus\Mail\MailScanner;
 use RuntimeException;
 
@@ -25,6 +26,7 @@ class ImapClient
     private string $password;
     private float $timeout;
     private bool $allowSelfSigned;
+    private ?string $pinnedIp;
     private mixed $socket = null;
     private int $tagCounter = 0;
 
@@ -35,7 +37,8 @@ class ImapClient
         string $username = '',
         string $password = '',
         float $timeout = 4.0,
-        bool $allowSelfSigned = false
+        bool $allowSelfSigned = false,
+        ?string $pinnedIp = null
     ) {
         $this->host = trim($host);
         $this->port = $port > 0 ? $port : 993;
@@ -44,6 +47,7 @@ class ImapClient
         $this->password = $password;
         $this->timeout = $timeout > 0 ? $timeout : 4.0;
         $this->allowSelfSigned = $allowSelfSigned;
+        $this->pinnedIp = ($pinnedIp !== null && trim($pinnedIp) !== '') ? trim($pinnedIp, '[] ') : null;
     }
 
     public function __destruct()
@@ -68,9 +72,13 @@ class ImapClient
             'verify_peer' => !$this->allowSelfSigned,
             'verify_peer_name' => !$this->allowSelfSigned,
             'allow_self_signed' => $this->allowSelfSigned,
+            'peer_name' => trim($this->host, '[]'),
+            'SNI_enabled' => true,
         ];
 
-        $remote = ($this->encryption === 'ssl' ? 'ssl://' : 'tcp://') . $this->host . ':' . $this->port;
+        $rawTarget = trim($this->pinnedIp ?? $this->host, '[]');
+        $connectTarget = str_contains($rawTarget, ':') ? "[{$rawTarget}]" : $rawTarget;
+        $remote = ($this->encryption === 'ssl' ? 'ssl://' : 'tcp://') . $connectTarget . ':' . $this->port;
         $context = stream_context_create(['ssl' => $sslOptions]);
 
         $errno = 0;
@@ -78,7 +86,7 @@ class ImapClient
         $sock = @stream_socket_client($remote, $errno, $errstr, $this->timeout, STREAM_CLIENT_CONNECT, $context);
         if ($sock === false) {
             $this->socket = null;
-            throw new RuntimeException("Failed to connect to IMAP server {$this->host}:{$this->port}: {$errstr} ({$errno})");
+            throw new RuntimeException('Failed to connect to IMAP server.');
         }
         $this->socket = $sock;
 
@@ -88,7 +96,7 @@ class ImapClient
         $isPreauth = (bool)preg_match('/^\*\s+PREAUTH\b/i', $greeting);
         if (!preg_match('/^\*\s+(OK|PREAUTH)\b/i', $greeting)) {
             $this->disconnect();
-            throw new RuntimeException("Invalid IMAP greeting from {$this->host}: " . trim($greeting));
+            throw new RuntimeException('Invalid IMAP server greeting.');
         }
 
         if (in_array($this->encryption, ['tls', 'starttls'], true)) {
@@ -135,9 +143,9 @@ class ImapClient
             $this->selectMailbox('INBOX');
             $this->disconnect();
             return ['success' => true, 'message' => 'IMAP connection and authentication successful.'];
-        } catch (\Throwable $e) {
+        } catch (\Throwable) {
             $this->disconnect();
-            return ['success' => false, 'message' => $e->getMessage()];
+            return ['success' => false, 'message' => 'IMAP connection or authentication failed.'];
         }
     }
 
@@ -281,9 +289,10 @@ class ImapClient
             $bodyText = trim(strip_tags($bodyHtml));
         }
 
-        $authHeader = (string)($headers['authentication-results'] ?? $headers['arc-authentication-results'] ?? '');
+        // Only trust topmost Authentication-Results (never untrusted ARC-Authentication-Results)
+        $authHeader = (string)($headers['authentication-results'] ?? '');
         $receivedSpfHeader = (string)($headers['received-spf'] ?? '');
-        $authResults = self::parseAuthenticationResults($authHeader, $receivedSpfHeader);
+        $authResults = self::parseAuthenticationResults($authHeader, $receivedSpfHeader, $fromAddress);
 
         $createdAt = gmdate('Y-m-d H:i:s', strtotime($dateRaw) ?: time());
         $dedupSeed = $messageIdHeader !== '' ? $messageIdHeader : ($fromAddress . '|' . $subject . '|' . $createdAt . '|' . $msgNum);
@@ -459,7 +468,7 @@ class ImapClient
                 $lower = strtolower(trim($key));
                 // Preserve only the topmost Authentication-Results / Received-SPF added by the receiving MTA
                 // so lower forged headers from untrusted senders cannot overwrite verification verdicts.
-                if (in_array($lower, ['authentication-results', 'arc-authentication-results', 'received-spf'], true)) {
+                if (in_array($lower, ['authentication-results', 'received-spf'], true)) {
                     if (!isset($headers[$lower])) {
                         $headers[$lower] = trim($val);
                     }
@@ -473,30 +482,87 @@ class ImapClient
 
     /**
      * Extract SPF, DKIM, and DMARC verdicts from an RFC 8601 Authentication-Results header
-     * (with topmost Received-SPF fallback when spf is absent from Authentication-Results).
+     * (with authserv-id validation and From-domain alignment enforcement).
      *
-     * @return array{spf: string, dkim: string, dmarc: string, sender_verified: bool}
+     * Never marks sender_verified=true on dmarc=fail or unaligned SPF+DKIM.
+     *
+     * @return array{spf: string, dkim: string, dmarc: string, authserv_id: string, dkim_aligned: bool, spf_aligned: bool, sender_verified: bool}
      */
-    public static function parseAuthenticationResults(string $headerVal, string $receivedSpfHeader = ''): array
-    {
+    public static function parseAuthenticationResults(
+        string $headerVal,
+        string $receivedSpfHeader = '',
+        string $fromAddress = ''
+    ): array {
         $clean = strtolower(trim($headerVal));
         $spf = 'none';
         $dkim = 'none';
         $dmarc = 'none';
+        $authservId = '';
+        $dkimAligned = false;
+        $spfAligned = false;
+
+        $fromDomain = self::extractDomainFromAddress($fromAddress);
 
         if ($clean !== '') {
-            if (preg_match('/(?:^|[;\s])spf\s*=\s*([a-z0-9_-]+)/', $clean, $m)) {
-                $spf = $m[1];
-            }
-            if (preg_match_all('/(?:^|[;\s])dkim\s*=\s*([a-z0-9_-]+)/', $clean, $dm)) {
-                if (in_array('pass', $dm[1], true)) {
-                    $dkim = 'pass';
-                } elseif (!empty($dm[1][0])) {
-                    $dkim = $dm[1][0];
+            // RFC 8601 requires a valid authserv-id token before the first semicolon
+            if (preg_match('/^\s*([a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?)\s*;(.*)$/s', $clean, $hdrMatch)) {
+                $candidateAuthserv = $hdrMatch[1];
+                $rest = $hdrMatch[2];
+
+                $trustedListRaw = trim((string)Env::get('MAIL_TRUSTED_AUTHSERV_IDS', ''));
+                $authservTrusted = true;
+                if ($trustedListRaw !== '') {
+                    $allowedIds = array_values(array_filter(array_map(
+                        static fn(string $s): string => strtolower(trim($s)),
+                        explode(',', $trustedListRaw)
+                    )));
+                    $authservTrusted = in_array($candidateAuthserv, $allowedIds, true);
                 }
-            }
-            if (preg_match('/(?:^|[;\s])dmarc\s*=\s*([a-z0-9_-]+)/', $clean, $m)) {
-                $dmarc = $m[1];
+
+                if ($authservTrusted) {
+                    $authservId = $candidateAuthserv;
+                    if (preg_match('/(?:^|[;\s])spf\s*=\s*([a-z0-9_-]+)/', $rest, $m)) {
+                        $spf = $m[1];
+                    }
+                    if (preg_match_all('/(?:^|[;\s])dkim\s*=\s*([a-z0-9_-]+)/', $rest, $dm)) {
+                        if (in_array('pass', $dm[1], true)) {
+                            $dkim = 'pass';
+                        } elseif (!empty($dm[1][0])) {
+                            $dkim = $dm[1][0];
+                        }
+                    }
+                    if (preg_match('/(?:^|[;\s])dmarc\s*=\s*([a-z0-9_-]+)/', $rest, $m)) {
+                        $dmarc = $m[1];
+                    }
+
+                    // Extract DKIM signing domain (header.d= or header.i=@domain) and check alignment with From:
+                    if ($dkim === 'pass' && $fromDomain !== '') {
+                        if (preg_match_all('/\bheader\.(?:d|i)\s*=\s*@?([^\s;()]+)/', $rest, $dkimDomMatches)) {
+                            foreach ($dkimDomMatches[1] as $rawDom) {
+                                $candDom = str_contains($rawDom, '@')
+                                    ? self::extractDomainFromAddress($rawDom)
+                                    : ltrim(trim($rawDom, '"\'<> '), '@.');
+                                if ($candDom !== '' && self::domainsAlign($candDom, $fromDomain)) {
+                                    $dkimAligned = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+
+                    // Extract SPF smtp.mailfrom domain and check alignment with From:
+                    if ($spf === 'pass' && $fromDomain !== '') {
+                        if (preg_match('/\bsmtp\.mailfrom\s*=\s*([^\s;()]+)/', $rest, $spfDomMatch)) {
+                            $rawSpf = trim($spfDomMatch[1], '"\'<> ');
+                            $candSpfDom = str_contains($rawSpf, '@')
+                                ? self::extractDomainFromAddress($rawSpf)
+                                : ltrim($rawSpf, '@.');
+                            if ($candSpfDom !== '' && self::domainsAlign($candSpfDom, $fromDomain)) {
+                                $spfAligned = true;
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -506,14 +572,40 @@ class ImapClient
             }
         }
 
-        $verified = ($dmarc === 'pass') || ($spf === 'pass' && $dkim === 'pass');
+        // Strict verification: require dmarc=pass, OR (dmarc absent/none AND both SPF+DKIM pass AND align with From:)
+        // Never allow verification when dmarc=fail or when SPF/DKIM are unaligned.
+        $verified = ($dmarc === 'pass')
+            || ($dmarc === 'none' && $spf === 'pass' && $dkim === 'pass' && $dkimAligned && $spfAligned);
 
         return [
             'spf' => $spf,
             'dkim' => $dkim,
             'dmarc' => $dmarc,
+            'authserv_id' => $authservId,
+            'dkim_aligned' => $dkimAligned,
+            'spf_aligned' => $spfAligned,
             'sender_verified' => $verified,
         ];
+    }
+
+    private static function extractDomainFromAddress(string $address): string
+    {
+        $clean = strtolower(trim($address));
+        if (preg_match('/<([^>]+)>/', $clean, $m)) {
+            $clean = trim($m[1]);
+        }
+        $atPos = strrpos($clean, '@');
+        return $atPos !== false ? trim(substr($clean, $atPos + 1), " \t\r\n.>") : '';
+    }
+
+    private static function domainsAlign(string $candidateDomain, string $fromDomain): bool
+    {
+        $c = strtolower(trim($candidateDomain, '.'));
+        $f = strtolower(trim($fromDomain, '.'));
+        if ($c === '' || $f === '') {
+            return false;
+        }
+        return $c === $f || str_ends_with($c, '.' . $f);
     }
 
     private static function isOkStatus(string $status): bool

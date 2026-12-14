@@ -245,6 +245,94 @@ $assert(
 $agentsView = (string)file_get_contents($baseDir . '/resources/views/pm/agents.php');
 $assert('agents.php view enforces zero inline style attributes (100% CSP conformance)', !preg_match('/\sstyle\s*=/i', $agentsView));
 
+// 9. F-02 Security Regression Tests: Scoped Token Minting/Revocation & Agent Membership Enforcement
+$projPrivate = $projectRepo->create(['project_key' => 'SECRET', 'name' => 'Private Executive Project', 'visibility' => 'private'], 'usr_exec_owner');
+$tSecret = $taskRepo->create($projPrivate['id'], 'SECRET', ['title' => 'Confidential Task', 'priority' => 'high'], 'usr_exec_owner');
+
+// Developer (usr_dev_1, non-SystemAdmin) cannot mint pm:admin or wildcard [] tokens
+$fakeAuth->stubUser = ['id' => 'usr_dev_1', 'roles' => ['Developer'], 'guard' => 'bearer'];
+$devMintAdminScope = $controller->mintToken(new Request('POST', '/api/v1/pm/tokens', [], [], [
+    'agent_id' => $agentA['id'],
+    'name' => 'Illegal Admin Scope',
+    'scopes' => ['pm:admin'],
+    'project_ids' => [$projA['id']],
+]));
+$devMintWildcard = $controller->mintToken(new Request('POST', '/api/v1/pm/tokens', [], [], [
+    'agent_id' => $agentA['id'],
+    'name' => 'Illegal Wildcard',
+    'scopes' => ['pm:read', 'pm:claim'],
+    'project_ids' => [],
+]));
+$devMintCrossProj = $controller->mintToken(new Request('POST', '/api/v1/pm/tokens', [], [], [
+    'agent_id' => $agentA['id'],
+    'name' => 'Illegal Cross-Project',
+    'scopes' => ['pm:read'],
+    'project_ids' => [$projPrivate['id']],
+]));
+$assert(
+    'F-02: Non-SystemAdmin blocked from minting pm:admin (403), wildcard [] (403), or unmanaged project (403) tokens',
+    $devMintAdminScope->getStatusCode() === 403
+    && $devMintWildcard->getStatusCode() === 403
+    && $devMintCrossProj->getStatusCode() === 403
+);
+
+// Non-SystemAdmin blocked from minting token for an agent associated with another project they do not manage
+$agentExec = $agentRepo->createAgent(['name' => 'Exec Agent', 'slug' => 'exec-agent'], 'usr_exec_owner');
+$projectRepo->upsertMember($projPrivate['id'], $agentExec['id'], 'agent', 'agent', 'usr_exec_owner');
+$devMintForeignAgent = $controller->mintToken(new Request('POST', '/api/v1/pm/tokens', [], [], [
+    'agent_id' => $agentExec['id'],
+    'name' => 'Hijack Exec Agent',
+    'scopes' => ['pm:read'],
+    'project_ids' => [$projA['id']],
+]));
+$assert('F-02: Non-SystemAdmin blocked from minting token for agent belonging to unmanaged project (403)', $devMintForeignAgent->getStatusCode() === 403);
+
+// SystemAdmin CAN mint pm:admin pinned & wildcard tokens; agent tokens cannot call mintToken/revokeToken
+$fakeAuth->stubUser = ['id' => 'usr_sys_admin', 'roles' => ['Admin'], 'guard' => 'bearer'];
+$sysMintPinnedAdmin = $controller->mintToken(new Request('POST', '/api/v1/pm/tokens', [], [], [
+    'agent_id' => $agentA['id'],
+    'name' => 'Pinned Admin Agent Key',
+    'scopes' => ['pm:admin'],
+    'project_ids' => [$projA['id']],
+]));
+$sysMintPinnedBody = json_decode($sysMintPinnedAdmin->getBody(), true);
+$rawPinnedAdminTok = (string)($sysMintPinnedBody['data']['plaintext_token'] ?? '');
+$pinnedAdminTokId = (string)($sysMintPinnedBody['data']['token']['id'] ?? '');
+
+$sysMintWildcard = $controller->mintToken(new Request('POST', '/api/v1/pm/tokens', [], [], [
+    'agent_id' => $agentA['id'],
+    'name' => 'Wildcard Read Key',
+    'scopes' => ['pm:read'],
+    'project_ids' => [],
+]));
+$wildcardTokId = (string)(json_decode($sysMintWildcard->getBody(), true)['data']['token']['id'] ?? '');
+$assert('F-02: SystemAdmin can mint pm:admin and wildcard tokens (201)', $sysMintPinnedAdmin->getStatusCode() === 201 && $sysMintWildcard->getStatusCode() === 201);
+
+// Non-SystemAdmin blocked from revoking SystemAdmin pm:admin or wildcard tokens
+$fakeAuth->stubUser = ['id' => 'usr_dev_1', 'roles' => ['Developer'], 'guard' => 'bearer'];
+$devRevokeAdminTok = $controller->revokeToken(new Request('DELETE', '/api/v1/pm/tokens/' . $pinnedAdminTokId), $pinnedAdminTokId);
+$devRevokeWildcardTok = $controller->revokeToken(new Request('DELETE', '/api/v1/pm/tokens/' . $wildcardTokId), $wildcardTokId);
+$assert('F-02: Non-SystemAdmin blocked from revoking pm:admin or wildcard tokens (403)', $devRevokeAdminTok->getStatusCode() === 403 && $devRevokeWildcardTok->getStatusCode() === 403);
+
+// Agent token with pm:admin scope denied canManageAgents() — cannot mint or revoke tokens
+$fakeAuth->stubUser = null;
+$agentSelfEscalate = $controller->mintToken(new Request('POST', '/api/v1/pm/tokens', ['authorization' => 'Bearer ' . $rawPinnedAdminTok], [], [
+    'agent_id' => $agentA['id'],
+    'name' => 'Self-Escalated Wildcard',
+    'scopes' => ['pm:admin'],
+    'project_ids' => [],
+]));
+$agentRevokeOther = $controller->revokeToken(new Request('DELETE', '/api/v1/pm/tokens/' . $wildcardTokId, ['authorization' => 'Bearer ' . $rawPinnedAdminTok]), $wildcardTokId);
+$assert('F-02: Agent token with pm:admin scope denied mintToken (403) and revokeToken (403)', $agentSelfEscalate->getStatusCode() === 403 && $agentRevokeOther->getStatusCode() === 403);
+
+// Agent pinned to projPrivate via token_project_ids WITHOUT project membership cannot claim or post handoff
+$nonMemberToken = $tokenService->mintToken($agentA['id'], 'Unrostered Secret Key', ['pm:read', 'pm:claim', 'pm:handoff'], [$projPrivate['id']], 7, 'usr_sys_admin')['plaintext_token'];
+$nonMemberClaim = $controller->claim(new Request('POST', '/api/v1/pm/tasks/' . $tSecret['id'] . '/claim', ['authorization' => 'Bearer ' . $nonMemberToken]), $tSecret['id']);
+$nonMemberHandoff = $controller->addHandoff(new Request('POST', '/api/v1/pm/tasks/' . $tSecret['id'] . '/handoffs', ['authorization' => 'Bearer ' . $nonMemberToken], [], [
+    'summary' => 'Unauthorized handoff attempt',
+]), $tSecret['id']);
+$assert('F-02: Non-member agent denied claim (403) and addHandoff (403) even with project-pinned token', $nonMemberClaim->getStatusCode() === 403 && $nonMemberHandoff->getStatusCode() === 403);
+
 // Cleanup
 @unlink($tmpAudit);
 @unlink($tmpAudit . '.lock');

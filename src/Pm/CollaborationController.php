@@ -168,6 +168,9 @@ class CollaborationController
         }
 
         $membership = $this->projectRepo->getMember((string)$project['id'], (string)$user['id']);
+        if (!$this->policy->canManageTasks($user, $project, $membership)) {
+            return Response::error('Forbidden: Active project membership and write scope required to delete comments.', [], 403, [], $request->getTraceId());
+        }
         $isAuthor = (string)$comment['author_id'] === (string)$user['id'];
         if (!$isAuthor && !$this->policy->canManageMembers($user, $project, $membership)) {
             return Response::error('Forbidden: Only the comment author or a project admin can delete this comment.', [], 403, [], $request->getTraceId());
@@ -203,6 +206,9 @@ class CollaborationController
         }
 
         $membership = $this->projectRepo->getMember((string)$project['id'], (string)$user['id']);
+        if (!$this->policy->canManageTasks($user, $project, $membership)) {
+            return Response::error('Forbidden: Active project membership and write scope required to edit comments.', [], 403, [], $request->getTraceId());
+        }
         $isAuthor = (string)$comment['author_id'] === (string)$user['id'];
         if (!$isAuthor && !$this->policy->canManageMembers($user, $project, $membership)) {
             return Response::error('Forbidden: Only the comment author or a project admin can edit this comment.', [], 403, [], $request->getTraceId());
@@ -213,7 +219,7 @@ class CollaborationController
             return Response::error('Validation failed.', ['body' => ['Comment body must be 1-20000 characters.']], 422, [], $request->getTraceId());
         }
 
-        $renderedHtml = CommentService::renderSafeMarkdown($bodyText);
+        $renderedHtml = $this->commentService->renderSafeMarkdown($bodyText);
         $updated = $this->collabRepo->updateComment($commentId, $bodyText, $renderedHtml);
         $this->logAudit($request, $user, 'PM_COMMENT_UPDATE', 'pm_comments', $commentId, ['task_id' => $comment['task_id']], ['edited' => true]);
 
@@ -272,14 +278,18 @@ class CollaborationController
         if ($project === null) {
             return Response::error('Project workspace not found.', [], 404, [], $request->getTraceId());
         }
-        $membership = $this->projectRepo->getMember((string)$project['id'], (string)$user['id']);
-        if (!$this->policy->canViewTasks($user, $project, $membership)) {
-            return Response::error('Forbidden.', [], 403, [], $request->getTraceId());
-        }
-
         $targetUserId = trim((string)($request->getBody()['user_id'] ?? (string)$user['id']));
         if ($targetUserId === '') {
             $targetUserId = (string)$user['id'];
+        }
+        $isSelf = $targetUserId === (string)$user['id'];
+        $membership = $this->projectRepo->getMember((string)$project['id'], (string)$user['id']);
+        if (!$isSelf || !empty($user['is_agent'])) {
+            if (!$this->policy->canManageTasks($user, $project, $membership)) {
+                return Response::error('Forbidden: Project manage permission required to add other watchers.', [], 403, [], $request->getTraceId());
+            }
+        } elseif (!$this->policy->canViewTasks($user, $project, $membership)) {
+            return Response::error('Forbidden.', [], 403, [], $request->getTraceId());
         }
         $meta = is_array($task['metadata'] ?? null) ? $task['metadata'] : [];
         $watchers = array_values(array_unique(array_filter(array_map('strval', (array)($meta['watchers'] ?? [])))));
@@ -316,13 +326,17 @@ class CollaborationController
         if ($project === null) {
             return Response::error('Project workspace not found.', [], 404, [], $request->getTraceId());
         }
-        $membership = $this->projectRepo->getMember((string)$project['id'], (string)$user['id']);
-        if (!$this->policy->canViewTasks($user, $project, $membership)) {
-            return Response::error('Forbidden.', [], 403, [], $request->getTraceId());
-        }
-
         if ($watcherId === 'self' || $watcherId === '') {
             $watcherId = (string)$user['id'];
+        }
+        $isSelf = $watcherId === (string)$user['id'];
+        $membership = $this->projectRepo->getMember((string)$project['id'], (string)$user['id']);
+        if (!$isSelf || !empty($user['is_agent'])) {
+            if (!$this->policy->canManageTasks($user, $project, $membership)) {
+                return Response::error('Forbidden: Project manage permission required to remove other watchers.', [], 403, [], $request->getTraceId());
+            }
+        } elseif (!$this->policy->canViewTasks($user, $project, $membership)) {
+            return Response::error('Forbidden.', [], 403, [], $request->getTraceId());
         }
         $meta = is_array($task['metadata'] ?? null) ? $task['metadata'] : [];
         $watchers = array_values(array_filter(

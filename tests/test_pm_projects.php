@@ -206,6 +206,63 @@ try {
 }
 $assert('Sole project owner cannot be demoted via upsertMember (422)', $demoteCode === 422);
 
+// Regression (F-13): Project admin cannot assign owner role or modify/remove an existing owner (403)
+$repo->upsertMember($proj['id'], 'usr_proj_admin', 'admin', 'human', 'usr_dev_1');
+$fakeAuth->stubUser = ['id' => 'usr_proj_admin', 'roles' => ['Developer'], 'guard' => 'bearer'];
+
+$adminSelfPromote = $controller->upsertMember(new Request('POST', '/api/v1/pm/projects/' . $proj['id'] . '/members', [], [], [
+    'user_id' => 'usr_proj_admin',
+    'role' => 'owner',
+    'member_type' => 'human',
+]), $proj['id']);
+$adminDemoteOwner = $controller->upsertMember(new Request('POST', '/api/v1/pm/projects/' . $proj['id'] . '/members', [], [], [
+    'user_id' => 'usr_dev_1',
+    'role' => 'member',
+    'member_type' => 'human',
+]), $proj['id']);
+$adminRemoveOwner = $controller->removeMember(new Request('DELETE', '/api/v1/pm/projects/' . $proj['id'] . '/members/usr_dev_1'), $proj['id'], 'usr_dev_1');
+$adminAddMember = $controller->upsertMember(new Request('POST', '/api/v1/pm/projects/' . $proj['id'] . '/members', [], [], [
+    'user_id' => 'usr_regular_2',
+    'role' => 'member',
+    'member_type' => 'human',
+]), $proj['id']);
+$assert(
+    'F-13: Project admin blocked from assigning owner (403), demoting owner (403), or removing owner (403), while still able to add member (200)',
+    $adminSelfPromote->getStatusCode() === 403
+    && $adminDemoteOwner->getStatusCode() === 403
+    && $adminRemoveOwner->getStatusCode() === 403
+    && $adminAddMember->getStatusCode() === 200
+);
+
+// Regression (F-16): Directory endpoint enforces pm.projects.view & agent pm:read scope
+$fakeAuth->stubUser = ['id' => 'agt_no_read', 'roles' => ['Member'], 'guard' => 'bearer', 'is_agent' => true, 'token_scopes' => ['pm:claim']];
+$dirNoScope = $controller->directory(new Request('GET', '/api/v1/pm/directory'));
+$fakeAuth->stubUser = ['id' => 'usr_no_perm', 'roles' => ['Guest'], 'guard' => 'bearer'];
+$dirNoPerm = $controller->directory(new Request('GET', '/api/v1/pm/directory'));
+$fakeAuth->stubUser = ['id' => 'usr_dev_1', 'roles' => ['Developer'], 'guard' => 'bearer'];
+$dirAllowed = $controller->directory(new Request('GET', '/api/v1/pm/directory'));
+$assert(
+    'F-16: GET /api/v1/pm/directory blocks agent without pm:read (403) and user without pm.projects.view (403), allows Developer (200)',
+    $dirNoScope->getStatusCode() === 403
+    && $dirNoPerm->getStatusCode() === 403
+    && $dirAllowed->getStatusCode() === 200
+);
+
+// Regression (F-32): settings.git_repo_id cannot bypass Git repo ownership validation on store/update
+$fakeAuth->stubUser = ['id' => 'usr_dev_1', 'roles' => ['Developer'], 'guard' => 'bearer'];
+$massAssignStore = $controller->store(new Request('POST', '/api/v1/pm/projects', [], [], [
+    'project_key' => 'GITMASS',
+    'name' => 'Mass Assign Guard Project',
+    'settings' => ['git_repo_id' => 'repo_foreign_secret', 'theme' => 'dark'],
+]));
+$massAssignProj = json_decode($massAssignStore->getBody(), true)['data']['project'] ?? [];
+$assert(
+    'F-32: settings.git_repo_id is stripped on project create so it cannot bypass git_repo_id ownership checks',
+    $massAssignStore->getStatusCode() === 201
+    && ($massAssignProj['git_repo_id'] ?? null) === null
+    && !isset($massAssignProj['settings']['git_repo_id'])
+);
+
 // Regression: Create Workspace UI uses trailing slash POST /projects/, CSRF header, project.id check & CSP/XSS safety
 $projectsView = (string)file_get_contents($baseDir . '/resources/views/pm/projects.php');
 $projectsJs = (string)file_get_contents($baseDir . '/js/pm-projects.js');

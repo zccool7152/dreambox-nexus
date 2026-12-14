@@ -30,6 +30,18 @@ class AgentTokenService
     }
 
     /**
+     * Scoped `nxpm_` AI agent bearer tokens are strictly confined to PM routes (`/api/v1/pm/*` and `/projects/*`).
+     */
+    public static function isAllowedPath(string $path): bool
+    {
+        $normalized = '/' . ltrim(strtolower(trim($path)), '/');
+        return $normalized === '/api/v1/pm'
+            || str_starts_with($normalized, '/api/v1/pm/')
+            || $normalized === '/projects'
+            || str_starts_with($normalized, '/projects/');
+    }
+
+    /**
      * Mint a new scoped Bearer token for an active AI agent profile.
      *
      * @param array<int, string> $scopes

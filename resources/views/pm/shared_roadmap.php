@@ -5,7 +5,6 @@ $isValid = !empty($valid) && is_array($payload ?? null);
 $appBaseSafe = htmlspecialchars((string)($appBase ?? ''), ENT_QUOTES, 'UTF-8');
 $pmCssFile = dirname(__DIR__, 3) . '/css/pm.css';
 $pmCssVer = is_file($pmCssFile) ? (int)filemtime($pmCssFile) : time();
-$cspNonceSafe = htmlspecialchars((string)($cspNonce ?? $nonce ?? (\Nexus\Security\Headers::getNonce() ?: '')), ENT_QUOTES, 'UTF-8');
 
 $project = $isValid && is_array($payload['project'] ?? null) ? $payload['project'] : [];
 $summary = $isValid && is_array($payload['summary'] ?? null) ? $payload['summary'] : [];
@@ -31,7 +30,7 @@ $pageTitle = $isValid
     <link rel="stylesheet" href="<?= $appBaseSafe ?>/css/pm.css?v=<?= $pmCssVer ?>">
 </head>
 <body>
-    <main class="container" data-csp-nonce="<?= $cspNonceSafe ?>">
+    <main class="container">
         <?php if (!$isValid): ?>
             <header class="admin-header">
                 <div>

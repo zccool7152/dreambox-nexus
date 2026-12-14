@@ -598,34 +598,36 @@ class InquiryController
         }
 
         $now = time();
-        $key = 'rate:' . hash('sha256', $request->getClientIp() . '|' . $scope);
+        $key = 'rate_' . hash('sha256', $request->getClientIp() . '|' . $scope);
         $filePath = rtrim($this->rateStoragePath, '/') . '/' . $key . '.rate';
-        $isNew = !file_exists($filePath);
-        $fp = @fopen($filePath, 'c+');
-
-        $hits = 1;
         $resetAt = $now + $windowSeconds;
+        $hits = $maxHits + 1;
 
-        if ($fp !== false) {
-            if ($isNew) {
-                @chmod($filePath, 0600);
-            }
-            if (@flock($fp, LOCK_EX)) {
-                $raw = (string)stream_get_contents($fp);
-                if ($raw !== '') {
-                    $decoded = json_decode($raw, true);
-                    if (is_array($decoded) && (int)($decoded['reset_at'] ?? 0) >= $now) {
-                        $hits = ((int)($decoded['hits'] ?? 0)) + 1;
-                        $resetAt = (int)$decoded['reset_at'];
-                    }
+        if (!is_link($this->rateStoragePath) && !is_link($filePath)) {
+            $isNew = !file_exists($filePath);
+            $fp = @fopen($filePath, 'c+');
+            if ($fp !== false) {
+                if ($isNew) {
+                    @chmod($filePath, 0600);
                 }
-                ftruncate($fp, 0);
-                rewind($fp);
-                fwrite($fp, (string)json_encode(['hits' => $hits, 'reset_at' => $resetAt]));
-                fflush($fp);
-                @flock($fp, LOCK_UN);
+                if (@flock($fp, LOCK_EX)) {
+                    $hits = 1;
+                    $raw = (string)stream_get_contents($fp);
+                    if ($raw !== '') {
+                        $decoded = json_decode($raw, true);
+                        if (is_array($decoded) && (int)($decoded['reset_at'] ?? 0) >= $now) {
+                            $hits = ((int)($decoded['hits'] ?? 0)) + 1;
+                            $resetAt = (int)$decoded['reset_at'];
+                        }
+                    }
+                    ftruncate($fp, 0);
+                    rewind($fp);
+                    fwrite($fp, (string)json_encode(['hits' => $hits, 'reset_at' => $resetAt]));
+                    fflush($fp);
+                    @flock($fp, LOCK_UN);
+                }
+                @fclose($fp);
             }
-            @fclose($fp);
         }
 
         if ($hits > $maxHits) {
@@ -749,37 +751,44 @@ class InquiryController
                 return;
             }
 
-            $orgLine = $inquiry['organization'] !== '' ? "Organization: {$inquiry['organization']}\n" : '';
-            $bodyText = "Reference: {$inquiry['reference_code']}\n"
-                . "Track: {$inquiry['track_label']}\n"
-                . "From: {$inquiry['name']} <{$inquiry['email']}>\n"
-                . $orgLine
-                . "Audit Block Hash: {$inquiry['audit_hash']}\n\n"
-                . $inquiry['message'];
+            $systemFromAddress = 'noreply@' . MailRepository::getMailDomain();
+            $refCode = (string)($inquiry['reference_code'] ?? '');
+            $trackLabel = (string)($inquiry['track_label'] ?? 'General');
+            $auditHash = (string)($inquiry['audit_hash'] ?? '');
+            $scanStatus = (string)($precomputedScan['status'] ?? 'clean');
+
+            $bodyText = "A new encrypted executive briefing inquiry has been logged in the vault.\n\n"
+                . "Reference: {$refCode}\n"
+                . "Track: {$trackLabel}\n"
+                . "Security Scan: {$scanStatus}\n"
+                . "Audit Block Hash: {$auditHash}\n\n"
+                . "To protect submitter PII (GDPR/HIPAA), contact details and message content are stored exclusively in the encrypted Inquiry Vault. "
+                . "Review the decrypted submission inside /admin/inquiries.";
 
             $safeBodyHtml = '<div class="nx-briefing-mail">'
-                . '<p><strong>Executive Briefing Reference:</strong> ' . htmlspecialchars((string)$inquiry['reference_code'], ENT_QUOTES, 'UTF-8') . '</p>'
-                . '<p><strong>Track:</strong> ' . htmlspecialchars((string)$inquiry['track_label'], ENT_QUOTES, 'UTF-8') . '<br>'
-                . '<strong>Sender:</strong> ' . htmlspecialchars((string)$inquiry['name'], ENT_QUOTES, 'UTF-8')
-                . ' (' . htmlspecialchars((string)$inquiry['email'], ENT_QUOTES, 'UTF-8') . ')'
-                . ($inquiry['organization'] !== '' ? '<br><strong>Organization:</strong> ' . htmlspecialchars((string)$inquiry['organization'], ENT_QUOTES, 'UTF-8') : '')
-                . '</p><hr><p>' . nl2br(htmlspecialchars((string)$inquiry['message'], ENT_QUOTES, 'UTF-8')) . '</p>'
+                . '<p>A new encrypted executive briefing inquiry has been logged in the vault.</p>'
+                . '<p><strong>Executive Briefing Reference:</strong> ' . htmlspecialchars($refCode, ENT_QUOTES, 'UTF-8') . '<br>'
+                . '<strong>Track:</strong> ' . htmlspecialchars($trackLabel, ENT_QUOTES, 'UTF-8') . '<br>'
+                . '<strong>Security Scan:</strong> ' . htmlspecialchars($scanStatus, ENT_QUOTES, 'UTF-8') . '<br>'
+                . '<strong>Audit Block Hash:</strong> <code>' . htmlspecialchars($auditHash, ENT_QUOTES, 'UTF-8') . '</code></p>'
+                . '<p>Submitter contact details and message content are stored exclusively in the encrypted Inquiry Vault. '
+                . 'Open <strong>/admin/inquiries</strong> to review this submission.</p>'
                 . '</div>';
 
             $this->mailRepo->saveMessage([
                 'owner_user_id' => (string)$adminMailbox['user_id'],
                 'mailbox_address' => (string)$adminMailbox['address'],
                 'folder' => 'inbox',
-                'from_name' => (string)$inquiry['name'],
-                'from_address' => (string)$inquiry['email'],
+                'from_name' => 'Nexus Briefing Vault',
+                'from_address' => $systemFromAddress,
                 'to_address' => (string)$adminMailbox['address'],
-                'subject' => "[{$inquiry['reference_code']}] {$inquiry['track_label']} — {$inquiry['name']}",
+                'subject' => "[{$refCode}] New Executive Briefing — {$trackLabel}",
                 'body_text' => $bodyText,
                 'body_html' => $safeBodyHtml,
                 'is_read' => false,
                 'is_starred' => true,
             ], [
-                'status' => $precomputedScan['status'] ?? 'clean',
+                'status' => $scanStatus,
                 'sanitized_html' => $safeBodyHtml,
                 'threats' => $precomputedScan['threats'] ?? [],
                 'spam_score' => $precomputedScan['spam_score'] ?? 0.0,

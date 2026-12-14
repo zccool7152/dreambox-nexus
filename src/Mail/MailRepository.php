@@ -7,6 +7,7 @@ use InvalidArgumentException;
 use Nexus\Core\Env;
 use Nexus\Crypto\Crypto;
 use Nexus\Database\Database;
+use Nexus\Security\DataMasker;
 use RuntimeException;
 
 /**
@@ -686,7 +687,7 @@ class MailRepository
     /**
      * Normalize SPF/DKIM/DMARC authentication results on a message record.
      *
-     * @return array{spf: string, dkim: string, dmarc: string, sender_verified: bool, internal: bool}
+     * @return array{spf: string, dkim: string, dmarc: string, authserv_id: string, dkim_aligned: bool, spf_aligned: bool, sender_verified: bool, internal: bool}
      */
     public static function normalizeAuthResults(mixed $rawAuth, bool $isInternalMessage = false, string $fromAddress = ''): array
     {
@@ -698,14 +699,22 @@ class MailRepository
         $spf = strtolower(trim((string)($arr['spf'] ?? 'none')));
         $dkim = strtolower(trim((string)($arr['dkim'] ?? 'none')));
         $dmarc = strtolower(trim((string)($arr['dmarc'] ?? 'none')));
+        $authservId = strtolower(trim((string)($arr['authserv_id'] ?? '')));
+        $dkimAligned = !empty($arr['dkim_aligned']);
+        $spfAligned = !empty($arr['spf_aligned']);
+
         $localDomain = '@' . strtolower(self::getMailDomain());
         $isNativeInternal = $isInternalMessage && $fromAddress !== '' && str_ends_with(strtolower($fromAddress), $localDomain);
-        $cryptoVerified = ($dmarc === 'pass') || ($spf === 'pass' && $dkim === 'pass');
+        $cryptoVerified = ($dmarc === 'pass')
+            || ($dmarc === 'none' && $spf === 'pass' && $dkim === 'pass' && $dkimAligned && $spfAligned);
 
         return [
             'spf' => $spf !== '' ? $spf : 'none',
             'dkim' => $dkim !== '' ? $dkim : 'none',
             'dmarc' => $dmarc !== '' ? $dmarc : 'none',
+            'authserv_id' => $authservId,
+            'dkim_aligned' => $dkimAligned,
+            'spf_aligned' => $spfAligned,
             'sender_verified' => $isNativeInternal || $cryptoVerified,
             'internal' => $isNativeInternal,
         ];
@@ -713,7 +722,8 @@ class MailRepository
 
     /**
      * Enforce cryptographic sender authentication: only treat external senders as verified if they pass
-     * DMARC (dmarc=pass) OR both SPF+DKIM (spf=pass && dkim=pass), or native internal @MAIL_DOMAIN delivery.
+     * DMARC (dmarc=pass), or when DMARC is absent/none and both SPF+DKIM pass with From-domain alignment,
+     * or native internal @MAIL_DOMAIN delivery. Never verifies on dmarc=fail or unaligned SPF+DKIM.
      */
     public function isMessageSenderVerified(array $message): bool
     {
@@ -724,7 +734,7 @@ class MailRepository
         }
 
         $auth = self::normalizeAuthResults($message['auth_results'] ?? [], false, $fromAddress);
-        return ($auth['dmarc'] === 'pass') || ($auth['spf'] === 'pass' && $auth['dkim'] === 'pass');
+        return !empty($auth['sender_verified']);
     }
 
     private static function toArrayRecursive(mixed $value): mixed
@@ -1441,12 +1451,22 @@ class MailRepository
             }
 
             if (count($items) < $limit) {
+                $rawSubject = (string)($msg['subject'] ?? '(No Subject)');
+                $rawFrom = (string)($msg['from_address'] ?? '');
+                $rawTo = (string)($msg['to_address'] ?? '');
+
+                // Exclude Inquiry Vault notification messages from SecOps queue telemetry
+                // so inquiry references/metadata are never exposed outside /admin/inquiries.
+                if (preg_match('/^\[NX-BRF-[A-Z0-9-]+\]/i', $rawSubject) === 1) {
+                    continue;
+                }
+
                 $items[] = [
                     'id' => $msg['id'],
                     'direction' => $direction,
-                    'from_address' => (string)($msg['from_address'] ?? ''),
-                    'to_address' => (string)($msg['to_address'] ?? ''),
-                    'subject' => (string)($msg['subject'] ?? '(No Subject)'),
+                    'from_address' => $rawFrom !== '' ? DataMasker::maskEmail($rawFrom) : '',
+                    'to_address' => $rawTo !== '' ? DataMasker::maskEmail($rawTo) : '',
+                    'subject' => $rawSubject,
                     'folder' => $folder,
                     'scan_status' => $scanStatus,
                     'spam_score' => (float)($msg['spam_score'] ?? 0.0),
