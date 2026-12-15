@@ -107,11 +107,19 @@ class AuthController
         $this->session->start();
         $appBase = Request::getAppBase();
         $csrfToken = $this->csrf->generate($this->session->getId());
+        $error = $this->session->getFlash('auth_error');
+        $timeoutExpired = !empty($this->session->get('__timeout_expired'));
+        if ($timeoutExpired) {
+            $this->session->remove('__timeout_expired');
+        }
+        if (empty($error) && ($timeoutExpired || $request->getString('expired', '') === '1')) {
+            $error = 'Your session expired due to HIPAA inactivity timeout. Please sign in again.';
+        }
         $html = $this->view->render('auth.login', [
             'appBase' => $appBase,
             'csrfToken' => $csrfToken,
             'nonce' => \Nexus\Security\Headers::getNonce(),
-            'error' => $this->session->getFlash('auth_error'),
+            'error' => $error,
             'success' => $this->session->getFlash('auth_success'),
         ]);
 
@@ -877,9 +885,10 @@ class AuthController
             return Response::redirect(Request::getAppBase() . '/');
         }
 
-        $this->logEvent(Logger::INFO, 'auth.logout', ['user_id' => $user['id'] ?? null], $request);
+        $reason = $request->getString('reason', '') === 'idle_timeout' ? 'idle_timeout' : 'manual';
+        $this->logEvent(Logger::INFO, 'auth.logout', ['user_id' => $user['id'] ?? null, 'reason' => $reason], $request);
         if ($user !== null) {
-            $this->audit($request, $user['id'], 'auth.logout', $user['id']);
+            $this->audit($request, $user['id'], 'auth.logout', $user['id'], ['reason' => $reason]);
         }
         $rawBearer = $isBearer ? $request->getBearerToken() : null;
         $this->auth->logout($rawBearer);

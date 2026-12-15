@@ -69,6 +69,24 @@ $it("Login form contains method=POST", str_contains($body1, 'method="POST"'));
 $it("Login form contains name=email and name=password", str_contains($body1, 'name="email"') && str_contains($body1, 'name="password"'));
 $it("Zero credential leaks in HTML markup", !str_contains($body1, $tempPassword) && !str_contains($body1, '[REDACTED_HISTORICAL_PASSWORD]'));
 
+// NEXUS-53: GET /auth/login timeout notice (?expired=1 and __timeout_expired)
+$expiredQueryReq = new \Nexus\Core\Request('GET', '/auth/login?expired=1', ['accept' => 'text/html'], ['expired' => '1'], [], '', '127.0.0.1', null, '/auth/login');
+$expiredQueryRes = $app->handle($expiredQueryReq);
+$it(
+    'NEXUS-53: GET /auth/login?expired=1 renders HIPAA inactivity timeout notice',
+    $expiredQueryRes->getStatusCode() === 200 && str_contains($expiredQueryRes->getBody(), 'HIPAA inactivity timeout')
+);
+
+$_SESSION['__timeout_expired'] = true;
+$expiredSessReq = new \Nexus\Core\Request('GET', '/auth/login', ['accept' => 'text/html'], [], [], '', '127.0.0.1', null, '/auth/login');
+$expiredSessRes = $app->handle($expiredSessReq);
+$it(
+    'NEXUS-53: GET /auth/login surfaces and clears __timeout_expired session flag',
+    $expiredSessRes->getStatusCode() === 200
+    && str_contains($expiredSessRes->getBody(), 'HIPAA inactivity timeout')
+    && empty($_SESSION['__timeout_expired'])
+);
+
 // 2. POST /auth/login (Simulate browser form POST)
 $session->start();
 $csrfToken2 = $csrf->generate($session->getId());
@@ -382,6 +400,48 @@ $ghUrl = $githubPkce->getAuthorizationUrl('state456', 'challengeGH');
 $it("F-56: GitHubProvider includes PKCE code_challenge=S256 in authorization URL",
     str_contains($ghUrl, 'code_challenge=challengeGH')
     && str_contains($ghUrl, 'code_challenge_method=S256')
+);
+
+// NEXUS-53: Sentinel HIPAA Idle Timeout Auto-Logout & Login Redirect
+$session->start();
+$idleAuth = new \Nexus\Auth\Auth($session, new \Nexus\Crypto\Hasher(), $db);
+$idleAuth->loginWithSession($lifecycleUserId, $testEmail, 'Lifecycle QA User');
+$idleLogoutCsrf = $csrf->generate($session->getId());
+$idleLogoutReq = new \Nexus\Core\Request(
+    'POST',
+    '/auth/logout',
+    ['accept' => 'application/json', 'content-type' => 'application/json', 'x-csrf-token' => $idleLogoutCsrf],
+    [],
+    ['reason' => 'idle_timeout'],
+    json_encode(['reason' => 'idle_timeout']),
+    '127.0.0.1',
+    null,
+    '/auth/logout'
+);
+$idleLogoutRes = $app->handle($idleLogoutReq);
+$it(
+    'NEXUS-53: POST /auth/logout with reason=idle_timeout terminates session and returns HTTP 200 JSON',
+    $idleLogoutRes->getStatusCode() === 200 && str_contains($idleLogoutRes->getBody(), 'Successfully logged out.')
+);
+
+$uxJsFile = dirname(__DIR__) . '/js/nexus-ux.js';
+$uxJsCode = is_file($uxJsFile) ? (string)file_get_contents($uxJsFile) : '';
+$it(
+    'NEXUS-53: js/nexus-ux.js is mirrored in public/js/, implements auto-logout redirect & cross-tab sync, and preserves zero-XSS invariants',
+    is_file($uxJsFile)
+    && is_file(dirname(__DIR__) . '/public/js/nexus-ux.js')
+    && str_contains($uxJsCode, 'function handleSessionTimeout(')
+    && str_contains($uxJsCode, '/auth/logout/')
+    && str_contains($uxJsCode, '/auth/login/?expired=1')
+    && str_contains($uxJsCode, 'window.location.replace(')
+    && str_contains($uxJsCode, 'visibilitychange')
+    && str_contains($uxJsCode, "addEventListener('storage'")
+    && str_contains($uxJsCode, 'nx-sentinel-activity')
+    && !str_contains($uxJsCode, 'innerHTML')
+    && !str_contains($uxJsCode, 'outerHTML')
+    && !str_contains($uxJsCode, 'insertAdjacentHTML')
+    && !preg_match('/\beval\s*\(/', $uxJsCode)
+    && !str_contains($uxJsCode, 'new Function')
 );
 
 // Clean up disposable lifecycle user and temporary session/rate artifacts

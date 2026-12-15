@@ -615,7 +615,26 @@
     var warned3m = false;
     var warned1m = false;
     var sessionExpiredNotified = false;
+    var sessionExpiredTriggered = false;
+    var sessionTickId = null;
     var renewBusy = false;
+    var ACTIVITY_KEY = 'nx-sentinel-activity';
+    var EXPIRED_KEY = 'nx-sentinel-expired';
+
+    function readSyncTimestamp(key) {
+        try {
+            var raw = window.localStorage.getItem(key);
+            if (typeof raw === 'string' && /^\d{10,16}$/.test(raw)) {
+                return parseInt(raw, 10);
+            }
+        } catch (e) {}
+        return 0;
+    }
+
+    function writeSyncTimestamp(key, ts) {
+        if (typeof ts !== 'number' || !isFinite(ts) || ts <= 0) { return; }
+        try { window.localStorage.setItem(key, String(Math.floor(ts))); } catch (e) {}
+    }
 
     function formatClock(sec) {
         sec = Math.max(0, Math.floor(sec));
@@ -626,6 +645,7 @@
 
     var activityThrottle = 0;
     function recordUserActivity() {
+        if (sessionExpiredTriggered) { return; }
         var now = Date.now();
         if (now - activityThrottle < 2000) { return; }
         activityThrottle = now;
@@ -633,10 +653,11 @@
         warned3m = false;
         warned1m = false;
         sessionExpiredNotified = false;
+        writeSyncTimestamp(ACTIVITY_KEY, now);
     }
 
     function renewSession() {
-        if (!meta.signedIn || renewBusy) { return; }
+        if (!meta.signedIn || renewBusy || sessionExpiredTriggered) { return; }
         renewBusy = true;
         if (drawerRenewBtn) { drawerRenewBtn.disabled = true; drawerRenewBtn.textContent = 'Renewing\u2026'; }
         var endpoint = (meta.base || '') + '/api/v1/security/csrf-token';
@@ -650,6 +671,7 @@
                 warned3m = false;
                 warned1m = false;
                 sessionExpiredNotified = false;
+                writeSyncTimestamp(ACTIVITY_KEY, lastActivityAt);
                 updateSessionRing();
                 notify('HIPAA session timer reset (' + meta.sessionMinutes + ':00)');
             } else {
@@ -661,6 +683,65 @@
             renewBusy = false;
             if (drawerRenewBtn) { drawerRenewBtn.disabled = false; drawerRenewBtn.textContent = 'Renew Session Now'; }
         });
+    }
+
+    function handleSessionTimeout(skipServerLogout) {
+        if (!meta.signedIn || sessionExpiredTriggered) { return; }
+        sessionExpiredTriggered = true;
+        sessionExpiredNotified = true;
+        if (sessionTickId !== null) {
+            window.clearInterval(sessionTickId);
+            sessionTickId = null;
+        }
+
+        var basePrefix = (typeof meta.base === 'string' && meta.base !== '' && meta.base.charAt(0) === '/' && meta.base.indexOf('//') !== 0)
+            ? meta.base.replace(/\/+$/, '')
+            : '';
+        var loginUrl = basePrefix + '/auth/login/?expired=1';
+        var logoutUrl = basePrefix + '/auth/logout/';
+
+        notify('HIPAA idle timeout reached \u2014 redirecting to login\u2026');
+
+        var redirected = false;
+        function goToLogin() {
+            if (redirected) { return; }
+            redirected = true;
+            if (!skipServerLogout) {
+                writeSyncTimestamp(EXPIRED_KEY, Date.now());
+            }
+            window.location.replace(loginUrl);
+        }
+
+        if (skipServerLogout) {
+            goToLogin();
+            return;
+        }
+
+        var logoutForm = doc.getElementById('nxTopbarLogout');
+        var csrfInput = logoutForm ? logoutForm.querySelector('input[name="csrf_token"]') : null;
+        var csrfToken = csrfInput && typeof csrfInput.value === 'string' ? csrfInput.value : '';
+        var fallbackTimer = window.setTimeout(goToLogin, 2500);
+
+        if (typeof window.fetch === 'function' && csrfToken !== '') {
+            window.fetch(logoutUrl, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    'Accept': 'application/json',
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': csrfToken
+                },
+                body: JSON.stringify({ reason: 'idle_timeout' })
+            }).catch(function () {
+                /* Best-effort server logout before redirecting to login */
+            }).finally(function () {
+                window.clearTimeout(fallbackTimer);
+                goToLogin();
+            });
+        } else {
+            window.clearTimeout(fallbackTimer);
+            goToLogin();
+        }
     }
 
     /* ── 5. Floating Sentinel HUD Pill (Bottom-Right) ───────────────────────── */
@@ -1184,7 +1265,7 @@
         gaugeWrap.appendChild(gSvg);
         gaugeWrap.appendChild(gCenter);
 
-        var sNote = el('p', 'nx-session-note', 'HIPAA §164.312(a)(1) enforces a ' + meta.sessionMinutes + '-minute idle timeout. Activity automatically resets the local guard; click Renew to touch your server session.');
+        var sNote = el('p', 'nx-session-note', 'HIPAA §164.312(a)(1) enforces a ' + meta.sessionMinutes + '-minute idle timeout. When the timer hits 00:00, your session is terminated and you are redirected to login.');
 
         var sBtns = el('div', 'nx-session-actions');
         drawerRenewBtn = el('button', 'btn btn-primary', 'Renew Session Now');
@@ -1400,6 +1481,16 @@
         if (!meta.signedIn) { return; }
         var elapsed = Math.floor((Date.now() - lastActivityAt) / 1000);
         var remain = Math.max(0, totalIdleSec - elapsed);
+        if (remain === 0) {
+            var sharedActivity = readSyncTimestamp(ACTIVITY_KEY);
+            if (sharedActivity > lastActivityAt) {
+                lastActivityAt = sharedActivity;
+                elapsed = Math.floor((Date.now() - lastActivityAt) / 1000);
+                remain = Math.max(0, totalIdleSec - elapsed);
+                if (remain > 180) { warned3m = false; }
+                if (remain > 60) { warned1m = false; }
+            }
+        }
         var ratio = totalIdleSec > 0 ? remain / totalIdleSec : 0;
         var label = formatClock(remain);
 
@@ -1422,9 +1513,8 @@
         } else if (remain <= 60 && remain > 0 && !warned1m) {
             warned1m = true;
             notify('HIPAA session expires in under 1 minute');
-        } else if (remain === 0 && !sessionExpiredNotified) {
-            sessionExpiredNotified = true;
-            notify('HIPAA idle limit reached — next request may require re-login');
+        } else if (remain === 0 && !sessionExpiredTriggered) {
+            handleSessionTimeout(false);
         }
     }
 
@@ -1549,11 +1639,31 @@
         doc.addEventListener('pointermove', handleSpotlightMove, { passive: true });
 
         if (meta.signedIn) {
+            writeSyncTimestamp(ACTIVITY_KEY, lastActivityAt);
             ['pointerdown', 'keydown', 'scroll'].forEach(function (ev) {
                 window.addEventListener(ev, recordUserActivity, { passive: true });
             });
+            doc.addEventListener('visibilitychange', function () {
+                if (doc.visibilityState === 'visible') {
+                    updateSessionRing();
+                }
+            });
+            window.addEventListener('storage', function (e) {
+                if (!e) { return; }
+                if (e.key === ACTIVITY_KEY && typeof e.newValue === 'string' && /^\d{10,16}$/.test(e.newValue)) {
+                    var ts = parseInt(e.newValue, 10);
+                    if (ts > lastActivityAt && !sessionExpiredTriggered) {
+                        lastActivityAt = ts;
+                        warned3m = false;
+                        warned1m = false;
+                        updateSessionRing();
+                    }
+                } else if (e.key === EXPIRED_KEY && e.newValue) {
+                    handleSessionTimeout(true);
+                }
+            });
             updateSessionRing();
-            window.setInterval(updateSessionRing, 1000);
+            sessionTickId = window.setInterval(updateSessionRing, 1000);
         }
     }
 

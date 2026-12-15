@@ -4171,6 +4171,35 @@ $assertTest(
     && str_contains($topbarLatestSrc, 'nx-custom-vars')
 );
 
+$assertTest(
+    'Sentinel idle timer terminates session via /auth/logout/ and redirects to /auth/login/?expired=1 at zero with cross-tab sync',
+    str_contains($uxJsSrc, 'function handleSessionTimeout(')
+    && str_contains($uxJsSrc, '/auth/logout/')
+    && str_contains($uxJsSrc, '/auth/login/?expired=1')
+    && str_contains($uxJsSrc, 'window.location.replace(')
+    && str_contains($uxJsSrc, 'visibilitychange')
+    && str_contains($uxJsSrc, "addEventListener('storage'")
+    && str_contains($uxJsSrc, 'nx-sentinel-activity')
+);
+
+$expiredLoginReq = new \Nexus\Core\Request('GET', '/auth/login?expired=1', ['Accept' => 'text/html'], ['expired' => '1'], [], '', '127.0.0.1');
+$expiredLoginRes = $app->handle($expiredLoginReq);
+$assertTest(
+    'GET /auth/login?expired=1 renders HIPAA inactivity timeout notice',
+    $expiredLoginRes->getStatusCode() === 200
+    && str_contains($expiredLoginRes->getContent(), 'HIPAA inactivity timeout')
+);
+
+$_SESSION['__timeout_expired'] = true;
+$sessionExpiredLoginReq = new \Nexus\Core\Request('GET', '/auth/login', ['Accept' => 'text/html'], [], [], '', '127.0.0.1');
+$sessionExpiredLoginRes = $app->handle($sessionExpiredLoginReq);
+$assertTest(
+    'GET /auth/login surfaces and clears __timeout_expired session flag',
+    $sessionExpiredLoginRes->getStatusCode() === 200
+    && str_contains($sessionExpiredLoginRes->getContent(), 'HIPAA inactivity timeout')
+    && empty($_SESSION['__timeout_expired'])
+);
+
 // ── Nexus PM (Sprint 1): Project Workspaces, RBAC/IDOR & Concurrency ─────────
 echo "\n\033[1;37m[PM-S1] Nexus PM Project Workspaces & AI-Agent Readiness\033[0m\n";
 $pmDb = new \Nexus\Database\Database(['driver' => 'sqlite', 'database' => ':memory:']);
