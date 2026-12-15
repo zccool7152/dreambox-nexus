@@ -447,6 +447,48 @@ class GitRepositoryStore
     }
 
     /**
+     * List all non-deleted workspace-visible repositories (used for sanitized public portfolio aggregates).
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function listWorkspaceRepositories(): array
+    {
+        if ($this->useMongo()) {
+            $rows = $this->db->mongoFind('git_repositories', [
+                'deleted_at' => null,
+                'visibility' => 'workspace',
+            ], [
+                'sort' => ['sort_order' => 1, 'updated_at' => -1, 'created_at' => -1],
+            ]);
+            return $this->sortNormalizedRepositories(array_map([$this, 'normalizeRepository'], $rows));
+        }
+
+        if ($this->useSql()) {
+            $rows = $this->db->fetchAll(
+                'SELECT * FROM git_repositories WHERE deleted_at IS NULL AND visibility = ? ORDER BY updated_at DESC, created_at DESC',
+                ['workspace']
+            );
+            return $this->sortNormalizedRepositories(array_map([$this, 'normalizeRepository'], $rows));
+        }
+
+        $store = $this->loadFileStore();
+        $rows = array_values(array_filter(
+            $store['repositories'],
+            static fn(array $row): bool => ($row['deleted_at'] ?? null) === null
+                && strtolower((string)($row['visibility'] ?? 'private')) === 'workspace'
+        ));
+        return $this->sortNormalizedRepositories(array_map([$this, 'normalizeRepository'], $rows));
+    }
+
+    /**
+     * Check whether a non-deleted repository record exists regardless of caller permissions.
+     */
+    public function repositoryExists(string $id): bool
+    {
+        return $this->fetchRawRepository($id) !== null;
+    }
+
+    /**
      * @param array<int, array<string, mixed>> $repos
      * @return array<int, array<string, mixed>>
      */

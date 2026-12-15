@@ -1398,6 +1398,9 @@
         return apiRequest('/api/v1/git/repositories/' + encodeURIComponent(repoId) + '/sync', { method: 'POST', body: {} })
             .then(function (res) {
                 showToast('Repository mirror synced.', 'success');
+                if (window.NexusHeatmap) {
+                    window.NexusHeatmap.reload('gitWorkspaceHeatmap');
+                }
                 var syncedRepo = res && res.data ? res.data.repository : null;
                 return loadWorkspace().then(function () {
                     if (syncedRepo && state.selectedRepo && state.selectedRepo.id === syncedRepo.id) {
@@ -1624,6 +1627,12 @@
         switchSubTab('code');
         resetBlobViewer();
         resetDiffViewer();
+        if (window.NexusHeatmap && repo && repo.id) {
+            window.NexusHeatmap.reload('gitInspectorHeatmap', {
+                repo_id: repo.id,
+                ref: state.selectedRef || ''
+            });
+        }
         loadRefsAndInitialTree();
     }
 
@@ -1645,6 +1654,12 @@
                 };
                 renderRefSelect();
                 renderInspectorTopology();
+                if (window.NexusHeatmap && state.selectedRepo && state.selectedRepo.id) {
+                    window.NexusHeatmap.reload('gitInspectorHeatmap', {
+                        repo_id: state.selectedRepo.id,
+                        ref: state.selectedRef || ''
+                    });
+                }
                 state.treePath = '';
                 state.commits = [];
                 return Promise.all([loadTree(''), loadCommits()]);
@@ -2286,6 +2301,12 @@
                 loadCommits();
             } else {
                 Promise.all([loadTree(''), loadCommits()]);
+            }
+            if (window.NexusHeatmap && state.selectedRepo && state.selectedRepo.id) {
+                window.NexusHeatmap.reload('gitInspectorHeatmap', {
+                    repo_id: state.selectedRepo.id,
+                    ref: state.selectedRef || ''
+                });
             }
         });
     }

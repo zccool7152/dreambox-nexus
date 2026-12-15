@@ -74,6 +74,102 @@ components:
           type: string
           example: The requested resource could not be processed.
 
+    ContributionHeatmapDay:
+      type: object
+      required:
+        - date
+        - count
+        - level
+      properties:
+        date:
+          type: string
+          format: date
+          example: '2026-12-14'
+        count:
+          type: integer
+          minimum: 0
+          example: 7
+        level:
+          type: integer
+          minimum: 0
+          maximum: 4
+          example: 3
+        breakdown:
+          type: object
+          description: Present on authenticated scopes only; omitted on public portfolio responses.
+          properties:
+            git:
+              type: integer
+              minimum: 0
+            pm:
+              type: integer
+              minimum: 0
+            time_ai:
+              type: integer
+              minimum: 0
+
+    ContributionHeatmapSummary:
+      type: object
+      required:
+        - total
+        - active_days
+        - max_count
+        - current_streak
+        - longest_streak
+      properties:
+        total:
+          type: integer
+          minimum: 0
+        active_days:
+          type: integer
+          minimum: 0
+        max_count:
+          type: integer
+          minimum: 0
+        current_streak:
+          type: integer
+          minimum: 0
+        longest_streak:
+          type: integer
+          minimum: 0
+
+    ContributionHeatmapData:
+      type: object
+      required:
+        - scope
+        - public_only
+        - source
+        - start_date
+        - end_date
+        - sources_included
+        - summary
+        - days
+      properties:
+        scope:
+          type: string
+          enum: [portfolio, git, pm, account]
+        public_only:
+          type: boolean
+        source:
+          type: string
+          enum: [all, git, pm, time_ai]
+        start_date:
+          type: string
+          format: date
+        end_date:
+          type: string
+          format: date
+        sources_included:
+          type: array
+          items:
+            type: string
+        summary:
+          $ref: '#/components/schemas/ContributionHeatmapSummary'
+        days:
+          type: array
+          items:
+            $ref: '#/components/schemas/ContributionHeatmapDay'
+
     PmWorkflowStatus:
       type: object
       required:
@@ -10848,3 +10944,214 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/StandardSuccessResponse'
+
+  /api/v1/portfolio/activity/heatmap:
+    get:
+      tags:
+        - Analytics
+      summary: Public Portfolio Contribution Activity Heatmap
+      description: Returns sanitized 52-week aggregate engineering activity counts for the public portfolio. Excludes all private repositories, private projects, PII, and per-source breakdowns.
+      responses:
+        '200':
+          description: Sanitized contribution heatmap retrieved.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/StandardSuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ContributionHeatmapData'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/git/activity/heatmap:
+    get:
+      tags:
+        - Git Workspace
+        - Analytics
+      summary: Git Workspace Contribution Activity Heatmap
+      description: Returns combined Nexus contribution heatmap scoped to accessible Git repositories or a single repository/ref.
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+      parameters:
+        - in: query
+          name: repo_id
+          required: false
+          schema:
+            type: string
+        - in: query
+          name: ref
+          required: false
+          schema:
+            type: string
+        - in: query
+          name: source
+          required: false
+          schema:
+            type: string
+            enum: [all, git, pm, time_ai]
+            default: all
+      responses:
+        '200':
+          description: Git contribution heatmap retrieved.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/StandardSuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ContributionHeatmapData'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '403':
+          description: Forbidden access to target repository.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '404':
+          description: Target repository not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '422':
+          description: Invalid query parameter.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/pm/analytics/heatmap:
+    get:
+      tags:
+        - Nexus PM
+        - Analytics
+      summary: Project Hub Contribution Activity Heatmap
+      description: Returns combined Nexus contribution heatmap across accessible PM workspaces or a specific project.
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+      parameters:
+        - in: query
+          name: project_id
+          required: false
+          schema:
+            type: string
+        - in: query
+          name: source
+          required: false
+          schema:
+            type: string
+            enum: [all, git, pm, time_ai]
+            default: all
+      responses:
+        '200':
+          description: PM contribution heatmap retrieved.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/StandardSuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ContributionHeatmapData'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '403':
+          description: Forbidden access to target project.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '404':
+          description: Target project not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '422':
+          description: Invalid query parameter.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/account/activity/heatmap:
+    get:
+      tags:
+        - Account
+        - Analytics
+      summary: Personal Account Contribution Activity Heatmap
+      description: Returns combined Nexus contribution heatmap scoped strictly to the authenticated user's commits, tasks, comments, time entries, and AI runs.
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+      parameters:
+        - in: query
+          name: source
+          required: false
+          schema:
+            type: string
+            enum: [all, git, pm, time_ai]
+            default: all
+      responses:
+        '200':
+          description: Account contribution heatmap retrieved.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/StandardSuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ContributionHeatmapData'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '422':
+          description: Invalid query parameter.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'

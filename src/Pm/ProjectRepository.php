@@ -272,6 +272,20 @@ class ProjectRepository
     }
 
     /**
+     * List all non-deleted projects marked with 'public' visibility.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function listPublicProjects(): array
+    {
+        $all = $this->fetchAllProjects();
+        return array_values(array_filter(
+            $all,
+            static fn(array $project): bool => strtolower((string)($project['visibility'] ?? 'private')) === 'public'
+        ));
+    }
+
+    /**
      * Update a project with optimistic concurrency version checking.
      *
      * @param array<string, mixed> $changes

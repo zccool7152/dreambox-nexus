@@ -599,6 +599,28 @@ $initialCsrfToken = isset($csrfToken) && is_string($csrfToken) ? $csrfToken : ''
                         </article>
                     </section>
 
+                    <!-- Engineering Activity Heatmap (Public-Safe Aggregate) -->
+                    <section id="activity" class="rx-main-section nx-no-print" aria-labelledby="heading-activity">
+                        <h2 id="heading-activity" class="rx-section-title">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h2v2H7zM11 8h2v2h-2zM15 8h2v2h-2zM7 12h2v2H7zM11 12h2v2h-2zM15 12h2v2h-2z"/></svg>
+                            <span>Engineering Activity</span>
+                        </h2>
+                        <?php
+                            $hmId = 'portfolioActivityHeatmap';
+                            $hmEndpoint = '/api/v1/portfolio/activity/heatmap';
+                            $hmScope = 'portfolio';
+                            $hmTitle = '52-Week Engineering Contribution Graph';
+                            $hmSubtitle = 'Sanitized daily commit & public project delivery cadence across Dreambox Nexus';
+                            $hmBadge = 'Public-Safe Aggregate';
+                            $hmShowFilters = false;
+                            $hmLearnCopy = 'Displays sanitized daily engineering activity counts from workspace-visible Git mirrors and public Project Hub workspaces. Private repositories, task titles, emails, and internal telemetry are never exposed.';
+                            $hmAppBase = $appBase;
+                            $hmExtraParams = [];
+                            $hmDeferLoad = false;
+                            include __DIR__ . '/partials/contribution_heatmap.php';
+                        ?>
+                    </section>
+
                 </div>
             </div>
 
@@ -1256,5 +1278,7 @@ $initialCsrfToken = isset($csrfToken) && is_string($csrfToken) ? $csrfToken : ''
         }
     })();
     </script>
+    <?php $hmJsVer = is_file(__DIR__ . '/../../js/nexus-heatmap.js') ? (int)filemtime(__DIR__ . '/../../js/nexus-heatmap.js') : time(); ?>
+    <script src="<?= htmlspecialchars($appBase) ?>/js/nexus-heatmap.js?v=<?= $hmJsVer ?>"<?= $cspNonce !== '' ? ' nonce="' . htmlspecialchars($cspNonce, ENT_QUOTES, 'UTF-8') . '"' : '' ?> defer></script>
 </body>
 </html>

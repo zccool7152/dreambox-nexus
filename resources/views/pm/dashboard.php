@@ -101,6 +101,21 @@
                     </div>
                 </section>
 
+                <?php
+                    $hmId = 'pmDashboardHeatmap';
+                    $hmEndpoint = '/api/v1/pm/analytics/heatmap';
+                    $hmScope = 'pm';
+                    $hmTitle = 'Workspace Delivery Contribution Activity';
+                    $hmSubtitle = '52-week combined Git commits, PM task completions & comments, and logged time / AI runs';
+                    $hmBadge = !empty($filterProjectId) ? 'Filtered Workspace' : 'All Accessible Workspaces';
+                    $hmShowFilters = true;
+                    $hmLearnCopy = 'Aggregates PM task creations & completions, activity events, logged hours, AI agent runs, and linked Git mirror commits across your accessible Project Hub workspaces.';
+                    $hmAppBase = $appBase;
+                    $hmExtraParams = ['project_id' => (string)($filterProjectId ?? '')];
+                    $hmDeferLoad = false;
+                    include dirname(__DIR__) . '/partials/contribution_heatmap.php';
+                ?>
+
                 <!-- Native SVG Charts: Human vs Agent Throughput & Priority Distribution -->
                 <?php
                     $tp = (array)($overview['throughput'] ?? []);
@@ -280,7 +295,11 @@
         </div>
     </div>
 
-    <?php $pmDashNonce = htmlspecialchars((string)($cspNonce ?? $nonce ?? (\Nexus\Security\Headers::getNonce() ?: '')), ENT_QUOTES, 'UTF-8'); ?>
+    <?php
+        $pmDashNonce = htmlspecialchars((string)($cspNonce ?? $nonce ?? (\Nexus\Security\Headers::getNonce() ?: '')), ENT_QUOTES, 'UTF-8');
+        $pmHmJsVer = is_file(dirname(__DIR__, 3) . '/js/nexus-heatmap.js') ? (int)filemtime(dirname(__DIR__, 3) . '/js/nexus-heatmap.js') : time();
+    ?>
+    <script<?= $pmDashNonce !== '' ? ' nonce="' . $pmDashNonce . '"' : '' ?> src="<?= htmlspecialchars($appBase, ENT_QUOTES, 'UTF-8') ?>/js/nexus-heatmap.js?v=<?= $pmHmJsVer ?>" defer></script>
     <script<?= $pmDashNonce !== '' ? ' nonce="' . $pmDashNonce . '"' : '' ?> src="<?= htmlspecialchars($appBase, ENT_QUOTES, 'UTF-8') ?>/js/pm-dashboard.js?v=<?= $pmJsVer ?>"></script>
 </body>
 </html>

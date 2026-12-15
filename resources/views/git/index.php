@@ -97,6 +97,21 @@ $escBase = htmlspecialchars($appBase, ENT_QUOTES, 'UTF-8');
                     </div>
                 </section>
 
+                <?php
+                    $hmId = 'gitWorkspaceHeatmap';
+                    $hmEndpoint = '/api/v1/git/activity/heatmap';
+                    $hmScope = 'git';
+                    $hmTitle = 'Workspace Contribution Activity';
+                    $hmSubtitle = 'Combined Git commits, linked PM tasks/comments, and logged time across accessible repositories';
+                    $hmBadge = 'All Synced Mirrors';
+                    $hmShowFilters = true;
+                    $hmLearnCopy = 'Counts commits from synced bare Git mirrors, linked PM task completions & comments, and logged engineering time / AI runs across your accessible workspaces.';
+                    $hmAppBase = $appBase;
+                    $hmExtraParams = [];
+                    $hmDeferLoad = false;
+                    include dirname(__DIR__) . '/partials/contribution_heatmap.php';
+                ?>
+
                 <div class="nx-git-tabs-bar">
                     <div class="nx-git-tabs" role="tablist" aria-label="Git workspace sections">
                         <button type="button" class="nx-git-tab is-active" id="gitTabBtnRepos" data-git-tab="repos" role="tab" aria-selected="true" aria-controls="gitPanelRepos">
@@ -202,6 +217,21 @@ $escBase = htmlspecialchars($appBase, ENT_QUOTES, 'UTF-8');
                             Click any branch pill to switch refs, or click any commit node to inspect its diff.
                         </div>
                     </section>
+
+                    <?php
+                        $hmId = 'gitInspectorHeatmap';
+                        $hmEndpoint = '/api/v1/git/activity/heatmap';
+                        $hmScope = 'git';
+                        $hmTitle = 'Repository Contribution Activity';
+                        $hmSubtitle = 'Commit activity for the selected repository & ref plus linked PM workspace delivery';
+                        $hmBadge = 'Selected Repository';
+                        $hmShowFilters = true;
+                        $hmLearnCopy = 'Counts commits on the selected repository & branch/tag along with PM tasks, comments, and time/AI runs from any Project Hub workspace linked to this repository.';
+                        $hmAppBase = $appBase;
+                        $hmExtraParams = [];
+                        $hmDeferLoad = true;
+                        include dirname(__DIR__) . '/partials/contribution_heatmap.php';
+                    ?>
 
                     <div class="nx-git-subtabs" role="tablist" aria-label="Repository inspector views">
                         <button type="button" class="nx-git-tab is-active" id="gitSubTabCode" data-git-subtab="code" role="tab" aria-selected="true" aria-controls="gitSubPanelCode">Code &amp; Tree</button>
@@ -471,6 +501,8 @@ $escBase = htmlspecialchars($appBase, ENT_QUOTES, 'UTF-8');
 
     <div id="gitToast" class="nx-git-toast" role="status" aria-live="polite" hidden></div>
 
+    <?php $gitHmJsVer = is_file($gitRootDir . '/js/nexus-heatmap.js') ? (int)filemtime($gitRootDir . '/js/nexus-heatmap.js') : time(); ?>
+    <script src="<?= $escBase ?>/js/nexus-heatmap.js?v=<?= $gitHmJsVer ?>"<?= $gitNonce !== '' ? ' nonce="' . htmlspecialchars($gitNonce, ENT_QUOTES, 'UTF-8') . '"' : '' ?> defer></script>
     <script src="<?= $escBase ?>/js/git.js?v=<?= $gitJsVer ?>"<?= $gitNonce !== '' ? ' nonce="' . htmlspecialchars($gitNonce, ENT_QUOTES, 'UTF-8') . '"' : '' ?> defer></script>
 </body>
 </html>

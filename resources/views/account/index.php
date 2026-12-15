@@ -109,6 +109,21 @@ if ($initials === '') $initials = 'U';
             </div>
         </section>
 
+        <?php
+            $hmId = 'accountActivityHeatmap';
+            $hmEndpoint = '/api/v1/account/activity/heatmap';
+            $hmScope = 'account';
+            $hmTitle = 'Your Nexus Contribution Activity';
+            $hmSubtitle = 'Personal Git commits, assigned/reported PM tasks & comments, and logged time across Dreambox Nexus';
+            $hmBadge = 'Personal Activity';
+            $hmShowFilters = true;
+            $hmLearnCopy = 'Tracks your personal Git commits (matched to your account email), PM tasks & comments you authored or were assigned, and your logged time & AI agent runs.';
+            $hmAppBase = $appBase;
+            $hmExtraParams = [];
+            $hmDeferLoad = false;
+            include dirname(__DIR__) . '/partials/contribution_heatmap.php';
+        ?>
+
         <!-- Account Grid: Profile Details & Password Rotation -->
         <div class="account-grid">
             <!-- 1. Profile Information -->
@@ -210,6 +225,8 @@ if ($initials === '') $initials = 'U';
         </footer>
     </main>
 
+    <?php $acctHmJsVer = is_file(dirname(__DIR__, 3) . '/js/nexus-heatmap.js') ? (int)filemtime(dirname(__DIR__, 3) . '/js/nexus-heatmap.js') : time(); ?>
+    <script src="<?= htmlspecialchars($appBase, ENT_QUOTES, 'UTF-8') ?>/js/nexus-heatmap.js?v=<?= $acctHmJsVer ?>"<?= !empty($nonce) ? ' nonce="' . htmlspecialchars((string)$nonce, ENT_QUOTES, 'UTF-8') . '"' : '' ?> defer></script>
     <script nonce="<?= $nonce ?? '' ?>">
     document.querySelectorAll('input[name="display_preference"]').forEach(radio => {
         radio.addEventListener('change', () => {

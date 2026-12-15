@@ -1915,3 +1915,55 @@ $router->group(['prefix' => '/api/v1/assets'], function (Router $r) use ($getAss
         return $getAssetController()->listAssetLogs($req, $id);
     }, [], 'api.assets.logs.asset');
 });
+
+// ── Contribution Activity Heatmap API (NEXUS-52) ─────────────────────────────
+$getHeatmapController = function () use ($app): \Nexus\Analytics\ContributionHeatmapController {
+    /** @var Database $db */
+    $db = $app->getContainer()->make(Database::class);
+    $session = new \Nexus\Security\Session($db);
+    $hasher = new \Nexus\Crypto\Hasher();
+    $auth = new \Nexus\Auth\Auth($session, $hasher, $db);
+    $roleMgr = new \Nexus\Auth\Rbac\RoleManager($db);
+    $audit = new \Nexus\Events\AuditLogger($db);
+    $crypto = null;
+    try {
+        $crypto = \Nexus\Git\GitRepositoryStore::createDefaultCrypto();
+    } catch (\Throwable) {
+        $crypto = null;
+    }
+    $gitStore = $crypto !== null ? new \Nexus\Git\GitRepositoryStore($db, $crypto, $audit) : null;
+    $gitMirror = new \Nexus\Git\GitMirrorService();
+    $projectRepo = new \Nexus\Pm\ProjectRepository($db);
+    $taskRepo = new \Nexus\Pm\TaskRepository($db);
+    $collabRepo = new \Nexus\Pm\CollaborationRepository($db);
+    $govRepo = new \Nexus\Pm\GovernanceRepository($db);
+    $cache = new \Nexus\Cache\Cache($db);
+
+    $service = new \Nexus\Analytics\ContributionHeatmapService(
+        $gitStore,
+        $gitMirror,
+        $projectRepo,
+        $taskRepo,
+        $collabRepo,
+        $govRepo,
+        $cache
+    );
+
+    return new \Nexus\Analytics\ContributionHeatmapController($service, $auth, $roleMgr);
+};
+
+$router->get('/api/v1/portfolio/activity/heatmap', function (Request $req) use ($getHeatmapController) {
+    return $getHeatmapController()->portfolioHeatmap($req);
+}, [], 'api.portfolio.activity.heatmap');
+
+$router->get('/api/v1/git/activity/heatmap', function (Request $req) use ($getHeatmapController) {
+    return $getHeatmapController()->gitHeatmap($req);
+}, [], 'api.git.activity.heatmap');
+
+$router->get('/api/v1/pm/analytics/heatmap', function (Request $req) use ($getHeatmapController) {
+    return $getHeatmapController()->pmHeatmap($req);
+}, [], 'api.pm.analytics.heatmap');
+
+$router->get('/api/v1/account/activity/heatmap', function (Request $req) use ($getHeatmapController) {
+    return $getHeatmapController()->accountHeatmap($req);
+}, [], 'api.account.activity.heatmap');

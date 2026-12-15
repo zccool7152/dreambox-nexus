@@ -474,6 +474,84 @@ class GitMirrorService
     }
 
     /**
+     * Aggregate commit counts by UTC/short date (YYYY-MM-DD) for a mirrored repository.
+     *
+     * @param string[]|null $authorEmails Optional lowercase/mixed-case email allowlist for personal attribution.
+     * @return array<string, int> Map of YYYY-MM-DD => commit count
+     */
+    public function getCommitActivityByDay(
+        string $repoId,
+        int $days = 371,
+        ?string $ref = null,
+        ?array $authorEmails = null
+    ): array {
+        if (!$this->mirrorExists($repoId)) {
+            return [];
+        }
+
+        try {
+            $mirrorPath = $this->requireExistingMirror($repoId);
+            $targetRef = $this->resolveRef($mirrorPath, $ref);
+            $qualifiedRef = $this->qualifyRevision($mirrorPath, $targetRef);
+        } catch (RuntimeException) {
+            return [];
+        }
+
+        $days = max(1, min(730, $days));
+        $sinceDate = gmdate('Y-m-d', strtotime('-' . $days . ' days'));
+
+        $res = $this->runGit([
+            '-C', $mirrorPath,
+            'log',
+            '--since=' . $sinceDate,
+            '--format=%ad%x1f%ae',
+            '--date=short',
+            $qualifiedRef,
+            '--',
+        ]);
+        if ($res['exit_code'] !== 0 || trim($res['stdout']) === '') {
+            return [];
+        }
+
+        $emailFilter = null;
+        if ($authorEmails !== null && $authorEmails !== []) {
+            $emailFilter = [];
+            foreach ($authorEmails as $em) {
+                $norm = strtolower(trim((string)$em));
+                if ($norm !== '') {
+                    $emailFilter[$norm] = true;
+                }
+            }
+            if ($emailFilter === []) {
+                return [];
+            }
+        }
+
+        $counts = [];
+        $lines = preg_split('/\r\n|\r|\n/', $res['stdout']) ?: [];
+        foreach ($lines as $line) {
+            $trimmed = trim($line);
+            if ($trimmed === '') {
+                continue;
+            }
+            $parts = explode("\x1f", $trimmed, 2);
+            $date = trim((string)($parts[0] ?? ''));
+            if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) !== 1) {
+                continue;
+            }
+            if ($emailFilter !== null) {
+                $authorEmail = strtolower(trim((string)($parts[1] ?? '')));
+                if (!isset($emailFilter[$authorEmail])) {
+                    continue;
+                }
+            }
+            $counts[$date] = ($counts[$date] ?? 0) + 1;
+        }
+
+        return $counts;
+    }
+
+    /**
      * List directory entries (trees & blobs) at a ref and relative path.
      *
      * @return array{ref: string, path: string, entries: array<int, array<string, mixed>>}

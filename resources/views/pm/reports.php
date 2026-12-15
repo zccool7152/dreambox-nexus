@@ -116,6 +116,21 @@ $cspNonceStr = htmlspecialchars((string)($cspNonce ?? \Nexus\Security\Headers::g
                     </div>
                 </section>
 
+                <?php
+                    $hmId = 'pmReportsHeatmap';
+                    $hmEndpoint = '/api/v1/pm/analytics/heatmap';
+                    $hmScope = 'pm';
+                    $hmTitle = 'Delivery Cadence & Contribution Activity';
+                    $hmSubtitle = '52-week workspace activity across Git commits, PM tasks/comments, and time & AI runs';
+                    $hmBadge = !empty($f['project_id']) ? 'Scoped Project' : 'All Accessible Projects';
+                    $hmShowFilters = true;
+                    $hmLearnCopy = 'Aggregates PM task creations & completions, activity events, logged hours, AI agent runs, and linked Git mirror commits for the selected Project Hub scope.';
+                    $hmAppBase = $appBase;
+                    $hmExtraParams = ['project_id' => (string)($f['project_id'] ?? '')];
+                    $hmDeferLoad = false;
+                    include dirname(__DIR__) . '/partials/contribution_heatmap.php';
+                ?>
+
                 <!-- Graphical SVG Charts -->
                 <div class="pm-report-charts-grid">
                     <section class="pm-section pm-auto-card" aria-label="Status distribution chart">
@@ -351,6 +366,8 @@ $cspNonceStr = htmlspecialchars((string)($cspNonce ?? \Nexus\Security\Headers::g
             </div>
         </div>
     </div>
+    <?php $pmRepHmJsVer = is_file($pmRootDir . '/js/nexus-heatmap.js') ? (int)filemtime($pmRootDir . '/js/nexus-heatmap.js') : time(); ?>
+    <script src="<?= $escBase ?>/js/nexus-heatmap.js?v=<?= $pmRepHmJsVer ?>"<?= $cspNonceStr !== '' ? ' nonce="' . $cspNonceStr . '"' : '' ?> defer></script>
     <script src="<?= $escBase ?>/js/pm-reports.js?v=<?= $pmRepJsVer ?>"<?= $cspNonceStr !== '' ? ' nonce="' . $cspNonceStr . '"' : '' ?>></script>
 </body>
 </html>
