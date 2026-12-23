@@ -365,6 +365,18 @@
     background: rgba(232, 80, 80, 0.2);
 }
 
+.nx-app-status-pill.is-live {
+    background: rgba(16, 185, 129, 0.14);
+    color: #047857;
+    border-color: rgba(16, 185, 129, 0.36);
+}
+
+:root[data-theme="dark"] .nx-app-status-pill.is-live {
+    background: rgba(16, 185, 129, 0.2);
+    color: #6ee7b7;
+    border-color: rgba(16, 185, 129, 0.42);
+}
+
 .nx-app-wordmark {
     font-size: 2rem;
     line-height: 1.05;

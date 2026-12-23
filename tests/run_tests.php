@@ -4313,7 +4313,7 @@ $appsApp = new \Nexus\Core\App($baseDir);
 $appsApp->use(new \Nexus\Security\Headers());
 $appsResp = $appsApp->handle($appsReq);
 $appsHtml = $appsResp->getBody();
-$assertTest('GET /apps returns HTTP 200 with PocketPDF hero, icon, and CSP nonce', $appsResp->getStatusCode() === 200 && str_contains($appsHtml, 'PocketPDF') && str_contains($appsHtml, '/brand/apps/pocketpdf/hero.png') && str_contains($appsHtml, '/brand/apps/pocketpdf/icon.png') && str_contains($appsHtml, '<script nonce="'));
+$assertTest('GET /apps returns HTTP 200 with PocketPDF hero, icon, Play Store link, and CSP nonce', $appsResp->getStatusCode() === 200 && str_contains($appsHtml, 'PocketPDF') && str_contains($appsHtml, '/brand/apps/pocketpdf/hero.png') && str_contains($appsHtml, '/brand/apps/pocketpdf/icon.png') && str_contains($appsHtml, 'https://play.google.com/store/apps/details?id=com.dreambox.pocketpdf') && str_contains($appsHtml, '<script nonce="'));
 
 // Clean temporary session/rate artifacts created during test run (preserving any active browser sessions)
 foreach (array_diff(glob($baseDir . '/storage/sessions/sess_*') ?: [], $preExistingSessions) as $sf) {

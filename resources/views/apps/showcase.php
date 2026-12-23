@@ -71,6 +71,8 @@ $renderEngineIcon = static function (string $key): string {
             $wordLight = (string)($appItem['wordmark_light'] ?? '');
             $tagline = (string)($appItem['tagline'] ?? '');
             $status = (string)($appItem['status'] ?? '');
+            $isLive = !empty($appItem['is_live']);
+            $playStoreUrl = (string)($appItem['play_store_url'] ?? '');
             $platform = (string)($appItem['platform'] ?? '');
             $pricing = (string)($appItem['pricing'] ?? '');
             $packageId = (string)($appItem['package_id'] ?? '');
@@ -154,7 +156,7 @@ $renderEngineIcon = static function (string $key): string {
                     <img src="<?= htmlspecialchars($iconUrl, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($name, ENT_QUOTES, 'UTF-8') ?> app icon" class="nx-app-icon">
                     <div>
                         <?php if ($status !== ''): ?>
-                        <div class="nx-app-status-pill"><?= htmlspecialchars($status, ENT_QUOTES, 'UTF-8') ?></div>
+                        <div class="nx-app-status-pill<?= $isLive ? ' is-live' : '' ?>"><?= htmlspecialchars($status, ENT_QUOTES, 'UTF-8') ?></div>
                         <?php endif; ?>
                         <h2 class="nx-app-wordmark">
                             <strong><?= htmlspecialchars($wordBold, ENT_QUOTES, 'UTF-8') ?></strong><span><?= htmlspecialchars($wordLight, ENT_QUOTES, 'UTF-8') ?></span>
@@ -222,10 +224,21 @@ $renderEngineIcon = static function (string $key): string {
                 <?php endif; ?>
 
                 <div class="nx-app-actions">
+                    <?php if ($playStoreUrl !== ''): ?>
+                    <a href="<?= htmlspecialchars($playStoreUrl, ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener noreferrer" class="nx-app-btn nx-app-btn-primary">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3.609 1.814L13.792 12 3.61 22.186a.996.996 0 0 1-.61-.92V2.734a1 1 0 0 1 .609-.92zm10.89 10.893l2.302 2.302-10.937 6.333 8.635-8.635zm3.199-3.198l2.807 1.626a1 1 0 0 1 0 1.73l-2.808 1.626L15.206 12l2.492-2.491zM5.864 2.658L16.802 8.99l-2.303 2.303-8.635-8.635z"/></svg>
+                        <span>Get it on Google Play</span>
+                    </a>
+                    <button type="button" class="nx-app-btn nx-app-btn-secondary" data-nx-open-lightbox>
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                        <span>Inspect All <?= count($screenshots) ?> Screens</span>
+                    </button>
+                    <?php else: ?>
                     <button type="button" class="nx-app-btn nx-app-btn-primary" data-nx-open-lightbox>
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
                         <span>Inspect All <?= count($screenshots) ?> Screens</span>
                     </button>
+                    <?php endif; ?>
                     <a href="<?= htmlspecialchars($appBase, ENT_QUOTES, 'UTF-8') ?>/" class="nx-app-btn nx-app-btn-secondary">
                         <span>Meet the Architect</span>
                     </a>
