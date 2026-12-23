@@ -203,6 +203,24 @@ $pageTitle = 'Dreambox Nexus // IAM Administration Console';
                     <input type="checkbox" name="mail_access" value="1">
                     <span>Grant Nexus Webmail Access (<code>mail.access</code>)</span>
                 </label>
+                <div class="small text-muted mb-2 ps-3 d-flex flex-column gap-1">
+                    <label class="d-flex align-items-center gap-2">
+                        <input type="checkbox" name="mail_perm_internal" value="1" checked>
+                        <span>Internal Domain (<code>@nexus.local</code>)</span>
+                    </label>
+                    <label class="d-flex align-items-center gap-2">
+                        <input type="checkbox" name="mail_perm_external" value="1">
+                        <span>Public Domain Mail (<code>mail.domain.external</code>)</span>
+                    </label>
+                    <label class="d-flex align-items-center gap-2">
+                        <input type="checkbox" name="mail_perm_aliases" value="1">
+                        <span>Manage Email Aliases (<code>mail.aliases.manage</code>)</span>
+                    </label>
+                    <label class="d-flex align-items-center gap-2">
+                        <input type="checkbox" name="mail_perm_catchall" value="1">
+                        <span>Manage Catch-All Address (<code>mail.catchall.manage</code>)</span>
+                    </label>
+                </div>
 
                 <div class="d-flex gap-2 mt-3">
                     <button type="submit" class="btn-action btn-primary flex-grow-1">Provision</button>

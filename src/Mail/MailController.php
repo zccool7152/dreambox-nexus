@@ -44,6 +44,8 @@ class MailController
     private ?Session $session;
     private ?Mailer $mailer;
     private ?HttpClient $imageHttpClient;
+    private MailWorkspaceRepository $workspaceRepo;
+    private MailIngestService $ingestService;
 
     public function __construct(
         Auth $auth,
@@ -57,7 +59,8 @@ class MailController
         Csrf $csrf,
         ?Session $session = null,
         ?Mailer $mailer = null,
-        ?HttpClient $imageHttpClient = null
+        ?HttpClient $imageHttpClient = null,
+        ?MailWorkspaceRepository $workspaceRepo = null
     ) {
         $this->auth = $auth;
         $this->userRepo = $userRepo;
@@ -71,9 +74,67 @@ class MailController
         $this->session = $session;
         $this->mailer = $mailer;
         $this->imageHttpClient = $imageHttpClient;
+        $this->workspaceRepo = $workspaceRepo ?? new MailWorkspaceRepository($db);
+        $this->ingestService = new MailIngestService($mailRepo, $this->workspaceRepo, $scanner);
         if ($imageHttpClient !== null) {
             $this->jail->setImageHttpClient($imageHttpClient);
         }
+    }
+
+    private function getMailPermissions(array $user): array
+    {
+        return [
+            'internal' => $this->roleMgr->userHasPermission($user, 'mail.domain.internal'),
+            'external' => $this->roleMgr->userHasPermission($user, 'mail.domain.external'),
+            'aliases' => $this->roleMgr->userHasPermission($user, 'mail.aliases.manage'),
+            'catchall' => $this->roleMgr->userHasPermission($user, 'mail.catchall.manage'),
+        ];
+    }
+
+    private function buildWorkspacePayload(array $user, ?array $mailbox): array
+    {
+        $uid = (string)$user['id'];
+        $perms = $this->getMailPermissions($user);
+        $internalDomain = MailRepository::getInternalDomain();
+        $publicDomain = MailRepository::getPublicDomain();
+        $aliases = $this->workspaceRepo->getAliasesForUser($uid);
+        $customFolders = $this->workspaceRepo->getFolders($uid);
+        $customTags = $this->workspaceRepo->getTags($uid);
+        $filters = $this->workspaceRepo->getFilters($uid);
+        $catchallDomain = $publicDomain ?? $internalDomain;
+        $domainSettings = $this->workspaceRepo->getDomainSettings($catchallDomain);
+        $allMailboxes = $perms['catchall'] ? $this->mailRepo->getAllMailboxes() : [];
+
+        $senderAddresses = [];
+        if ($mailbox !== null) {
+            if (!empty($mailbox['internal_address'])) {
+                $senderAddresses[] = ['address' => $mailbox['internal_address'], 'label' => 'Internal', 'type' => 'internal'];
+            }
+            if (!empty($mailbox['domain_address'])) {
+                $senderAddresses[] = ['address' => $mailbox['domain_address'], 'label' => 'Domain', 'type' => 'domain'];
+            }
+            if (empty($senderAddresses) && !empty($mailbox['address'])) {
+                $senderAddresses[] = ['address' => $mailbox['address'], 'label' => 'Primary', 'type' => 'primary'];
+            }
+            foreach ($aliases as $a) {
+                if (!empty($a['is_active'])) {
+                    $senderAddresses[] = ['address' => $a['address'], 'label' => 'Alias', 'type' => 'alias'];
+                }
+            }
+        }
+
+        return [
+            'mailPermissions' => $perms,
+            'internalDomain' => $internalDomain,
+            'publicDomain' => $publicDomain,
+            'aliases' => $aliases,
+            'customFolders' => $customFolders,
+            'customTags' => $customTags,
+            'filters' => $filters,
+            'domainSettings' => $domainSettings,
+            'allMailboxes' => $allMailboxes,
+            'senderAddresses' => $senderAddresses,
+        ];
     }
 
     public function index(Request $request): Response
@@ -92,8 +153,13 @@ class MailController
         $csrfToken = $this->csrf->generate($this->session?->getId());
         $appBase = Request::getAppBase();
         $nonce = Headers::getNonce();
-        $mailDomain = MailRepository::getMailDomain();
+        $mailDomain = MailRepository::getPublicDomain() ?? MailRepository::getInternalDomain();
+        $perms = $this->getMailPermissions($user);
         $mailbox = $this->mailRepo->getMailboxForUser((string)$user['id']);
+        if ($mailbox !== null) {
+            $mailbox = $this->mailRepo->ensureDomainAddress((string)$user['id'], $perms['internal'], $perms['external']) ?? $mailbox;
+        }
+        $ws = $this->buildWorkspacePayload($user, $mailbox);
 
         if ($mailbox === null) {
             if ($request->wantsJson()) {
@@ -109,7 +175,7 @@ class MailController
                 $suggestedLocal = 'user';
             }
 
-            $html = $this->view->render('mail.index', [
+            $html = $this->view->render('mail.index', array_merge([
                 'appBase' => $appBase,
                 'nonce' => $nonce,
                 'csrfToken' => $csrfToken,
@@ -125,22 +191,24 @@ class MailController
                 'messages' => [],
                 'accounts' => [],
                 'trustedSenders' => [],
-                'counts' => ['inbox_unread' => 0, 'inbox' => 0, 'starred' => 0, 'sent' => 0, 'drafts' => 0, 'trash' => 0],
+                'activeTagId' => '',
+                'counts' => ['inbox_unread' => 0, 'inbox' => 0, 'starred' => 0, 'sent' => 0, 'drafts' => 0, 'archive' => 0, 'trash' => 0, 'custom' => [], 'tags' => []],
                 'activeJail' => null,
                 'activeMessage' => null,
                 'error' => $this->session ? $this->session->getFlash('mail_error') : null,
                 'success' => $this->session ? $this->session->getFlash('mail_success') : null,
-            ]);
+            ], $ws));
 
             return Response::html($html);
         }
 
         $folder = strtolower($request->getString('folder', 'inbox'));
-        if (!in_array($folder, MailRepository::VALID_FOLDERS, true)) {
+        if (!MailRepository::isValidFolder($folder)) {
             $folder = 'inbox';
         }
+        $tagId = trim($request->getString('tag', ''));
         $search = trim($request->getString('q', ''));
-        $messages = $this->mailRepo->getMessages((string)$user['id'], $folder, $search);
+        $messages = $this->mailRepo->getMessages((string)$user['id'], $folder, $search, $tagId);
         $counts = $this->mailRepo->getFolderCounts((string)$user['id']);
         $accounts = $this->mailRepo->getAccounts((string)$user['id']);
         $trustedSenders = $this->mailRepo->getTrustedSenders((string)$user['id']);
@@ -158,11 +226,20 @@ class MailController
                 'messages' => $messages,
                 'accounts' => $accounts,
                 'trusted_senders' => $trustedSenders,
+                'internal_domain' => $ws['internalDomain'],
+                'public_domain' => $ws['publicDomain'],
+                'mail_permissions' => $ws['mailPermissions'],
+                'tag' => $tagId,
+                'aliases' => $ws['aliases'],
+                'custom_folders' => $ws['customFolders'],
+                'custom_tags' => $ws['customTags'],
+                'filters' => $ws['filters'],
+                'domain_settings' => $ws['domainSettings'],
                 'active_jail' => $activeJail,
             ], 200, 'Mailbox messages retrieved.');
         }
 
-        $html = $this->view->render('mail.index', [
+        $html = $this->view->render('mail.index', array_merge([
             'appBase' => $appBase,
             'nonce' => $nonce,
             'csrfToken' => $csrfToken,
@@ -174,6 +251,7 @@ class MailController
             'suggestedLocal' => $mailbox['local_part'],
             'mailbox' => $mailbox,
             'folder' => $folder,
+            'activeTagId' => $tagId,
             'search' => $search,
             'messages' => $messages,
             'counts' => $counts,
@@ -183,7 +261,7 @@ class MailController
             'activeMessage' => $activeMessage,
             'error' => $this->session ? $this->session->getFlash('mail_error') : null,
             'success' => $this->session ? $this->session->getFlash('mail_success') : null,
-        ]);
+        ], $ws));
 
         return Response::html($html);
     }
@@ -208,11 +286,12 @@ class MailController
         }
 
         $folder = strtolower($request->getString('folder', 'inbox'));
-        if (!in_array($folder, MailRepository::VALID_FOLDERS, true)) {
+        if (!MailRepository::isValidFolder($folder)) {
             $folder = 'inbox';
         }
+        $tagId = trim($request->getString('tag', ''));
         $search = trim($request->getString('q', ''));
-        $messages = $this->mailRepo->getMessages((string)$user['id'], $folder, $search);
+        $messages = $this->mailRepo->getMessages((string)$user['id'], $folder, $search, $tagId);
         $counts = $this->mailRepo->getFolderCounts((string)$user['id']);
 
         return Response::json([
@@ -238,8 +317,15 @@ class MailController
         $appBase = Request::getAppBase();
         $rawLocal = $request->getString('local_part', '');
 
+        $perms = $this->getMailPermissions($user);
         try {
-            $mailbox = $this->mailRepo->claimMailbox((string)$user['id'], $rawLocal);
+            $mailbox = $this->mailRepo->claimMailbox(
+                (string)$user['id'],
+                $rawLocal,
+                null,
+                $perms['internal'],
+                $perms['external']
+            );
         } catch (InvalidArgumentException $e) {
             if ($request->wantsJson()) {
                 return Response::error($e->getMessage(), 422, 'INVALID_MAILBOX_HANDLE');
@@ -356,12 +442,28 @@ class MailController
         }
 
         $accountId = trim($request->getString('account_id', ''));
+        $chosenFromAddress = strtolower(trim($request->getString('from_address', '')));
         $externalAccount = null;
         if ($accountId !== '') {
             $externalAccount = $this->mailRepo->getAccountById((string)$user['id'], $accountId, true);
         }
 
-        $senderAddress = $externalAccount ? $externalAccount['email_address'] : $mailbox['address'];
+        $senderAddress = $externalAccount ? $externalAccount['email_address'] : ($mailbox['default_from_address'] ?: $mailbox['address']);
+        if ($externalAccount === null && $chosenFromAddress !== '') {
+            $ownedAddrs = array_filter([
+                strtolower((string)($mailbox['address'] ?? '')),
+                strtolower((string)($mailbox['internal_address'] ?? '')),
+                strtolower((string)($mailbox['domain_address'] ?? '')),
+            ]);
+            foreach ($this->workspaceRepo->getAliasesForUser((string)$user['id']) as $al) {
+                if (!empty($al['is_active'])) {
+                    $ownedAddrs[] = strtolower((string)$al['address']);
+                }
+            }
+            if (in_array($chosenFromAddress, $ownedAddrs, true)) {
+                $senderAddress = $chosenFromAddress;
+            }
+        }
         $senderName = $externalAccount ? $externalAccount['from_name'] : (string)($user['name'] ?? $mailbox['local_part']);
 
         if ($mode === 'draft') {
@@ -403,22 +505,42 @@ class MailController
             'is_read' => true,
         ], $scan);
 
-        // Deliver directly if recipient holds a Nexus mailbox (when using primary internal mailbox)
-        $recipientMailbox = $externalAccount === null ? $this->mailRepo->getMailboxByAddress($to) : null;
+        // Deliver directly if recipient holds a Nexus mailbox, alias, or domain catch-all (when using primary/internal/domain mailbox)
+        $resolvedRecipient = $externalAccount === null ? $this->ingestService->resolveRecipient($to) : null;
+        $recipientMailbox = $resolvedRecipient !== null ? $resolvedRecipient['mailbox'] : null;
         if ($recipientMailbox !== null) {
-            $this->mailRepo->saveMessage([
+            $deliveryCandidate = [
                 'owner_user_id' => $recipientMailbox['user_id'],
                 'mailbox_address' => $recipientMailbox['address'],
                 'folder' => 'inbox',
                 'from_name' => $senderName,
                 'from_address' => $senderAddress,
-                'to_address' => $recipientMailbox['address'],
+                'to_address' => $to,
                 'subject' => $subject,
                 'body_text' => $bodyText,
                 'account_id' => null,
                 'is_external' => false,
                 'is_read' => false,
-            ], $scan);
+                'tags' => [],
+                'archived_at' => null,
+            ];
+            $fx = $this->workspaceRepo->evaluateFilters((string)$recipientMailbox['user_id'], $deliveryCandidate);
+            if ($fx['folder'] !== null && ($scan['status'] ?? 'clean') !== 'infected') {
+                $deliveryCandidate['folder'] = $fx['folder'];
+            }
+            if ($fx['archived_at'] !== null) {
+                $deliveryCandidate['archived_at'] = $fx['archived_at'];
+            }
+            if ($fx['is_read'] !== null) {
+                $deliveryCandidate['is_read'] = $fx['is_read'];
+            }
+            if ($fx['is_starred'] !== null) {
+                $deliveryCandidate['is_starred'] = $fx['is_starred'];
+            }
+            if (!empty($fx['tags'])) {
+                $deliveryCandidate['tags'] = $fx['tags'];
+            }
+            $this->mailRepo->saveMessage($deliveryCandidate, $scan);
         }
 
         // Dispatch via SMTP Mailer for external recipients or custom external SMTP accounts
@@ -908,7 +1030,7 @@ class MailController
 
         $action = $request->getString('_action', '');
         $redirectFolder = strtolower($request->getString('return_folder', (string)$message['folder']));
-        if (!in_array($redirectFolder, MailRepository::VALID_FOLDERS, true)) {
+        if (!MailRepository::isValidFolder($redirectFolder)) {
             $redirectFolder = 'inbox';
         }
         $updated = $message;
@@ -929,11 +1051,56 @@ class MailController
             case 'mark_read':
                 $updated = $this->mailRepo->updateMessage((string)$user['id'], $id, ['is_read' => true]);
                 break;
+            case 'archive':
+                $updated = $this->mailRepo->updateMessage((string)$user['id'], $id, [
+                    'folder' => 'archive',
+                    'archived_at' => gmdate('Y-m-d H:i:s'),
+                ]);
+                break;
+            case 'unarchive':
+                $updated = $this->mailRepo->updateMessage((string)$user['id'], $id, [
+                    'folder' => 'inbox',
+                    'archived_at' => null,
+                ]);
+                break;
+            case 'move_folder':
+                $targetFolder = trim($request->getString('folder', 'inbox'));
+                if (MailRepository::isCustomFolder($targetFolder)) {
+                    $fldId = substr($targetFolder, 7);
+                    if ($this->workspaceRepo->getFolderById((string)$user['id'], $fldId) === null) {
+                        return Response::error('Custom folder not found.', 404, 'FOLDER_NOT_FOUND');
+                    }
+                } elseif (!in_array($targetFolder, MailRepository::VALID_FOLDERS, true)) {
+                    return Response::error('Invalid target folder.', 422, 'INVALID_FOLDER');
+                }
+                $moveFields = ['folder' => $targetFolder];
+                $moveFields['archived_at'] = $targetFolder === 'archive' ? gmdate('Y-m-d H:i:s') : null;
+                $updated = $this->mailRepo->updateMessage((string)$user['id'], $id, $moveFields);
+                break;
+            case 'add_tag':
+                $tagId = trim($request->getString('tag_id', ''));
+                if ($tagId === '' || $this->workspaceRepo->getTagById((string)$user['id'], $tagId) === null) {
+                    return Response::error('Tag not found.', 404, 'TAG_NOT_FOUND');
+                }
+                $tags = array_values(array_unique(array_merge((array)($message['tags'] ?? []), [$tagId])));
+                $updated = $this->mailRepo->updateMessage((string)$user['id'], $id, ['tags' => $tags]);
+                break;
+            case 'remove_tag':
+                $tagId = trim($request->getString('tag_id', ''));
+                $tags = array_values(array_filter((array)($message['tags'] ?? []), fn($t) => (string)$t !== $tagId));
+                $updated = $this->mailRepo->updateMessage((string)$user['id'], $id, ['tags' => $tags]);
+                break;
+            case 'set_tags':
+                $rawTags = (array)($request->get('tags') ?? []);
+                $ownedIds = array_column($this->workspaceRepo->getTags((string)$user['id']), 'id');
+                $validTags = array_values(array_unique(array_intersect(array_map('strval', $rawTags), $ownedIds)));
+                $updated = $this->mailRepo->updateMessage((string)$user['id'], $id, ['tags' => $validTags]);
+                break;
             case 'trash':
                 $updated = $this->mailRepo->updateMessage((string)$user['id'], $id, ['folder' => 'trash']);
                 break;
             case 'restore':
-                $updated = $this->mailRepo->updateMessage((string)$user['id'], $id, ['folder' => 'inbox']);
+                $updated = $this->mailRepo->updateMessage((string)$user['id'], $id, ['folder' => 'inbox', 'archived_at' => null]);
                 break;
             case 'delete_forever':
                 $this->mailRepo->deleteMessageForever((string)$user['id'], $id);
@@ -987,6 +1154,7 @@ class MailController
             'roles' => $fresh['roles'] ?? ['Member'],
             'groups' => $fresh['groups'] ?? [],
             'mail_access' => !empty($fresh['mail_access']),
+            'mail_permissions' => is_array($fresh['mail_permissions'] ?? null) ? $fresh['mail_permissions'] : [],
             'mailbox_address' => $fresh['mailbox_address'] ?? null,
             'must_change_password' => !empty($fresh['must_change_password']),
         ]);
@@ -1453,11 +1621,13 @@ class MailController
             return $a;
         }, $rawAttachments);
 
-        $folder = $existing['folder'] ?? $legacyRecord['folder'] ?? ($scan['status'] === 'infected' ? 'quarantine' : 'inbox');
+        $folder = $existing['folder'] ?? $legacyRecord['folder'] ?? ($scan['status'] === 'infected' ? 'trash' : 'inbox');
         $isRead = $existing['is_read'] ?? $legacyRecord['is_read'] ?? false;
         $isStarred = $existing['is_starred'] ?? $legacyRecord['is_starred'] ?? false;
+        $tags = (array)($existing['tags'] ?? []);
+        $archivedAt = $existing['archived_at'] ?? null;
 
-        $this->mailRepo->saveMessage([
+        $candidate = [
             'id' => $deterministicId,
             'owner_user_id' => (string)$user['id'],
             'mailbox_address' => $mailbox['address'],
@@ -1471,12 +1641,25 @@ class MailController
             'attachments' => $safeAttachments,
             'is_read' => (bool)$isRead,
             'is_starred' => (bool)$isStarred,
+            'tags' => $tags,
+            'archived_at' => $archivedAt,
             'account_id' => $account['id'],
             'is_external' => true,
             'ext_v' => 4,
             'auth_results' => $msg['auth_results'] ?? [],
             'created_at' => $createdAt,
-        ], $scan);
+        ];
+
+        if ($existing === null && ($scan['status'] ?? 'clean') !== 'infected') {
+            $fx = $this->workspaceRepo->evaluateFilters((string)$user['id'], $candidate);
+            if ($fx['folder'] !== null) $candidate['folder'] = $fx['folder'];
+            if ($fx['archived_at'] !== null) $candidate['archived_at'] = $fx['archived_at'];
+            if ($fx['is_read'] !== null) $candidate['is_read'] = $fx['is_read'];
+            if ($fx['is_starred'] !== null) $candidate['is_starred'] = $fx['is_starred'];
+            if (!empty($fx['tags'])) $candidate['tags'] = array_values(array_unique(array_merge($tags, $fx['tags'])));
+        }
+
+        $this->mailRepo->saveMessage($candidate, $scan);
 
         return true;
     }
@@ -1568,6 +1751,393 @@ class MailController
         }
 
         return $uniqueIps[0];
+    }
+
+    // ── Unified Mail Settings, Aliases, Catch-All, Folders, Tags & Filters ───
+
+    public function getSettings(Request $request): Response
+    {
+        $gate = $this->authorizeMail($request);
+        if ($gate['response'] !== null) return $gate['response'];
+        $user = $gate['user'];
+        $perms = $this->getMailPermissions($user);
+        $mailbox = $this->mailRepo->getMailboxForUser((string)$user['id']);
+        if ($mailbox !== null) {
+            $mailbox = $this->mailRepo->ensureDomainAddress((string)$user['id'], $perms['internal'], $perms['external']) ?? $mailbox;
+        }
+        $ws = $this->buildWorkspacePayload($user, $mailbox);
+        return Response::json([
+            'mailbox' => $mailbox,
+            'permissions' => $ws['mailPermissions'],
+            'internal_domain' => $ws['internalDomain'],
+            'public_domain' => $ws['publicDomain'],
+            'sender_addresses' => $ws['senderAddresses'],
+            'aliases' => $ws['aliases'],
+            'domain_settings' => $ws['domainSettings'],
+            'all_mailboxes' => $ws['allMailboxes'],
+            'custom_folders' => $ws['customFolders'],
+            'custom_tags' => $ws['customTags'],
+            'filters' => $ws['filters'],
+            'accounts' => $this->mailRepo->getAccounts((string)$user['id']),
+            'trusted_senders' => $this->mailRepo->getTrustedSenders((string)$user['id']),
+        ], 200, 'Webmail settings retrieved.');
+    }
+
+    public function saveSettings(Request $request): Response
+    {
+        $gate = $this->authorizeMail($request);
+        if ($gate['response'] !== null) return $gate['response'];
+        if ($csrfErr = $this->verifyCsrf($request)) return $csrfErr;
+        $user = $gate['user'];
+        $uid = (string)$user['id'];
+        $mailbox = $this->mailRepo->getMailboxForUser($uid);
+        if ($mailbox === null) {
+            return Response::error('Please claim your Nexus email address first.', 422, 'MAILBOX_REQUIRED');
+        }
+
+        $defaultFrom = strtolower(trim($request->getString('default_from_address', (string)$mailbox['default_from_address'])));
+        $signature = trim($request->getString('signature', ''));
+
+        $allowed = array_filter([
+            strtolower((string)($mailbox['address'] ?? '')),
+            strtolower((string)($mailbox['internal_address'] ?? '')),
+            strtolower((string)($mailbox['domain_address'] ?? '')),
+        ]);
+        foreach ($this->workspaceRepo->getAliasesForUser($uid) as $a) {
+            if (!empty($a['is_active'])) {
+                $allowed[] = strtolower((string)$a['address']);
+            }
+        }
+        if ($defaultFrom !== '' && !in_array($defaultFrom, $allowed, true)) {
+            return Response::error('Selected default From address is not owned by your mailbox.', 422, 'INVALID_FROM');
+        }
+
+        $updated = $this->mailRepo->updateMailboxSettings($uid, [
+            'default_from_address' => $defaultFrom !== '' ? $defaultFrom : $mailbox['address'],
+            'signature' => mb_substr($signature, 0, 2000),
+        ]);
+        $this->audit($request, $uid, 'MAIL_SETTINGS_UPDATED', 'mailboxes', $mailbox['id'], null, [
+            'default_from_address' => $updated['default_from_address'] ?? '',
+        ]);
+        return Response::json(['mailbox' => $updated], 200, 'Mail settings saved.');
+    }
+
+    public function listAliases(Request $request): Response
+    {
+        $gate = $this->authorizeMail($request);
+        if ($gate['response'] !== null) return $gate['response'];
+        return Response::json(['aliases' => $this->workspaceRepo->getAliasesForUser((string)$gate['user']['id'])], 200, 'Aliases retrieved.');
+    }
+
+    public function createAlias(Request $request): Response
+    {
+        $gate = $this->authorizeMail($request);
+        if ($gate['response'] !== null) return $gate['response'];
+        if ($csrfErr = $this->verifyCsrf($request)) return $csrfErr;
+        $user = $gate['user'];
+        $perms = $this->getMailPermissions($user);
+        if (!$perms['aliases']) {
+            return Response::error('Forbidden: mail.aliases.manage permission required.', 403, 'ALIAS_PERMISSION_DENIED');
+        }
+        $uid = (string)$user['id'];
+        $mailbox = $this->mailRepo->getMailboxForUser($uid);
+        if ($mailbox === null) {
+            return Response::error('Claim your primary mailbox first.', 422, 'MAILBOX_REQUIRED');
+        }
+        $localPart = $request->getString('local_part', '');
+        $internal = MailRepository::getInternalDomain();
+        $public = MailRepository::getPublicDomain();
+        $domain = strtolower(trim($request->getString('domain', $public ?? $internal)));
+        $allowedDomains = [];
+        if ($perms['internal']) $allowedDomains[] = $internal;
+        if ($perms['external'] && $public !== null) $allowedDomains[] = $public;
+        if (!in_array($domain, $allowedDomains, true)) {
+            return Response::error('You do not have permission to create aliases on domain ' . $domain . '.', 403, 'DOMAIN_PERMISSION_DENIED');
+        }
+
+        try {
+            $alias = $this->workspaceRepo->createAlias($uid, $mailbox['id'], $localPart, $domain, $this->mailRepo);
+        } catch (InvalidArgumentException $e) {
+            return Response::error($e->getMessage(), 422, 'INVALID_ALIAS');
+        } catch (RuntimeException $e) {
+            return Response::error($e->getMessage(), 409, 'ALIAS_TAKEN');
+        }
+
+        $this->audit($request, $uid, 'MAIL_ALIAS_CREATED', 'mail_aliases', $alias['id'], null, ['address' => $alias['address']]);
+        return Response::json([
+            'alias' => $alias,
+            'aliases' => $this->workspaceRepo->getAliasesForUser($uid),
+        ], 201, "Alias '{$alias['address']}' created.");
+    }
+
+    public function toggleAlias(Request $request, string $id): Response
+    {
+        $gate = $this->authorizeMail($request);
+        if ($gate['response'] !== null) return $gate['response'];
+        if ($csrfErr = $this->verifyCsrf($request)) return $csrfErr;
+        $user = $gate['user'];
+        if (!$this->getMailPermissions($user)['aliases']) {
+            return Response::error('Forbidden: mail.aliases.manage permission required.', 403, 'ALIAS_PERMISSION_DENIED');
+        }
+        $active = filter_var($request->get('is_active', true), FILTER_VALIDATE_BOOLEAN);
+        $alias = $this->workspaceRepo->toggleAlias((string)$user['id'], $id, $active);
+        if ($alias === null) {
+            return Response::error('Alias not found.', 404, 'NOT_FOUND');
+        }
+        return Response::json(['alias' => $alias, 'aliases' => $this->workspaceRepo->getAliasesForUser((string)$user['id'])], 200, 'Alias updated.');
+    }
+
+    public function deleteAlias(Request $request, string $id): Response
+    {
+        $gate = $this->authorizeMail($request);
+        if ($gate['response'] !== null) return $gate['response'];
+        if ($csrfErr = $this->verifyCsrf($request)) return $csrfErr;
+        $user = $gate['user'];
+        if (!$this->getMailPermissions($user)['aliases']) {
+            return Response::error('Forbidden: mail.aliases.manage permission required.', 403, 'ALIAS_PERMISSION_DENIED');
+        }
+        if (!$this->workspaceRepo->deleteAlias((string)$user['id'], $id)) {
+            return Response::error('Alias not found.', 404, 'NOT_FOUND');
+        }
+        $this->audit($request, (string)$user['id'], 'MAIL_ALIAS_DELETED', 'mail_aliases', $id);
+        return Response::json(['deleted_id' => $id, 'aliases' => $this->workspaceRepo->getAliasesForUser((string)$user['id'])], 200, 'Alias deleted.');
+    }
+
+    public function getCatchAll(Request $request): Response
+    {
+        $gate = $this->authorizeMail($request);
+        if ($gate['response'] !== null) return $gate['response'];
+        $domain = MailRepository::getPublicDomain() ?? MailRepository::getInternalDomain();
+        return Response::json([
+            'domain_settings' => $this->workspaceRepo->getDomainSettings($domain),
+            'can_manage' => $this->getMailPermissions($gate['user'])['catchall'],
+            'all_mailboxes' => $this->getMailPermissions($gate['user'])['catchall'] ? $this->mailRepo->getAllMailboxes() : [],
+        ], 200, 'Catch-all settings retrieved.');
+    }
+
+    public function saveCatchAll(Request $request): Response
+    {
+        $gate = $this->authorizeMail($request);
+        if ($gate['response'] !== null) return $gate['response'];
+        if ($csrfErr = $this->verifyCsrf($request)) return $csrfErr;
+        $user = $gate['user'];
+        if (!$this->getMailPermissions($user)['catchall']) {
+            return Response::error('Forbidden: mail.catchall.manage permission required.', 403, 'CATCHALL_PERMISSION_DENIED');
+        }
+        $domain = strtolower(trim($request->getString('domain', MailRepository::getPublicDomain() ?? MailRepository::getInternalDomain())));
+        $enabled = filter_var($request->get('catchall_enabled', false), FILTER_VALIDATE_BOOLEAN);
+        $targetUserId = trim($request->getString('catchall_user_id', ''));
+        $targetAddr = null;
+        if ($enabled) {
+            if ($targetUserId === '') {
+                return Response::error('Select a destination mailbox for catch-all delivery.', 422, 'TARGET_REQUIRED');
+            }
+            $mb = $this->mailRepo->getMailboxForUser($targetUserId);
+            if ($mb === null) {
+                return Response::error('Target user does not have a claimed mailbox.', 404, 'MAILBOX_NOT_FOUND');
+            }
+            $targetAddr = $mb['domain_address'] ?: $mb['address'];
+        }
+        $saved = $this->workspaceRepo->saveDomainSettings($domain, $enabled, $enabled ? $targetUserId : null, $targetAddr, (string)$user['id']);
+        $this->audit($request, (string)$user['id'], 'MAIL_CATCHALL_UPDATED', 'mail_domain_settings', $saved['id'], null, [
+            'domain' => $domain,
+            'catchall_enabled' => $enabled,
+            'catchall_address' => $targetAddr,
+        ]);
+        return Response::json(['domain_settings' => $saved], 200, 'Catch-all routing updated.');
+    }
+
+    public function listFolders(Request $request): Response
+    {
+        $gate = $this->authorizeMail($request);
+        if ($gate['response'] !== null) return $gate['response'];
+        return Response::json(['folders' => $this->workspaceRepo->getFolders((string)$gate['user']['id'])], 200, 'Custom folders retrieved.');
+    }
+
+    public function saveFolder(Request $request): Response
+    {
+        $gate = $this->authorizeMail($request);
+        if ($gate['response'] !== null) return $gate['response'];
+        if ($csrfErr = $this->verifyCsrf($request)) return $csrfErr;
+        $uid = (string)$gate['user']['id'];
+        $id = trim($request->getString('id', ''));
+        $name = $request->getString('name', '');
+        $color = $request->getString('color', '#0369a1');
+        try {
+            if ($id !== '') {
+                $folder = $this->workspaceRepo->renameFolder($uid, $id, $name, $color);
+                if ($folder === null) return Response::error('Folder not found.', 404, 'NOT_FOUND');
+            } else {
+                $folder = $this->workspaceRepo->createFolder($uid, $name, $color);
+            }
+        } catch (InvalidArgumentException $e) {
+            return Response::error($e->getMessage(), 422, 'INVALID_FOLDER');
+        } catch (RuntimeException $e) {
+            return Response::error($e->getMessage(), 409, 'FOLDER_EXISTS');
+        }
+        return Response::json([
+            'folder' => $folder,
+            'folders' => $this->workspaceRepo->getFolders($uid),
+            'counts' => $this->mailRepo->getFolderCounts($uid),
+        ], $id !== '' ? 200 : 201, 'Custom folder saved.');
+    }
+
+    public function deleteFolder(Request $request, string $id): Response
+    {
+        $gate = $this->authorizeMail($request);
+        if ($gate['response'] !== null) return $gate['response'];
+        if ($csrfErr = $this->verifyCsrf($request)) return $csrfErr;
+        $uid = (string)$gate['user']['id'];
+        if (!$this->workspaceRepo->deleteFolder($uid, $id)) {
+            return Response::error('Folder not found.', 404, 'NOT_FOUND');
+        }
+        $folderKey = 'folder:' . $id;
+        foreach ($this->mailRepo->getAllUserMessages($uid) as $msg) {
+            if (($msg['folder'] ?? '') === $folderKey) {
+                $this->mailRepo->updateMessage($uid, (string)$msg['id'], ['folder' => 'inbox']);
+            }
+        }
+        return Response::json([
+            'deleted_id' => $id,
+            'folders' => $this->workspaceRepo->getFolders($uid),
+            'counts' => $this->mailRepo->getFolderCounts($uid),
+        ], 200, 'Custom folder deleted (messages moved to Inbox).');
+    }
+
+    public function listTags(Request $request): Response
+    {
+        $gate = $this->authorizeMail($request);
+        if ($gate['response'] !== null) return $gate['response'];
+        return Response::json(['tags' => $this->workspaceRepo->getTags((string)$gate['user']['id'])], 200, 'Custom tags retrieved.');
+    }
+
+    public function saveTag(Request $request): Response
+    {
+        $gate = $this->authorizeMail($request);
+        if ($gate['response'] !== null) return $gate['response'];
+        if ($csrfErr = $this->verifyCsrf($request)) return $csrfErr;
+        $uid = (string)$gate['user']['id'];
+        $id = trim($request->getString('id', ''));
+        $name = $request->getString('name', '');
+        $color = $request->getString('color', '#087068');
+        try {
+            if ($id !== '') {
+                $tag = $this->workspaceRepo->updateTag($uid, $id, $name, $color);
+                if ($tag === null) return Response::error('Tag not found.', 404, 'NOT_FOUND');
+            } else {
+                $tag = $this->workspaceRepo->createTag($uid, $name, $color);
+            }
+        } catch (InvalidArgumentException $e) {
+            return Response::error($e->getMessage(), 422, 'INVALID_TAG');
+        } catch (RuntimeException $e) {
+            return Response::error($e->getMessage(), 409, 'TAG_EXISTS');
+        }
+        return Response::json([
+            'tag' => $tag,
+            'tags' => $this->workspaceRepo->getTags($uid),
+            'counts' => $this->mailRepo->getFolderCounts($uid),
+        ], $id !== '' ? 200 : 201, 'Custom tag saved.');
+    }
+
+    public function deleteTag(Request $request, string $id): Response
+    {
+        $gate = $this->authorizeMail($request);
+        if ($gate['response'] !== null) return $gate['response'];
+        if ($csrfErr = $this->verifyCsrf($request)) return $csrfErr;
+        $uid = (string)$gate['user']['id'];
+        if (!$this->workspaceRepo->deleteTag($uid, $id)) {
+            return Response::error('Tag not found.', 404, 'NOT_FOUND');
+        }
+        foreach ($this->mailRepo->getAllUserMessages($uid) as $msg) {
+            $t = (array)($msg['tags'] ?? []);
+            if (in_array($id, $t, true)) {
+                $next = array_values(array_filter($t, fn($x) => (string)$x !== $id));
+                $this->mailRepo->updateMessage($uid, (string)$msg['id'], ['tags' => $next]);
+            }
+        }
+        return Response::json([
+            'deleted_id' => $id,
+            'tags' => $this->workspaceRepo->getTags($uid),
+            'counts' => $this->mailRepo->getFolderCounts($uid),
+        ], 200, 'Custom tag deleted.');
+    }
+
+    public function listFilters(Request $request): Response
+    {
+        $gate = $this->authorizeMail($request);
+        if ($gate['response'] !== null) return $gate['response'];
+        return Response::json(['filters' => $this->workspaceRepo->getFilters((string)$gate['user']['id'])], 200, 'Filters retrieved.');
+    }
+
+    public function saveFilter(Request $request): Response
+    {
+        $gate = $this->authorizeMail($request);
+        if ($gate['response'] !== null) return $gate['response'];
+        if ($csrfErr = $this->verifyCsrf($request)) return $csrfErr;
+        $uid = (string)$gate['user']['id'];
+        try {
+            $filter = $this->workspaceRepo->saveFilter($uid, $request->getBody());
+        } catch (InvalidArgumentException $e) {
+            return Response::error($e->getMessage(), 422, 'INVALID_FILTER');
+        }
+        $this->audit($request, $uid, 'MAIL_FILTER_SAVED', 'mail_filters', $filter['id'], null, ['name' => $filter['name']]);
+        return Response::json(['filter' => $filter, 'filters' => $this->workspaceRepo->getFilters($uid)], 200, "Filter '{$filter['name']}' saved.");
+    }
+
+    public function toggleFilter(Request $request, string $id): Response
+    {
+        $gate = $this->authorizeMail($request);
+        if ($gate['response'] !== null) return $gate['response'];
+        if ($csrfErr = $this->verifyCsrf($request)) return $csrfErr;
+        $uid = (string)$gate['user']['id'];
+        $active = filter_var($request->get('is_active', true), FILTER_VALIDATE_BOOLEAN);
+        $filter = $this->workspaceRepo->toggleFilter($uid, $id, $active);
+        if ($filter === null) return Response::error('Filter not found.', 404, 'NOT_FOUND');
+        return Response::json(['filter' => $filter, 'filters' => $this->workspaceRepo->getFilters($uid)], 200, 'Filter updated.');
+    }
+
+    public function deleteFilter(Request $request, string $id): Response
+    {
+        $gate = $this->authorizeMail($request);
+        if ($gate['response'] !== null) return $gate['response'];
+        if ($csrfErr = $this->verifyCsrf($request)) return $csrfErr;
+        $uid = (string)$gate['user']['id'];
+        if (!$this->workspaceRepo->deleteFilter($uid, $id)) {
+            return Response::error('Filter not found.', 404, 'NOT_FOUND');
+        }
+        return Response::json(['deleted_id' => $id, 'filters' => $this->workspaceRepo->getFilters($uid)], 200, 'Filter deleted.');
+    }
+
+    public function runFilters(Request $request): Response
+    {
+        $gate = $this->authorizeMail($request);
+        if ($gate['response'] !== null) return $gate['response'];
+        if ($csrfErr = $this->verifyCsrf($request)) return $csrfErr;
+        $uid = (string)$gate['user']['id'];
+        $matched = 0;
+        foreach ($this->mailRepo->getMessages($uid, 'inbox') as $msg) {
+            if (($msg['scan_status'] ?? 'clean') === 'infected') continue;
+            $fx = $this->workspaceRepo->evaluateFilters($uid, $msg);
+            if (empty($fx['matched_filters'])) continue;
+            $updates = [];
+            if ($fx['folder'] !== null && $fx['folder'] !== $msg['folder']) {
+                $updates['folder'] = $fx['folder'];
+                $updates['archived_at'] = $fx['folder'] === 'archive' ? gmdate('Y-m-d H:i:s') : null;
+            }
+            if ($fx['is_read'] !== null) $updates['is_read'] = $fx['is_read'];
+            if ($fx['is_starred'] !== null) $updates['is_starred'] = $fx['is_starred'];
+            if (!empty($fx['tags'])) {
+                $updates['tags'] = array_values(array_unique(array_merge((array)($msg['tags'] ?? []), $fx['tags'])));
+            }
+            if (!empty($updates)) {
+                $this->mailRepo->updateMessage($uid, (string)$msg['id'], $updates);
+                $matched++;
+            }
+        }
+        return Response::json([
+            'affected' => $matched,
+            'counts' => $this->mailRepo->getFolderCounts($uid),
+        ], 200, "Filters applied to {$matched} inbox message(s).");
     }
 
     private function verifyCsrf(Request $request): ?Response

@@ -22,7 +22,17 @@ class MailRepository
     private string $storeDir;
     private static bool $mongoIndexesEnsured = false;
 
-    public const VALID_FOLDERS = ['inbox', 'starred', 'sent', 'drafts', 'trash'];
+    public const VALID_FOLDERS = ['inbox', 'starred', 'sent', 'drafts', 'archive', 'trash'];
+
+    public static function isCustomFolder(string $folder): bool
+    {
+        return (bool)preg_match('/^folder:fld_[a-f0-9]{12,24}$/', $folder);
+    }
+
+    public static function isValidFolder(string $folder): bool
+    {
+        return in_array($folder, self::VALID_FOLDERS, true) || self::isCustomFolder($folder);
+    }
 
     public function __construct(?Database $db = null, ?string $storeDir = null)
     {
@@ -100,13 +110,42 @@ class MailRepository
     }
 
     /**
-     * Resolve configured email domain from MAIL_DOMAIN in .env, defaulting cleanly to nexus.local.
+     * Resolve internal comms domain (always retained for intra-Nexus email).
+     */
+    public static function getInternalDomain(): string
+    {
+        $raw = strtolower(trim((string)Env::get('MAIL_INTERNAL_DOMAIN', 'nexus.local'), " \t\n\r\0\x0B@"));
+        if ($raw === '' || !preg_match('/^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/', $raw)) {
+            return 'nexus.local';
+        }
+        return $raw;
+    }
+
+    /**
+     * Resolve public/external domain (e.g. t1md.com), returning null when only internal domain is configured.
+     */
+    public static function getPublicDomain(): ?string
+    {
+        $explicit = strtolower(trim((string)Env::get('MAIL_PUBLIC_DOMAIN', ''), " \t\n\r\0\x0B@"));
+        $internal = self::getInternalDomain();
+        if ($explicit !== '' && preg_match('/^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/', $explicit) && $explicit !== $internal) {
+            return $explicit;
+        }
+        $fallback = strtolower(trim((string)Env::get('MAIL_DOMAIN', ''), " \t\n\r\0\x0B@"));
+        if ($fallback !== '' && preg_match('/^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/', $fallback) && $fallback !== $internal) {
+            return $fallback;
+        }
+        return null;
+    }
+
+    /**
+     * Resolve configured primary email domain from MAIL_DOMAIN in .env, defaulting cleanly to nexus.local.
      */
     public static function getMailDomain(): string
     {
         $raw = strtolower(trim((string)Env::get('MAIL_DOMAIN', ''), " \t\n\r\0\x0B@"));
         if ($raw === '' || !preg_match('/^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/', $raw)) {
-            return 'nexus.local';
+            return self::getInternalDomain();
         }
         return $raw;
     }
@@ -174,11 +213,72 @@ class MailRepository
         return null;
     }
 
-    /**
-     * Claim a unique mailbox address (<localPart>@<domain>) on first Webmail visit.
-     */
-    public function claimMailbox(string $userId, string $localPart, ?string $domain = null): array
+    public function getMailboxByAnyAddress(string $address): ?array
     {
+        $address = strtolower(trim($address));
+        if ($address === '') {
+            return null;
+        }
+
+        if ($this->isMongo()) {
+            $doc = $this->db->mongoFindOne('mailboxes', [
+                '$or' => [
+                    ['address' => $address],
+                    ['internal_address' => $address],
+                    ['domain_address' => $address],
+                ],
+            ]);
+            return $doc ? $this->normalizeMailbox($doc) : null;
+        }
+        if ($this->isSqlAlive()) {
+            try {
+                $row = $this->db->fetch(
+                    'SELECT * FROM mailboxes WHERE address = ? OR internal_address = ? OR domain_address = ? LIMIT 1',
+                    [$address, $address, $address]
+                );
+                return $row ? $this->normalizeMailbox($row) : null;
+            } catch (\Throwable) {
+                return $this->getMailboxByAddress($address);
+            }
+        }
+
+        foreach ($this->readJsonStore('mailboxes.json') as $mb) {
+            if (
+                strtolower((string)($mb['address'] ?? '')) === $address
+                || strtolower((string)($mb['internal_address'] ?? '')) === $address
+                || strtolower((string)($mb['domain_address'] ?? '')) === $address
+            ) {
+                return $this->normalizeMailbox($mb);
+            }
+        }
+
+        return null;
+    }
+
+    public function getAllMailboxes(): array
+    {
+        if ($this->isMongo()) {
+            return array_map([$this, 'normalizeMailbox'], $this->db->mongoFind('mailboxes', [], ['sort' => ['created_at' => 1]]));
+        }
+        if ($this->isSqlAlive()) {
+            try {
+                return array_map([$this, 'normalizeMailbox'], $this->db->fetchAll('SELECT * FROM mailboxes ORDER BY created_at ASC'));
+            } catch (\Throwable) {}
+        }
+        return array_map([$this, 'normalizeMailbox'], $this->readJsonStore('mailboxes.json'));
+    }
+
+    /**
+     * Claim a unique mailbox address on first Webmail visit.
+     * Provisions internal (@nexus.local) and public domain (@t1md.com) addresses per permissions.
+     */
+    public function claimMailbox(
+        string $userId,
+        string $localPart,
+        ?string $domain = null,
+        bool $grantInternal = true,
+        bool $grantPublic = false
+    ): array {
         $cleanLocal = self::normalizeLocalPart($localPart);
         if (!self::isValidLocalPart($cleanLocal)) {
             throw new InvalidArgumentException(
@@ -186,23 +286,32 @@ class MailRepository
             );
         }
 
+        $internalDomain = self::getInternalDomain();
+        $publicDomain = self::getPublicDomain();
+
         $targetDomain = $domain !== null && trim($domain) !== ''
             ? strtolower(trim($domain, " \t\n\r\0\x0B@"))
-            : self::getMailDomain();
+            : (($grantPublic && $publicDomain !== null) ? $publicDomain : self::getMailDomain());
+
+        $internalAddress = $grantInternal ? ($cleanLocal . '@' . $internalDomain) : null;
+        $domainAddress = ($grantPublic && $publicDomain !== null) ? ($cleanLocal . '@' . $publicDomain) : null;
         $address = $cleanLocal . '@' . $targetDomain;
 
         $claimedRecord = null;
         $isNewClaim = false;
 
-        $this->withStoreLock('mailboxes.json', function (array $mailboxes) use ($userId, $cleanLocal, $targetDomain, $address, &$claimedRecord, &$isNewClaim): array {
+        $this->withStoreLock('mailboxes.json', function (array $mailboxes) use ($userId, $cleanLocal, $targetDomain, $address, $internalAddress, $domainAddress, $internalDomain, $publicDomain, &$claimedRecord, &$isNewClaim): array {
             foreach ($mailboxes as $mb) {
                 $mbArr = self::toArrayRecursive($mb);
                 if (($mbArr['user_id'] ?? '') === $userId) {
                     $claimedRecord = $mbArr;
                     return $mailboxes;
                 }
-                if (strtolower((string)($mbArr['address'] ?? '')) === $address) {
-                    throw new RuntimeException("The address '{$address}' is already claimed by another user.");
+                foreach (['address', 'internal_address', 'domain_address'] as $col) {
+                    $existingAddr = strtolower((string)($mbArr[$col] ?? ''));
+                    if ($existingAddr !== '' && in_array($existingAddr, array_filter([$address, $internalAddress, $domainAddress]), true)) {
+                        throw new RuntimeException("The address '{$existingAddr}' is already claimed by another user.");
+                    }
                 }
             }
 
@@ -212,8 +321,10 @@ class MailRepository
                 return $mailboxes;
             }
 
-            if ($this->getMailboxByAddress($address) !== null) {
-                throw new RuntimeException("The address '{$address}' is already claimed by another user.");
+            foreach (array_filter([$address, $internalAddress, $domainAddress]) as $checkAddr) {
+                if ($this->getMailboxByAnyAddress($checkAddr) !== null) {
+                    throw new RuntimeException("The address '{$checkAddr}' is already claimed by another user.");
+                }
             }
 
             $record = [
@@ -222,6 +333,11 @@ class MailRepository
                 'address' => $address,
                 'local_part' => $cleanLocal,
                 'domain' => $targetDomain,
+                'internal_address' => $internalAddress ?? ($targetDomain === $internalDomain ? $address : null),
+                'domain_address' => $domainAddress ?? (($publicDomain !== null && $targetDomain === $publicDomain) ? $address : null),
+                'default_from_address' => $domainAddress ?? $address,
+                'signature' => '',
+                'settings' => [],
                 'created_at' => gmdate('Y-m-d H:i:s'),
             ];
 
@@ -238,10 +354,17 @@ class MailRepository
             } elseif ($this->isSqlAlive()) {
                 try {
                     $this->db->execute(
-                        'INSERT INTO mailboxes (id, user_id, address, local_part, domain, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-                        [$record['id'], $record['user_id'], $record['address'], $record['local_part'], $record['domain'], $record['created_at']]
+                        'INSERT INTO mailboxes (id, user_id, address, local_part, domain, internal_address, domain_address, default_from_address, signature, settings_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                        [$record['id'], $record['user_id'], $record['address'], $record['local_part'], $record['domain'], $record['internal_address'], $record['domain_address'], $record['default_from_address'], $record['signature'], '{}', $record['created_at']]
                     );
-                } catch (\Throwable) {}
+                } catch (\Throwable) {
+                    try {
+                        $this->db->execute(
+                            'INSERT INTO mailboxes (id, user_id, address, local_part, domain, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+                            [$record['id'], $record['user_id'], $record['address'], $record['local_part'], $record['domain'], $record['created_at']]
+                        );
+                    } catch (\Throwable) {}
+                }
             }
 
             $mailboxes[] = $record;
@@ -258,17 +381,114 @@ class MailRepository
     }
 
     /**
-     * List messages for a user folder with optional keyword search, newest first.
+     * Auto-link missing internal (@nexus.local) or public domain (@t1md.com) address
+     * for an already-claimed mailbox when the user holds the corresponding permission.
      */
-    public function getMessages(string $userId, string $folder = 'inbox', string $search = ''): array
+    public function ensureDomainAddress(string $userId, bool $grantInternal, bool $grantPublic): ?array
     {
-        $folder = in_array($folder, self::VALID_FOLDERS, true) ? $folder : 'inbox';
+        $mb = $this->getMailboxForUser($userId);
+        if ($mb === null) {
+            return null;
+        }
+
+        $internalDomain = self::getInternalDomain();
+        $publicDomain = self::getPublicDomain();
+        $local = $mb['local_part'];
+        $updates = [];
+
+        if ($grantInternal && empty($mb['internal_address'])) {
+            $candidate = $local . '@' . $internalDomain;
+            $owner = $this->getMailboxByAnyAddress($candidate);
+            if ($owner === null || $owner['user_id'] === $userId) {
+                $updates['internal_address'] = $candidate;
+            }
+        }
+        if ($grantPublic && $publicDomain !== null && empty($mb['domain_address'])) {
+            $candidate = $local . '@' . $publicDomain;
+            $owner = $this->getMailboxByAnyAddress($candidate);
+            if ($owner === null || $owner['user_id'] === $userId) {
+                $updates['domain_address'] = $candidate;
+            }
+        }
+
+        if (empty($updates)) {
+            return $mb;
+        }
+
+        return $this->updateMailboxSettings($userId, $updates) ?? array_merge($mb, $updates);
+    }
+
+    public function updateMailboxSettings(string $userId, array $fields): ?array
+    {
+        $allowed = ['internal_address', 'domain_address', 'default_from_address', 'signature', 'settings'];
+        $clean = [];
+        foreach ($allowed as $k) {
+            if (array_key_exists($k, $fields)) {
+                $clean[$k] = $k === 'settings'
+                    ? (is_array($fields[$k]) ? $fields[$k] : [])
+                    : ($fields[$k] === null ? null : trim((string)$fields[$k]));
+            }
+        }
+        if (empty($clean)) {
+            return $this->getMailboxForUser($userId);
+        }
+
+        $updated = null;
+        $this->withStoreLock('mailboxes.json', function (array $mailboxes) use ($userId, $clean, &$updated): array {
+            foreach ($mailboxes as $i => $mb) {
+                if (($mb['user_id'] ?? '') === $userId) {
+                    $mailboxes[$i] = array_merge($mb, $clean);
+                    $updated = $this->normalizeMailbox($mailboxes[$i]);
+                    break;
+                }
+            }
+            return $mailboxes;
+        });
+
+        if ($this->isMongo()) {
+            $this->db->mongoUpdate('mailboxes', ['user_id' => $userId], ['$set' => $clean]);
+            if ($updated === null) {
+                $updated = $this->getMailboxForUser($userId);
+            }
+        } elseif ($this->isSqlAlive()) {
+            try {
+                $sets = [];
+                $params = [];
+                foreach ($clean as $k => $v) {
+                    $col = $k === 'settings' ? 'settings_json' : $k;
+                    $sets[] = "{$col} = ?";
+                    $params[] = $k === 'settings' ? json_encode($v) : $v;
+                }
+                $params[] = $userId;
+                $this->db->execute('UPDATE mailboxes SET ' . implode(', ', $sets) . ' WHERE user_id = ?', $params);
+                if ($updated === null) {
+                    $updated = $this->getMailboxForUser($userId);
+                }
+            } catch (\Throwable) {}
+        }
+
+        return $updated;
+    }
+
+    /**
+     * List messages for a user folder (or custom folder / tag filter) with optional keyword search, newest first.
+     */
+    public function getMessages(string $userId, string $folder = 'inbox', string $search = '', string $tagId = ''): array
+    {
+        $folder = self::isValidFolder($folder) ? $folder : 'inbox';
         $all = $this->loadAllUserMessages($userId);
         $needle = strtolower(trim($search));
+        $tagFilter = trim($tagId);
 
-        $filtered = array_filter($all, function (array $msg) use ($folder, $needle): bool {
+        $filtered = array_filter($all, function (array $msg) use ($folder, $needle, $tagFilter): bool {
             $msgFolder = (string)($msg['folder'] ?? 'inbox');
-            if ($folder === 'starred') {
+            $msgTags = is_array($msg['tags'] ?? null) ? $msg['tags'] : [];
+
+            if ($tagFilter !== '') {
+                if ($msgFolder === 'trash' || !in_array($tagFilter, $msgTags, true)) {
+                    return false;
+                }
+            } elseif ($folder === 'starred') {
                 if (empty($msg['is_starred']) || $msgFolder === 'trash') {
                     return false;
                 }
@@ -306,12 +526,17 @@ class MailRepository
             'starred' => 0,
             'sent' => 0,
             'drafts' => 0,
+            'archive' => 0,
             'trash' => 0,
+            'custom' => [],
+            'tags' => [],
         ];
 
         foreach ($this->loadAllUserMessages($userId) as $msg) {
             $folder = (string)($msg['folder'] ?? 'inbox');
-            if (isset($counts[$folder])) {
+            if (self::isCustomFolder($folder)) {
+                $counts['custom'][$folder] = ($counts['custom'][$folder] ?? 0) + 1;
+            } elseif (isset($counts[$folder]) && is_int($counts[$folder])) {
                 $counts[$folder]++;
             }
             if ($folder === 'inbox' && empty($msg['is_read'])) {
@@ -320,9 +545,22 @@ class MailRepository
             if (!empty($msg['is_starred']) && $folder !== 'trash') {
                 $counts['starred']++;
             }
+            if ($folder !== 'trash') {
+                foreach ((array)($msg['tags'] ?? []) as $tid) {
+                    $tidStr = (string)$tid;
+                    if ($tidStr !== '') {
+                        $counts['tags'][$tidStr] = ($counts['tags'][$tidStr] ?? 0) + 1;
+                    }
+                }
+            }
         }
 
         return $counts;
+    }
+
+    public function getAllUserMessages(string $userId): array
+    {
+        return $this->loadAllUserMessages($userId);
     }
 
     public function getMessage(string $userId, string $messageId): ?array
@@ -374,6 +612,8 @@ class MailRepository
             'attachments' => MailScanner::normalizeAttachments($message['attachments'] ?? []),
             'is_read' => !empty($message['is_read']),
             'is_starred' => !empty($message['is_starred']),
+            'tags' => array_values(array_unique(array_filter(array_map('strval', (array)($message['tags'] ?? []))))),
+            'archived_at' => !empty($message['archived_at']) ? (string)$message['archived_at'] : null,
             'scan_status' => $scan['status'],
             'scan_threats' => $scan['threats'],
             'spam_score' => (float)($scan['spam_score'] ?? 0.0),
@@ -453,10 +693,12 @@ class MailRepository
         $updated = null;
         $aad = $messageId . '|' . $userId;
         $persistedFields = [];
-        foreach (['is_read', 'is_starred', 'folder', 'subject', 'to_address', 'body_text', 'body_html'] as $k) {
+        foreach (['is_read', 'is_starred', 'folder', 'tags', 'archived_at', 'subject', 'to_address', 'body_text', 'body_html'] as $k) {
             if (array_key_exists($k, $fields)) {
                 if (in_array($k, ['subject', 'body_text', 'body_html'], true)) {
                     $persistedFields[$k] = $this->encryptField((string)$fields[$k], $aad);
+                } elseif ($k === 'tags') {
+                    $persistedFields[$k] = array_values(array_unique(array_filter(array_map('strval', (array)$fields[$k]))));
                 } else {
                     $persistedFields[$k] = $fields[$k];
                 }
@@ -487,7 +729,7 @@ class MailRepository
                 $params = [];
                 foreach ($persistedFields as $k => $v) {
                     $sets[] = "{$k} = ?";
-                    $params[] = is_bool($v) ? ($v ? 1 : 0) : $v;
+                    $params[] = is_bool($v) ? ($v ? 1 : 0) : (is_array($v) ? json_encode($v) : $v);
                 }
                 if (!empty($sets)) {
                     $params[] = $messageId;
@@ -622,12 +864,31 @@ class MailRepository
     private function normalizeMailbox(array|object $mb): array
     {
         $mb = self::toArrayRecursive($mb);
+        $addr = strtolower((string)($mb['address'] ?? ''));
+        $domain = strtolower((string)($mb['domain'] ?? self::getMailDomain()));
+        $internalDomain = self::getInternalDomain();
+        $publicDomain = self::getPublicDomain();
+        $internalAddr = !empty($mb['internal_address'])
+            ? strtolower((string)$mb['internal_address'])
+            : ($domain === $internalDomain ? $addr : null);
+        $domainAddr = !empty($mb['domain_address'])
+            ? strtolower((string)$mb['domain_address'])
+            : ($publicDomain !== null && $domain === $publicDomain ? $addr : null);
+        $settings = $mb['settings'] ?? ($mb['settings_json'] ?? []);
+        if (is_string($settings)) {
+            $settings = json_decode($settings, true) ?: [];
+        }
         return [
             'id' => (string)($mb['id'] ?? $mb['_id'] ?? ''),
             'user_id' => (string)($mb['user_id'] ?? ''),
-            'address' => strtolower((string)($mb['address'] ?? '')),
+            'address' => $addr,
             'local_part' => strtolower((string)($mb['local_part'] ?? '')),
-            'domain' => strtolower((string)($mb['domain'] ?? self::getMailDomain())),
+            'domain' => $domain,
+            'internal_address' => $internalAddr,
+            'domain_address' => $domainAddr,
+            'default_from_address' => !empty($mb['default_from_address']) ? strtolower((string)$mb['default_from_address']) : ($domainAddr ?? $addr),
+            'signature' => (string)($mb['signature'] ?? ''),
+            'settings' => is_array($settings) ? $settings : [],
             'created_at' => (string)($mb['created_at'] ?? ''),
         ];
     }
@@ -667,6 +928,8 @@ class MailRepository
             'attachments' => $attachments,
             'is_read' => !empty($m['is_read']),
             'is_starred' => !empty($m['is_starred']),
+            'tags' => array_values(array_unique(array_filter(array_map('strval', is_string($m['tags'] ?? null) ? (json_decode($m['tags'], true) ?: []) : (array)($m['tags'] ?? []))))),
+            'archived_at' => !empty($m['archived_at']) ? (string)$m['archived_at'] : null,
             'scan_status' => (string)($m['scan_status'] ?? 'clean'),
             'scan_threats' => $threats,
             'spam_score' => (float)($m['spam_score'] ?? 0.0),
@@ -703,8 +966,13 @@ class MailRepository
         $dkimAligned = !empty($arr['dkim_aligned']);
         $spfAligned = !empty($arr['spf_aligned']);
 
-        $localDomain = '@' . strtolower(self::getMailDomain());
-        $isNativeInternal = $isInternalMessage && $fromAddress !== '' && str_ends_with(strtolower($fromAddress), $localDomain);
+        $localDomain = '@' . strtolower(self::getInternalDomain());
+        $pubDomain = self::getPublicDomain();
+        $fromLower = strtolower($fromAddress);
+        $isNativeInternal = $isInternalMessage && $fromLower !== '' && (
+            str_ends_with($fromLower, $localDomain)
+            || ($pubDomain !== null && str_ends_with($fromLower, '@' . $pubDomain))
+        );
         $cryptoVerified = ($dmarc === 'pass')
             || ($dmarc === 'none' && $spf === 'pass' && $dkim === 'pass' && $dkimAligned && $spfAligned);
 
@@ -729,8 +997,12 @@ class MailRepository
     {
         $fromAddress = strtolower(trim((string)($message['from_address'] ?? '')));
         if (empty($message['is_external'])) {
-            $localDomain = '@' . strtolower(self::getMailDomain());
-            return $fromAddress !== '' && str_ends_with($fromAddress, $localDomain);
+            $fromLower = strtolower($fromAddress);
+            $pubDomain = self::getPublicDomain();
+            return $fromLower !== '' && (
+                str_ends_with($fromLower, '@' . self::getInternalDomain())
+                || ($pubDomain !== null && str_ends_with($fromLower, '@' . $pubDomain))
+            );
         }
 
         $auth = self::normalizeAuthResults($message['auth_results'] ?? [], false, $fromAddress);

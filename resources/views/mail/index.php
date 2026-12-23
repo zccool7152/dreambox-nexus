@@ -10,6 +10,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="<?= htmlspecialchars($appBase) ?>/brand/apple-touch-icon.png">
     <link rel="manifest" href="<?= htmlspecialchars($appBase) ?>/brand/site.webmanifest">
     <link rel="stylesheet" href="<?= htmlspecialchars($appBase) ?>/css/theme.css?v=<?= file_exists(dirname(__DIR__, 2) . '/css/theme.css') ? filemtime(dirname(__DIR__, 2) . '/css/theme.css') : time() ?>">
+    <link rel="stylesheet" href="<?= htmlspecialchars($appBase) ?>/css/mail-workspace.css?v=<?= file_exists(dirname(__DIR__, 2) . '/css/mail-workspace.css') ? filemtime(dirname(__DIR__, 2) . '/css/mail-workspace.css') : time() ?>">
 </head>
 <body>
     <?php include dirname(__DIR__) . "/partials/topbar.php"; ?>
@@ -66,21 +67,87 @@
                         >
                         <span class="nx-mail-domain-addon">@<?= htmlspecialchars($mailDomain) ?></span>
                     </div>
-                    <div class="small text-muted mt-2 mb-3">
+                    <div class="small text-muted mt-2 mb-2">
                         Allowed: 2–32 lowercase letters, numbers, dots (<code>.</code>), underscores (<code>_</code>), or hyphens (<code>-</code>).
+                    </div>
+                    <?php
+                        $onbInternal = $internalDomain ?? 'nexus.local';
+                        $onbPublic = $publicDomain ?? null;
+                        $onbPerms = $mailPermissions ?? ['internal' => true, 'external' => false, 'aliases' => false, 'catchall' => false];
+                    ?>
+                    <div class="nx-claim-preview-grid">
+                        <div class="nx-claim-preview-card <?= !empty($onbPerms['internal']) ? 'is-enabled' : 'is-disabled' ?>">
+                            <div class="nx-claim-preview-label">Internal Comms <?= !empty($onbPerms['internal']) ? '• Enabled' : '• Restricted' ?></div>
+                            <div class="nx-claim-preview-addr" data-claim-domain="<?= htmlspecialchars($onbInternal) ?>"><?= htmlspecialchars($suggestedLocal . '@' . $onbInternal) ?></div>
+                        </div>
+                        <?php if ($onbPublic !== null): ?>
+                        <div class="nx-claim-preview-card <?= !empty($onbPerms['external']) ? 'is-enabled' : 'is-disabled' ?>">
+                            <div class="nx-claim-preview-label">Public Domain <?= !empty($onbPerms['external']) ? '• Enabled' : '• Ask Admin' ?></div>
+                            <div class="nx-claim-preview-addr" data-claim-domain="<?= htmlspecialchars($onbPublic) ?>"><?= htmlspecialchars($suggestedLocal . '@' . $onbPublic) ?></div>
+                        </div>
+                        <?php endif; ?>
                     </div>
                     <button type="submit" class="btn btn-primary">Claim Mailbox &amp; Open Inbox</button>
                 </form>
             </div>
 
         <?php else: ?>
+            <?php
+                $wsInternalDom = $internalDomain ?? 'nexus.local';
+                $wsPublicDom = $publicDomain ?? null;
+                $wsPerms = $mailPermissions ?? ['internal' => true, 'external' => false, 'aliases' => false, 'catchall' => false];
+                $wsAliases = is_array($aliases ?? null) ? $aliases : [];
+                $wsFolders = is_array($customFolders ?? null) ? $customFolders : [];
+                $wsTags = is_array($customTags ?? null) ? $customTags : [];
+                $wsFilters = is_array($filters ?? null) ? $filters : [];
+                $wsDomainSettings = is_array($domainSettings ?? null) ? $domainSettings : ['domain' => ($wsPublicDom ?? $wsInternalDom), 'catchall_enabled' => false, 'catchall_user_id' => null, 'catchall_address' => null];
+                $wsAllMailboxes = is_array($allMailboxes ?? null) ? $allMailboxes : [];
+                $wsSenderAddrs = is_array($senderAddresses ?? null) ? $senderAddresses : [];
+                $wsActiveTagId = (string)($activeTagId ?? '');
+                $wsTagLookup = [];
+                foreach ($wsTags as $_t) {
+                    $wsTagLookup[(string)$_t['id']] = $_t;
+                }
+                $wsFolderTitle = ucfirst($folder);
+                if (str_starts_with($folder, 'folder:')) {
+                    $_fid = substr($folder, 7);
+                    foreach ($wsFolders as $_cf) {
+                        if ($_cf['id'] === $_fid) {
+                            $wsFolderTitle = (string)$_cf['name'];
+                            break;
+                        }
+                    }
+                }
+                if ($wsActiveTagId !== '' && isset($wsTagLookup[$wsActiveTagId])) {
+                    $wsFolderTitle = 'Tag: ' . $wsTagLookup[$wsActiveTagId]['name'];
+                }
+                $wsPrimaryDisplay = !empty($mailbox['domain_address']) ? $mailbox['domain_address'] : ($mailbox['address'] ?? '');
+                $wsSecondaryDisplay = (!empty($mailbox['internal_address']) && $mailbox['internal_address'] !== $wsPrimaryDisplay) ? $mailbox['internal_address'] : '';
+                $wsJson = json_encode([
+                    'tags' => $wsTags,
+                    'folders' => $wsFolders,
+                    'aliases' => $wsAliases,
+                    'filters' => $wsFilters,
+                    'domainSettings' => $wsDomainSettings,
+                    'permissions' => $wsPerms,
+                    'internalDomain' => $wsInternalDom,
+                    'publicDomain' => $wsPublicDom,
+                ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+            ?>
             <!-- State 3: Gmail-Style Webmail Workspace + Ephemeral Reader Jail -->
             <div class="nx-mail-topbar">
                 <div class="nx-mail-topbar-left">
                     <span class="nx-mail-brand-pill">Nexus Mail</span>
-                    <span class="nx-mail-address-pill" title="Your Claimed Nexus Address">
-                        <?= htmlspecialchars($mailbox['address'] ?? '') ?>
-                    </span>
+                    <div class="nx-mail-addr-stack">
+                        <span class="nx-mail-address-pill" title="Primary Mail Address">
+                            <?= htmlspecialchars($wsPrimaryDisplay) ?>
+                        </span>
+                        <?php if ($wsSecondaryDisplay !== ''): ?>
+                            <span class="nx-mail-addr-sub" title="Internal Nexus Comms Address">
+                                Internal: <?= htmlspecialchars($wsSecondaryDisplay) ?>
+                            </span>
+                        <?php endif; ?>
+                    </div>
                 </div>
 
                 <form method="GET" action="<?= htmlspecialchars($appBase) ?>/mail/" class="nx-mail-search-form" id="nxMailSearchForm">
@@ -123,12 +190,13 @@
                                 'starred' => ['label' => 'Starred', 'count' => (int)($counts['starred'] ?? 0)],
                                 'sent' => ['label' => 'Sent', 'count' => (int)($counts['sent'] ?? 0)],
                                 'drafts' => ['label' => 'Drafts', 'count' => (int)($counts['drafts'] ?? 0)],
+                                'archive' => ['label' => 'Archive', 'count' => (int)($counts['archive'] ?? 0)],
                                 'trash' => ['label' => 'Trash', 'count' => (int)($counts['trash'] ?? 0)],
                             ];
                         ?>
                         <?php foreach ($folders as $key => $meta): ?>
                             <a href="<?= htmlspecialchars($appBase) ?>/mail/?folder=<?= urlencode($key) ?>"
-                               class="nx-mail-folder-item <?= $folder === $key ? 'active' : '' ?>">
+                               class="nx-mail-folder-item <?= ($wsActiveTagId === '' && $folder === $key) ? 'active' : '' ?>">
                                 <span><?= htmlspecialchars($meta['label']) ?></span>
                                 <?php if ($meta['count'] > 0): ?>
                                     <span class="nx-mail-folder-badge"><?= $meta['count'] ?></span>
@@ -137,42 +205,60 @@
                         <?php endforeach; ?>
                     </nav>
 
-                    <div class="nx-mail-accounts-section mt-3 pt-3">
-                        <div class="d-flex justify-content-between align-items-center mb-2 px-2">
-                            <span class="small fw-bold text-muted nx-mail-accounts-heading">EXTERNAL ACCOUNTS</span>
-                            <button type="button" class="btn btn-secondary btn-xs nx-mail-btn-compact" id="btnOpenAccountsModal" title="Manage External Accounts">+ Manage</button>
+                    <div class="nx-mail-side-group">
+                        <div class="nx-mail-side-head">
+                            <span>Folders</span>
+                            <button type="button" class="btn btn-secondary btn-xs nx-mail-btn-compact" data-open-mail-settings="folders" title="Manage Custom Folders">+</button>
                         </div>
-                        <?php if (empty($accounts)): ?>
-                            <div class="px-2 small text-muted nx-mail-accounts-empty">
-                                No external SMTP/IMAP connected. Click <strong>+ Manage</strong> to connect outside mail.
-                            </div>
+                        <?php if (empty($wsFolders)): ?>
+                            <div class="px-2 small text-muted">No custom folders.</div>
                         <?php else: ?>
-                            <div class="nx-mail-accounts-list d-flex flex-column gap-1">
-                                <?php foreach ($accounts as $acc): ?>
-                                    <div class="d-flex justify-content-between align-items-center px-2 py-1 rounded nx-mail-account-item">
-                                        <div class="text-truncate nx-mail-account-name-wrap" title="<?= htmlspecialchars($acc['name']) ?> (<?= htmlspecialchars($acc['email_address']) ?>)">
-                                            <span class="fw-semibold"><?= htmlspecialchars($acc['name']) ?></span>
-                                            <div class="text-muted small text-truncate"><?= htmlspecialchars($acc['email_address']) ?></div>
-                                        </div>
-                                        <div class="d-flex gap-1 align-items-center">
-                                            <button type="button" class="btn btn-secondary btn-xs btn-edit-account nx-mail-btn-compact" data-account-id="<?= htmlspecialchars($acc['id']) ?>" title="Edit Account" aria-label="Edit <?= htmlspecialchars($acc['name']) ?>">✎</button>
-                                            <button type="button" class="btn btn-secondary btn-xs btn-sync-account nx-mail-btn-compact" data-account-id="<?= htmlspecialchars($acc['id']) ?>" title="Sync Unread Mail" aria-label="Sync <?= htmlspecialchars($acc['name']) ?>">↻</button>
-                                        </div>
-                                    </div>
-                                <?php endforeach; ?>
-                            </div>
+                            <?php foreach ($wsFolders as $cf):
+                                $cfKey = 'folder:' . $cf['id'];
+                                $cfCnt = (int)($counts['custom'][$cfKey] ?? 0);
+                            ?>
+                                <a href="<?= htmlspecialchars($appBase) ?>/mail/?folder=<?= urlencode($cfKey) ?>"
+                                   class="nx-mail-folder-item <?= ($wsActiveTagId === '' && $folder === $cfKey) ? 'active' : '' ?>">
+                                    <span class="nx-mail-folder-label-wrap">
+                                        <span class="nx-mail-color-dot" style="background-color: <?= htmlspecialchars($cf['color']) ?>;"></span>
+                                        <span><?= htmlspecialchars($cf['name']) ?></span>
+                                    </span>
+                                    <?php if ($cfCnt > 0): ?>
+                                        <span class="nx-mail-folder-badge"><?= $cfCnt ?></span>
+                                    <?php endif; ?>
+                                </a>
+                            <?php endforeach; ?>
                         <?php endif; ?>
                     </div>
 
-                    <div class="nx-mail-accounts-section mt-3 pt-3">
-                        <div class="d-flex justify-content-between align-items-center mb-2 px-2">
-                            <span class="small fw-bold text-muted nx-mail-accounts-heading">TRUSTED SENDERS (<span id="nxTrustedCount"><?= count($trustedSenders ?? []) ?></span>)</span>
-                            <button type="button" class="btn btn-secondary btn-xs nx-mail-btn-compact" id="btnOpenTrustedModal" title="Manage Trusted Sender Whitelist">Whitelist</button>
+                    <div class="nx-mail-side-group">
+                        <div class="nx-mail-side-head">
+                            <span>Tags</span>
+                            <button type="button" class="btn btn-secondary btn-xs nx-mail-btn-compact" data-open-mail-settings="folders" title="Manage Custom Tags">+</button>
                         </div>
-                        <div class="px-2 small text-muted nx-mail-accounts-empty">
-                            Auto-scan &amp; load images for trusted emails or <code>*@domain.com</code>.
-                        </div>
+                        <?php if (empty($wsTags)): ?>
+                            <div class="px-2 small text-muted">No custom tags.</div>
+                        <?php else: ?>
+                            <?php foreach ($wsTags as $tg):
+                                $tgCnt = (int)($counts['tags'][$tg['id']] ?? 0);
+                            ?>
+                                <a href="<?= htmlspecialchars($appBase) ?>/mail/?tag=<?= urlencode($tg['id']) ?>"
+                                   class="nx-mail-tag-nav-item <?= $wsActiveTagId === $tg['id'] ? 'active' : '' ?>">
+                                    <span class="nx-mail-folder-label-wrap">
+                                        <span class="nx-mail-color-dot" style="background-color: <?= htmlspecialchars($tg['color']) ?>;"></span>
+                                        <span><?= htmlspecialchars($tg['name']) ?></span>
+                                    </span>
+                                    <?php if ($tgCnt > 0): ?>
+                                        <span class="nx-mail-folder-badge"><?= $tgCnt ?></span>
+                                    <?php endif; ?>
+                                </a>
+                            <?php endforeach; ?>
+                        <?php endif; ?>
                     </div>
+
+                    <button type="button" class="nx-mail-settings-launch-btn" id="btnOpenMailSettings" data-open-mail-settings="general">
+                        <span>⚙ Mail Settings</span>
+                    </button>
 
                     <div class="nx-mail-security-card">
                         <div class="nx-mail-sec-title">Zero-Trust Containment</div>
@@ -186,7 +272,7 @@
                 <!-- Center Message List -->
                 <section class="nx-mail-list-pane" aria-label="Message List">
                     <div class="nx-mail-list-header">
-                        <span class="nx-mail-folder-title"><?= htmlspecialchars(ucfirst($folder)) ?></span>
+                        <span class="nx-mail-folder-title"><?= htmlspecialchars($wsFolderTitle) ?></span>
                         <span class="small text-muted"><?= count($messages) ?> <?= count($messages) === 1 ? 'message' : 'messages' ?></span>
                     </div>
 
@@ -208,6 +294,7 @@
                                 <div class="nx-mail-row <?= empty($m['is_read']) ? 'is-unread' : '' ?> <?= $isSelected ? 'is-active' : '' ?>"
                                      data-msg-id="<?= htmlspecialchars($m['id']) ?>"
                                      data-folder="<?= htmlspecialchars($m['folder']) ?>"
+                                     data-tags="<?= htmlspecialchars(implode(',', (array)($m['tags'] ?? []))) ?>"
                                      role="button"
                                      tabindex="0">
                                     <button type="button"
@@ -228,6 +315,16 @@
                                         </div>
                                         <div class="nx-mail-subject"><?= htmlspecialchars($m['subject']) ?></div>
                                         <div class="nx-mail-snippet"><?= htmlspecialchars($snippet) ?></div>
+                                        <?php if (!empty($m['tags'])): ?>
+                                            <div class="nx-mail-row-tags">
+                                                <?php foreach ((array)$m['tags'] as $_tid):
+                                                    if (!isset($wsTagLookup[(string)$_tid])) continue;
+                                                    $_tg = $wsTagLookup[(string)$_tid];
+                                                ?>
+                                                    <span class="nx-mail-tag-chip" style="background-color: <?= htmlspecialchars($_tg['color']) ?>;"><?= htmlspecialchars($_tg['name']) ?></span>
+                                                <?php endforeach; ?>
+                                            </div>
+                                        <?php endif; ?>
                                     </div>
 
                                     <div class="nx-mail-row-time">
@@ -256,12 +353,33 @@
                                 <h2 class="nx-mail-reader-subject" id="nxReaderSubject"><?= htmlspecialchars($activeMessage['subject'] ?? '') ?></h2>
                                 <div class="nx-mail-jail-actions">
                                     <button type="button" class="btn btn-primary btn-xs <?= ($activeMessage['folder'] ?? $folder) === 'drafts' ? '' : 'hidden' ?>" id="btnEditDraft">Edit Draft</button>
+                                    <button type="button" class="btn btn-secondary btn-xs" id="btnArchiveMail"><?= $folder === 'archive' ? 'Move to Inbox' : 'Archive' ?></button>
                                     <button type="button" class="btn btn-secondary btn-xs" id="btnReplyMail">Reply</button>
                                     <button type="button" class="btn btn-secondary btn-xs" id="btnTrashMail">
                                         <?= $folder === 'trash' ? 'Delete Forever' : 'Trash' ?>
                                     </button>
                                     <button type="button" class="btn btn-danger btn-xs" id="btnCloseJail" title="End Ephemeral Reader Jail &amp; Close">Close</button>
                                 </div>
+                            </div>
+                            <div class="nx-mail-reader-orgbar">
+                                <select id="nxReaderMoveFolder" class="nx-mail-org-select" aria-label="Move to folder">
+                                    <option value="">Move to folder…</option>
+                                    <option value="inbox">Inbox</option>
+                                    <option value="archive">Archive</option>
+                                    <option value="trash">Trash</option>
+                                    <?php foreach ($wsFolders as $cf): ?>
+                                        <option value="folder:<?= htmlspecialchars($cf['id']) ?>"><?= htmlspecialchars($cf['name']) ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                                <?php if (!empty($wsTags)): ?>
+                                    <select id="nxReaderAddTag" class="nx-mail-org-select" aria-label="Add tag">
+                                        <option value="">+ Add tag…</option>
+                                        <?php foreach ($wsTags as $tg): ?>
+                                            <option value="<?= htmlspecialchars($tg['id']) ?>"><?= htmlspecialchars($tg['name']) ?></option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                <?php endif; ?>
+                                <div class="nx-mail-active-tags" id="nxReaderActiveTags"></div>
                             </div>
                             <div class="nx-mail-head-meta">
                                 <div class="nx-mail-head-from-row">
@@ -436,13 +554,20 @@
                     <form method="POST" action="<?= htmlspecialchars($appBase) ?>/mail/" id="composeForm">
                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
                         <input type="hidden" name="draft_id" id="composeDraftId" value="">
-                        <?php if (!empty($accounts)): ?>
+                        <input type="hidden" name="account_id" id="composeAccountId" value="">
+                        <input type="hidden" name="from_address" id="composeFromAddress" value="">
+                        <?php if (!empty($wsSenderAddrs) || !empty($accounts)): ?>
                             <div class="mb-3">
-                                <label for="composeFrom" class="nx-mail-label">From Account</label>
-                                <select id="composeFrom" name="account_id" class="form-input">
-                                    <option value="">Primary: <?= htmlspecialchars($mailbox['address'] ?? '') ?></option>
+                                <label for="composeFrom" class="nx-mail-label">From Address</label>
+                                <select id="composeFrom" class="form-input">
+                                    <?php $defFrom = (string)($mailbox['default_from_address'] ?? ''); ?>
+                                    <?php foreach ($wsSenderAddrs as $sa): ?>
+                                        <option value="addr:<?= htmlspecialchars($sa['address']) ?>" <?= $sa['address'] === $defFrom ? 'selected' : '' ?>>
+                                            <?= htmlspecialchars($sa['label']) ?>: <?= htmlspecialchars($sa['address']) ?>
+                                        </option>
+                                    <?php endforeach; ?>
                                     <?php foreach ($accounts as $acc): ?>
-                                        <option value="<?= htmlspecialchars($acc['id']) ?>"><?= htmlspecialchars($acc['name']) ?> &lt;<?= htmlspecialchars($acc['email_address']) ?>&gt; (SMTP)</option>
+                                        <option value="ext:<?= htmlspecialchars($acc['id']) ?>"><?= htmlspecialchars($acc['name']) ?> &lt;<?= htmlspecialchars($acc['email_address']) ?>&gt; (External SMTP)</option>
                                     <?php endforeach; ?>
                                 </select>
                             </div>
@@ -669,6 +794,416 @@
                                 </div>
                             <?php endforeach; ?>
                         <?php endif; ?>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Unified Tabbed Mail Settings Hub Modal -->
+            <?php
+                $wsJsonPayload = [
+                    'tags' => array_values($wsTags),
+                    'folders' => array_values($wsFolders),
+                    'aliases' => array_values($wsAliases),
+                    'filters' => array_values($wsFilters),
+                    'domainSettings' => $wsDomainSettings,
+                    'permissions' => $wsPerms,
+                ];
+                $wsJson = json_encode($wsJsonPayload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+                $wsOwnedDefaultFrom = (string)($mailbox['default_from_address'] ?? ($mailbox['address'] ?? ''));
+                $wsSignature = (string)($mailbox['signature'] ?? '');
+                $wsCatchDomain = (string)($wsDomainSettings['domain'] ?? ($wsPublicDom ?? $wsInternalDom));
+                $wsCatchEnabled = !empty($wsDomainSettings['catchall_enabled']);
+                $wsCatchUid = (string)($wsDomainSettings['catchall_user_id'] ?? '');
+                $wsCanAliases = !empty($wsPerms['aliases']);
+                $wsCanCatchAll = !empty($wsPerms['catchall']);
+                $wsAllowedDomains = [];
+                if (!empty($wsPerms['internal']) || empty($wsPublicDom)) {
+                    $wsAllowedDomains[] = $wsInternalDom;
+                }
+                if ($wsPublicDom !== null && !empty($wsPerms['external'])) {
+                    $wsAllowedDomains[] = $wsPublicDom;
+                }
+                if (empty($wsAllowedDomains)) {
+                    $wsAllowedDomains[] = $wsInternalDom;
+                }
+            ?>
+            <div class="nx-mail-modal" id="mailSettingsModal" aria-hidden="true">
+                <div class="nx-mail-modal-card nx-settings-modal-card" role="dialog" aria-modal="true" aria-labelledby="nxMailSettingsTitle">
+                    <div class="nx-settings-head">
+                        <div>
+                            <h3 class="h5 mb-0" id="nxMailSettingsTitle">Mail Settings</h3>
+                            <span class="small text-muted">Addresses, aliases, catch-all routing, external accounts, trusted senders, filters &amp; organization</span>
+                        </div>
+                        <button type="button" class="btn btn-secondary btn-xs" id="btnCloseMailSettings" aria-label="Close Mail Settings">✕</button>
+                    </div>
+
+                    <div class="nx-settings-layout">
+                        <nav class="nx-settings-rail" role="tablist" aria-label="Mail settings sections">
+                            <button type="button" class="nx-settings-tab is-active" role="tab" aria-selected="true" data-settings-tab="general">
+                                <span>General &amp; Addresses</span>
+                            </button>
+                            <button type="button" class="nx-settings-tab" role="tab" aria-selected="false" data-settings-tab="aliases">
+                                <span>Aliases</span>
+                                <span class="nx-settings-badge<?= $wsCanAliases ? '' : ' is-muted' ?>"><?= count($wsAliases) ?></span>
+                            </button>
+                            <button type="button" class="nx-settings-tab" role="tab" aria-selected="false" data-settings-tab="catchall">
+                                <span>Catch-All &amp; Domain</span>
+                                <span class="nx-settings-badge<?= $wsCatchEnabled ? '' : ' is-muted' ?>"><?= $wsCatchEnabled ? 'On' : 'Off' ?></span>
+                            </button>
+                            <button type="button" class="nx-settings-tab" role="tab" aria-selected="false" data-settings-tab="accounts">
+                                <span>External Accounts</span>
+                                <span class="nx-settings-badge"><?= count($accounts ?? []) ?></span>
+                            </button>
+                            <button type="button" class="nx-settings-tab" role="tab" aria-selected="false" data-settings-tab="trusted">
+                                <span>Trusted Senders</span>
+                                <span class="nx-settings-badge"><?= count($trustedSenders ?? []) ?></span>
+                            </button>
+                            <button type="button" class="nx-settings-tab" role="tab" aria-selected="false" data-settings-tab="filters">
+                                <span>Email Filters</span>
+                                <span class="nx-settings-badge"><?= count($wsFilters) ?></span>
+                            </button>
+                            <button type="button" class="nx-settings-tab" role="tab" aria-selected="false" data-settings-tab="folders">
+                                <span>Folders &amp; Tags</span>
+                                <span class="nx-settings-badge"><?= count($wsFolders) + count($wsTags) ?></span>
+                            </button>
+                        </nav>
+
+                        <div class="nx-settings-body">
+                            <!-- Panel: General & Addresses -->
+                            <section class="nx-settings-panel" data-settings-panel="general" role="tabpanel">
+                                <h4 class="h6 mb-1">General &amp; Addresses</h4>
+                                <p class="small text-muted mb-3">
+                                    Internal communications use <code>@<?= htmlspecialchars($wsInternalDom) ?></code>.
+                                    <?php if ($wsPublicDom !== null): ?>
+                                        Public domain email uses <code>@<?= htmlspecialchars($wsPublicDom) ?></code>.
+                                    <?php endif; ?>
+                                </p>
+
+                                <div class="nx-settings-card mb-3">
+                                    <div class="small fw-bold text-muted mb-2">ACTIVE ADDRESSES</div>
+                                    <div class="d-flex flex-column gap-2">
+                                        <?php if (!empty($mailbox['internal_address'])): ?>
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <code><?= htmlspecialchars((string)$mailbox['internal_address']) ?></code>
+                                                <span class="nx-settings-badge">Internal</span>
+                                            </div>
+                                        <?php endif; ?>
+                                        <?php if (!empty($mailbox['domain_address'])): ?>
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <code><?= htmlspecialchars((string)$mailbox['domain_address']) ?></code>
+                                                <span class="nx-settings-badge">Public Domain</span>
+                                            </div>
+                                        <?php endif; ?>
+                                        <?php if (empty($mailbox['internal_address']) && empty($mailbox['domain_address']) && !empty($mailbox['address'])): ?>
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <code><?= htmlspecialchars((string)$mailbox['address']) ?></code>
+                                                <span class="nx-settings-badge">Primary</span>
+                                            </div>
+                                        <?php endif; ?>
+                                    </div>
+                                </div>
+
+                                <form id="nxGeneralSettingsForm" class="nx-settings-card">
+                                    <div class="mb-3">
+                                        <label for="nxDefaultFromSelect" class="nx-mail-label">Default From Address</label>
+                                        <select id="nxDefaultFromSelect" class="form-input">
+                                            <?php
+                                                $fromOptions = $wsSenderAddrs;
+                                                if (empty($fromOptions) && !empty($mailbox['address'])) {
+                                                    $fromOptions[] = ['address' => (string)$mailbox['address'], 'label' => 'Primary'];
+                                                }
+                                            ?>
+                                            <?php foreach ($fromOptions as $opt): ?>
+                                                <?php
+                                                    $optAddr = is_array($opt) ? (string)($opt['address'] ?? '') : (string)$opt;
+                                                    $optLabel = is_array($opt) ? (string)($opt['label'] ?? '') : '';
+                                                ?>
+                                                <?php if ($optAddr !== ''): ?>
+                                                    <option value="<?= htmlspecialchars($optAddr) ?>" <?= $optAddr === $wsOwnedDefaultFrom ? 'selected' : '' ?>>
+                                                        <?= htmlspecialchars($optAddr . ($optLabel !== '' ? ' (' . $optLabel . ')' : '')) ?>
+                                                    </option>
+                                                <?php endif; ?>
+                                            <?php endforeach; ?>
+                                        </select>
+                                    </div>
+                                    <div class="mb-3">
+                                        <label for="nxMailSignature" class="nx-mail-label">Email Signature</label>
+                                        <textarea id="nxMailSignature" class="form-input" rows="4" placeholder="Best regards,&#10;Your Name"><?= htmlspecialchars($wsSignature) ?></textarea>
+                                    </div>
+                                    <div class="d-flex align-items-center justify-content-between gap-2">
+                                        <div id="nxGeneralFeedback" class="nx-settings-feedback" hidden></div>
+                                        <button type="submit" class="btn btn-primary btn-sm">Save General Settings</button>
+                                    </div>
+                                </form>
+                            </section>
+
+                            <!-- Panel: Aliases -->
+                            <section class="nx-settings-panel hidden" data-settings-panel="aliases" role="tabpanel">
+                                <h4 class="h6 mb-1">Email Aliases</h4>
+                                <p class="small text-muted mb-3">
+                                    Create additional email addresses routed straight into your mailbox. Aliases can also be chosen as your From address when composing.
+                                </p>
+
+                                <?php if (!$wsCanAliases): ?>
+                                    <div class="nx-settings-card">
+                                        <div class="small text-muted">
+                                            Alias management requires the <code>mail.aliases.manage</code> permission. Ask a SuperAdmin or SecurityOfficer to enable it in Admin &rarr; Users.
+                                        </div>
+                                    </div>
+                                <?php else: ?>
+                                    <form id="nxAliasForm" class="nx-settings-card mb-3">
+                                        <div class="row align-items-end">
+                                            <div class="c5">
+                                                <label for="nxAliasLocal" class="nx-mail-label">Alias Name</label>
+                                                <input type="text" id="nxAliasLocal" class="form-input" placeholder="e.g. billing or support" pattern="[a-zA-Z0-9][a-zA-Z0-9._-]{0,62}" required>
+                                            </div>
+                                            <div class="c4">
+                                                <label for="nxAliasDomain" class="nx-mail-label">Domain</label>
+                                                <select id="nxAliasDomain" class="form-input">
+                                                    <?php foreach ($wsAllowedDomains as $dom): ?>
+                                                        <option value="<?= htmlspecialchars($dom) ?>">@<?= htmlspecialchars($dom) ?></option>
+                                                    <?php endforeach; ?>
+                                                </select>
+                                            </div>
+                                            <div class="c3">
+                                                <button type="submit" class="btn btn-primary w-100">Add Alias</button>
+                                            </div>
+                                        </div>
+                                        <div id="nxAliasFeedback" class="nx-settings-feedback mt-2" hidden></div>
+                                    </form>
+                                <?php endif; ?>
+
+                                <div id="nxAliasesList" class="d-flex flex-column gap-2"></div>
+                            </section>
+
+                            <!-- Panel: Catch-All & Domain -->
+                            <section class="nx-settings-panel hidden" data-settings-panel="catchall" role="tabpanel">
+                                <h4 class="h6 mb-1">Catch-All &amp; Domain Routing</h4>
+                                <p class="small text-muted mb-3">
+                                    Deliver mail sent to any unmatched address on your domain directly to a selected mailbox. Resolution priority: direct mailbox &rarr; active alias &rarr; catch-all.
+                                </p>
+
+                                <?php if (!$wsCanCatchAll): ?>
+                                    <div class="nx-settings-card">
+                                        <div class="small text-muted">
+                                            Catch-all routing requires the <code>mail.catchall.manage</code> permission. Ask a SuperAdmin or SecurityOfficer to enable it in Admin &rarr; Users.
+                                        </div>
+                                    </div>
+                                <?php else: ?>
+                                    <form id="nxCatchAllForm" class="nx-settings-card">
+                                        <div class="mb-3">
+                                            <label for="nxCatchAllDomain" class="nx-mail-label">Target Domain</label>
+                                            <input type="text" id="nxCatchAllDomain" class="form-input" value="<?= htmlspecialchars($wsCatchDomain) ?>" readonly>
+                                        </div>
+                                        <div class="mb-3 d-flex align-items-center gap-2">
+                                            <input type="checkbox" id="nxCatchAllEnabled" <?= $wsCatchEnabled ? 'checked' : '' ?>>
+                                            <label for="nxCatchAllEnabled" class="small mb-0">Enable catch-all routing for <code>@<?= htmlspecialchars($wsCatchDomain) ?></code></label>
+                                        </div>
+                                        <div class="mb-3">
+                                            <label for="nxCatchAllUser" class="nx-mail-label">Deliver Unmatched Mail To</label>
+                                            <select id="nxCatchAllUser" class="form-input">
+                                                <option value="">— Select mailbox —</option>
+                                                <?php foreach ($wsAllMailboxes as $mbItem): ?>
+                                                    <?php
+                                                        $mbUid = (string)($mbItem['user_id'] ?? '');
+                                                        $mbAddr = (string)($mbItem['domain_address'] ?? $mbItem['internal_address'] ?? $mbItem['address'] ?? '');
+                                                    ?>
+                                                    <?php if ($mbUid !== ''): ?>
+                                                        <option value="<?= htmlspecialchars($mbUid) ?>" <?= $mbUid === $wsCatchUid ? 'selected' : '' ?>>
+                                                            <?= htmlspecialchars($mbAddr !== '' ? $mbAddr : $mbUid) ?>
+                                                        </option>
+                                                    <?php endif; ?>
+                                                <?php endforeach; ?>
+                                            </select>
+                                        </div>
+                                        <div class="d-flex align-items-center justify-content-between gap-2">
+                                            <div id="nxCatchAllFeedback" class="nx-settings-feedback" hidden></div>
+                                            <button type="submit" class="btn btn-primary btn-sm">Save Catch-All</button>
+                                        </div>
+                                    </form>
+                                <?php endif; ?>
+                            </section>
+
+                            <!-- Panel: External Accounts -->
+                            <section class="nx-settings-panel hidden" data-settings-panel="accounts" role="tabpanel">
+                                <div class="d-flex justify-content-between align-items-start gap-2 mb-3">
+                                    <div>
+                                        <h4 class="h6 mb-1">External Mail Accounts</h4>
+                                        <p class="small text-muted mb-0">Connect outside SMTP &amp; IMAP/POP3 accounts with encrypted credentials.</p>
+                                    </div>
+                                    <button type="button" class="btn btn-primary btn-sm" id="btnOpenAccountsModal">Manage Accounts</button>
+                                </div>
+                                <div class="d-flex flex-column gap-2">
+                                    <?php if (empty($accounts)): ?>
+                                        <div class="nx-settings-card small text-muted">No external accounts connected yet. Click <strong>Manage Accounts</strong> to add one.</div>
+                                    <?php else: ?>
+                                        <?php foreach ($accounts as $accItem): ?>
+                                            <div class="nx-settings-list-row">
+                                                <div class="nx-settings-list-meta">
+                                                    <strong><?= htmlspecialchars((string)$accItem['name']) ?></strong>
+                                                    <div class="small text-muted"><?= htmlspecialchars((string)$accItem['email_address']) ?></div>
+                                                </div>
+                                                <span class="nx-settings-badge"><?= htmlspecialchars(strtoupper((string)($accItem['incoming_protocol'] ?? 'IMAP'))) ?></span>
+                                            </div>
+                                        <?php endforeach; ?>
+                                    <?php endif; ?>
+                                </div>
+                            </section>
+
+                            <!-- Panel: Trusted Senders -->
+                            <section class="nx-settings-panel hidden" data-settings-panel="trusted" role="tabpanel">
+                                <div class="d-flex justify-content-between align-items-start gap-2 mb-3">
+                                    <div>
+                                        <h4 class="h6 mb-1">Trusted Senders</h4>
+                                        <p class="small text-muted mb-0">Whitelist verified addresses or domain wildcards to auto-scan and load remote images inside the Reader Jail.</p>
+                                    </div>
+                                    <button type="button" class="btn btn-primary btn-sm" id="btnOpenTrustedModal">Manage Trusted List</button>
+                                </div>
+                                <div class="d-flex flex-column gap-2">
+                                    <?php if (empty($trustedSenders)): ?>
+                                        <div class="nx-settings-card small text-muted">No trusted sender rules configured yet.</div>
+                                    <?php else: ?>
+                                        <?php foreach ($trustedSenders as $tsRule): ?>
+                                            <div class="nx-settings-list-row">
+                                                <code><?= htmlspecialchars((string)$tsRule['pattern']) ?></code>
+                                                <span class="nx-settings-badge">Trusted</span>
+                                            </div>
+                                        <?php endforeach; ?>
+                                    <?php endif; ?>
+                                </div>
+                            </section>
+
+                            <!-- Panel: Email Filters -->
+                            <section class="nx-settings-panel hidden" data-settings-panel="filters" role="tabpanel">
+                                <div class="d-flex justify-content-between align-items-start gap-2 mb-3">
+                                    <div>
+                                        <h4 class="h6 mb-1">Email Filters</h4>
+                                        <p class="small text-muted mb-0">Automatically organize incoming mail into folders, apply tags, archive, star, or mark as read.</p>
+                                    </div>
+                                    <button type="button" class="btn btn-secondary btn-sm" id="btnRunFiltersNow">Run Filters Now</button>
+                                </div>
+
+                                <form id="nxFilterForm" class="nx-settings-card mb-3">
+                                    <div class="row mb-2">
+                                        <div class="c12">
+                                            <label for="nxFilterName" class="nx-mail-label">Rule Name</label>
+                                            <input type="text" id="nxFilterName" class="form-input" placeholder="e.g. Archive Receipts" required>
+                                        </div>
+                                    </div>
+                                    <div class="row mb-2">
+                                        <div class="c4">
+                                            <label for="nxFilterField" class="nx-mail-label">If Field</label>
+                                            <select id="nxFilterField" class="form-input">
+                                                <option value="from">From</option>
+                                                <option value="to">To</option>
+                                                <option value="subject">Subject</option>
+                                                <option value="body">Body</option>
+                                            </select>
+                                        </div>
+                                        <div class="c3">
+                                            <label for="nxFilterOp" class="nx-mail-label">Condition</label>
+                                            <select id="nxFilterOp" class="form-input">
+                                                <option value="contains">Contains</option>
+                                                <option value="equals">Equals</option>
+                                                <option value="ends_with">Ends With</option>
+                                                <option value="starts_with">Starts With</option>
+                                            </select>
+                                        </div>
+                                        <div class="c5">
+                                            <label for="nxFilterValue" class="nx-mail-label">Value</label>
+                                            <input type="text" id="nxFilterValue" class="form-input" placeholder="e.g. @receipts.example" required>
+                                        </div>
+                                    </div>
+                                    <div class="row mb-2 align-items-end">
+                                        <div class="c5">
+                                            <label for="nxFilterActionType" class="nx-mail-label">Then Action</label>
+                                            <select id="nxFilterActionType" class="form-input">
+                                                <option value="archive">Archive message</option>
+                                                <option value="move_to_folder">Move to folder</option>
+                                                <option value="add_tag">Add tag</option>
+                                                <option value="mark_read">Mark as read</option>
+                                                <option value="star">Star message</option>
+                                                <option value="mark_spam">Move to spam</option>
+                                            </select>
+                                        </div>
+                                        <div class="c4" id="nxFilterMoveWrap" hidden>
+                                            <label for="nxFilterMoveFolder" class="nx-mail-label">Target Folder</label>
+                                            <select id="nxFilterMoveFolder" class="form-input">
+                                                <option value="inbox">Inbox</option>
+                                                <option value="archive">Archive</option>
+                                                <option value="spam">Spam</option>
+                                                <option value="trash">Trash</option>
+                                                <?php foreach ($wsFolders as $cf): ?>
+                                                    <option value="folder:<?= htmlspecialchars((string)$cf['id']) ?>"><?= htmlspecialchars((string)$cf['name']) ?></option>
+                                                <?php endforeach; ?>
+                                            </select>
+                                        </div>
+                                        <div class="c4" id="nxFilterTagWrap" hidden>
+                                            <label for="nxFilterAddTag" class="nx-mail-label">Tag to Apply</label>
+                                            <select id="nxFilterAddTag" class="form-input">
+                                                <?php foreach ($wsTags as $ct): ?>
+                                                    <option value="<?= htmlspecialchars((string)$ct['id']) ?>"><?= htmlspecialchars((string)$ct['name']) ?></option>
+                                                <?php endforeach; ?>
+                                            </select>
+                                        </div>
+                                        <div class="c3">
+                                            <button type="submit" class="btn btn-primary w-100">Save Rule</button>
+                                        </div>
+                                    </div>
+                                    <div id="nxFilterFeedback" class="nx-settings-feedback mt-2" hidden></div>
+                                </form>
+
+                                <div id="nxFiltersList" class="d-flex flex-column gap-2"></div>
+                            </section>
+
+                            <!-- Panel: Folders & Tags -->
+                            <section class="nx-settings-panel hidden" data-settings-panel="folders" role="tabpanel">
+                                <h4 class="h6 mb-1">Custom Folders &amp; Tags</h4>
+                                <p class="small text-muted mb-3">Organize messages with color-coded custom folders and multi-tag labels.</p>
+
+                                <div class="nx-settings-card mb-3">
+                                    <div class="small fw-bold text-muted mb-2">CUSTOM FOLDERS</div>
+                                    <form id="nxFolderForm" class="mb-3">
+                                        <div class="row align-items-end">
+                                            <div class="c6">
+                                                <label for="nxFolderName" class="nx-mail-label">Folder Name</label>
+                                                <input type="text" id="nxFolderName" class="form-input" placeholder="e.g. Receipts" required>
+                                            </div>
+                                            <div class="c3">
+                                                <label for="nxFolderColor" class="nx-mail-label">Color</label>
+                                                <input type="color" id="nxFolderColor" class="form-input" value="#0369a1">
+                                            </div>
+                                            <div class="c3">
+                                                <button type="submit" class="btn btn-primary w-100">Add Folder</button>
+                                            </div>
+                                        </div>
+                                        <div id="nxFolderFeedback" class="nx-settings-feedback mt-2" hidden></div>
+                                    </form>
+                                    <div id="nxSettingsFoldersList" class="d-flex flex-column gap-2"></div>
+                                </div>
+
+                                <div class="nx-settings-card">
+                                    <div class="small fw-bold text-muted mb-2">CUSTOM TAGS</div>
+                                    <form id="nxTagForm" class="mb-3">
+                                        <div class="row align-items-end">
+                                            <div class="c6">
+                                                <label for="nxTagName" class="nx-mail-label">Tag Name</label>
+                                                <input type="text" id="nxTagName" class="form-input" placeholder="e.g. Urgent" required>
+                                            </div>
+                                            <div class="c3">
+                                                <label for="nxTagColor" class="nx-mail-label">Color</label>
+                                                <input type="color" id="nxTagColor" class="form-input" value="#087068">
+                                            </div>
+                                            <div class="c3">
+                                                <button type="submit" class="btn btn-primary w-100">Add Tag</button>
+                                            </div>
+                                        </div>
+                                        <div id="nxTagFeedback" class="nx-settings-feedback mt-2" hidden></div>
+                                    </form>
+                                    <div id="nxSettingsTagsList" class="d-flex flex-column gap-2"></div>
+                                </div>
+                            </section>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -1774,7 +2309,6 @@
         }
 
         if (btnOpenTrustedModal) btnOpenTrustedModal.addEventListener('click', () => setTrustedModal(true));
-        if (btnQuickManageTrust) btnQuickManageTrust.addEventListener('click', () => setTrustedModal(true));
         if (btnCloseTrustedModal) btnCloseTrustedModal.addEventListener('click', () => setTrustedModal(false));
 
         if (trustedAddForm && trustedPatternInput) {
@@ -1829,6 +2363,10 @@
         }
     })();
     </script>
+    <?php if (!empty($hasMailAccess) && empty($needsClaim) && isset($wsJson)): ?>
+        <script type="application/json" id="nxMailWorkspaceData"><?= $wsJson ?></script>
+    <?php endif; ?>
+    <script src="<?= htmlspecialchars($appBase) ?>/js/mail-workspace.js?v=<?= file_exists(dirname(__DIR__, 2) . '/js/mail-workspace.js') ? filemtime(dirname(__DIR__, 2) . '/js/mail-workspace.js') : time() ?>" nonce="<?= htmlspecialchars($nonce ?? '') ?>" defer></script>
 </body>
 </html>
 

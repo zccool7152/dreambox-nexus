@@ -3961,6 +3961,435 @@ paths:
               schema:
                 $ref: '#/components/schemas/StandardErrorResponse'
 
+  /api/v1/mail/settings:
+    get:
+      summary: Get Webmail Settings & Dual-Domain Profile
+      description: Returns mailbox addresses (internal @nexus.local and public domain), default sender, signature, permissions, aliases, catch-all settings, folders, tags, and filters.
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Settings retrieved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '401':
+          description: Unauthorized.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '403':
+          description: Forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+    post:
+      summary: Update Webmail Preferences
+      description: Updates default From address and email signature for the authenticated mailbox.
+      security:
+        - SessionCookie: []
+        - CsrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                default_from_address:
+                  type: string
+                signature:
+                  type: string
+      responses:
+        '200':
+          description: Settings saved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '422':
+          description: Validation error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/mail/aliases:
+    get:
+      summary: List Mail Aliases
+      description: Lists aliases owned by the authenticated user.
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Aliases retrieved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+    post:
+      summary: Create Mail Alias
+      description: Creates a new alias on an authorized domain (requires mail.aliases.manage).
+      security:
+        - SessionCookie: []
+        - CsrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - local_part
+              properties:
+                local_part:
+                  type: string
+                domain:
+                  type: string
+      responses:
+        '201':
+          description: Alias created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '403':
+          description: Forbidden (missing mail.aliases.manage).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '422':
+          description: Validation or duplicate alias error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/mail/aliases/{id}:
+    delete:
+      summary: Delete Mail Alias
+      security:
+        - SessionCookie: []
+        - CsrfToken: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Alias deleted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '404':
+          description: Alias not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/mail/catchall:
+    get:
+      summary: Get Domain Catch-All Settings
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Catch-all settings retrieved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+    post:
+      summary: Update Domain Catch-All Settings
+      description: Configures catch-all delivery for the public domain (requires mail.catchall.manage).
+      security:
+        - SessionCookie: []
+        - CsrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                domain:
+                  type: string
+                catchall_enabled:
+                  type: boolean
+                catchall_user_id:
+                  type: string
+      responses:
+        '200':
+          description: Catch-all settings updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '403':
+          description: Forbidden (missing mail.catchall.manage).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/mail/folders:
+    get:
+      summary: List Custom Mail Folders
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Custom folders retrieved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+    post:
+      summary: Create or Rename Custom Mail Folder
+      security:
+        - SessionCookie: []
+        - CsrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+              properties:
+                id:
+                  type: string
+                name:
+                  type: string
+                color:
+                  type: string
+      responses:
+        '200':
+          description: Custom folder saved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+
+  /api/v1/mail/folders/{id}:
+    delete:
+      summary: Delete Custom Mail Folder
+      description: Deletes a custom folder and moves any messages inside it back to Inbox.
+      security:
+        - SessionCookie: []
+        - CsrfToken: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Folder deleted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+
+  /api/v1/mail/tags:
+    get:
+      summary: List Custom Mail Tags
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Custom tags retrieved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+    post:
+      summary: Create or Update Custom Mail Tag
+      security:
+        - SessionCookie: []
+        - CsrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+              properties:
+                id:
+                  type: string
+                name:
+                  type: string
+                color:
+                  type: string
+      responses:
+        '200':
+          description: Custom tag saved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+
+  /api/v1/mail/tags/{id}:
+    delete:
+      summary: Delete Custom Mail Tag
+      security:
+        - SessionCookie: []
+        - CsrfToken: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Tag deleted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+
+  /api/v1/mail/filters:
+    get:
+      summary: List Email Filters
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Filters retrieved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+    post:
+      summary: Create or Update Email Filter
+      security:
+        - SessionCookie: []
+        - CsrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+                - conditions
+                - actions
+              properties:
+                id:
+                  type: string
+                name:
+                  type: string
+                priority:
+                  type: integer
+                is_active:
+                  type: boolean
+                match_mode:
+                  type: string
+                  enum: [all, any]
+                conditions:
+                  type: array
+                  items:
+                    type: object
+                actions:
+                  type: array
+                  items:
+                    type: object
+      responses:
+        '200':
+          description: Filter saved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+
+  /api/v1/mail/filters/{id}:
+    delete:
+      summary: Delete Email Filter
+      security:
+        - SessionCookie: []
+        - CsrfToken: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Filter deleted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+
+  /api/v1/mail/filters/run:
+    post:
+      summary: Run Active Email Filters Against Inbox
+      security:
+        - SessionCookie: []
+        - CsrfToken: []
+      responses:
+        '200':
+          description: Filters applied retroactively.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+
+  /api/v1/mail/messages/{id}:
+    post:
+      summary: Mutate Mail Message (Archive, Move Folder, Tag, Star, Read, Trash)
+      security:
+        - SessionCookie: []
+        - CsrfToken: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - _action
+              properties:
+                _action:
+                  type: string
+                  enum: [toggle_star, star, unstar, mark_read, mark_unread, archive, unarchive, move_folder, add_tag, remove_tag, set_tags, trash, restore, delete_forever]
+                folder:
+                  type: string
+                tag_id:
+                  type: string
+                tags:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        '200':
+          description: Message updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+
   # â”€â”€ Zero-Trust Executive Briefing Vault & Interactive Security Sandbox â”€â”€â”€â”€â”€â”€
   /api/v1/inquiries:
     post:

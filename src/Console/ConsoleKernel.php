@@ -44,6 +44,7 @@ class ConsoleKernel
             'routes:list' => $this->handleRoutesList(),
             'cache:clear' => $this->handleCacheClear(),
             'mail:prune-jails' => $this->handlePruneJails(),
+            'mail:ingest' => $this->handleMailIngest($arg1),
             'pm:snapshot-sprints' => $this->handlePmSnapshotSprints(),
             'pm:run-recurring' => $this->handlePmRunRecurring(),
             'pm:reap-leases' => $this->handlePmReapLeases(),
@@ -244,6 +245,28 @@ class ConsoleKernel
         $pruned = (new MailJail())->pruneExpired();
         echo "\033[0;32m✔\033[0m Expired Webmail reader jails shredded: {$pruned}\n";
         return 0;
+    }
+
+    private function handleMailIngest(string $envelopeRecipient): int
+    {
+        $raw = stream_get_contents(STDIN);
+        if (!is_string($raw) || trim($raw) === '') {
+            echo "\033[0;31m✘\033[0m No RFC 5322 message data received on STDIN.\n";
+            return 1;
+        }
+        /** @var Database $db */
+        $db = $this->container->make(Database::class);
+        $mailDir = $this->basePath . '/storage/app/private/mail';
+        $mailRepo = new \Nexus\Mail\MailRepository($db, $mailDir);
+        $wsRepo = new \Nexus\Mail\MailWorkspaceRepository($db, $mailDir);
+        $ingest = new \Nexus\Mail\MailIngestService($mailRepo, $wsRepo, new \Nexus\Mail\MailScanner());
+        $res = $ingest->ingestRawMessage($raw, trim($envelopeRecipient));
+        if (!empty($res['delivered'])) {
+            echo "\033[0;32m✔\033[0m {$res['reason']}\n";
+            return 0;
+        }
+        echo "\033[0;33m!\033[0m {$res['reason']}\n";
+        return 2;
     }
 
     private function handlePmSnapshotSprints(): int
@@ -467,6 +490,7 @@ class ConsoleKernel
         echo "  \033[0;32mschedule:run\033[0m            Run scheduled recurring tasks\n";
         echo "  \033[0;32mroutes:list\033[0m             Display registered route directory and middleware map\n";
         echo "  \033[0;32mcache:clear\033[0m             Flush application cache store\n";
+        echo "  \033[0;32mmail:ingest [addr]\033[0m      Ingest raw RFC 5322 email from STDIN (direct/alias/catch-all)\n";
         echo "  \033[0;32mpm:snapshot-sprints\033[0m     Capture daily burndown snapshots for active sprints\n";
         echo "  \033[0;32mpm:run-recurring\033[0m        Spawn due recurring PM tasks across active projects\n";
         echo "  \033[0;32mpm:reap-leases\033[0m          Release expired AI agent task leases\n";

@@ -16,7 +16,7 @@ class RoleManager
         ],
         'SecurityOfficer' => [
             'description' => 'SecOps administration, MFA resets, account lockouts, and audit monitoring.',
-            'permissions' => ['users.manage', 'users.view', 'roles.view', 'groups.view', 'audit.view', 'compliance.view', 'server.security.view', 'mail.access', 'inquiries.manage', 'pm.projects.view', 'pm.tasks.view', 'pm.agents.manage'],
+            'permissions' => ['users.manage', 'users.view', 'roles.view', 'groups.view', 'audit.view', 'compliance.view', 'server.security.view', 'mail.access', 'mail.domain.internal', 'mail.domain.external', 'mail.aliases.manage', 'mail.catchall.manage', 'inquiries.manage', 'pm.projects.view', 'pm.tasks.view', 'pm.agents.manage'],
         ],
         'ComplianceAuditor' => [
             'description' => 'Read-only access to regulatory compliance matrices, audit logs, and reports.',
@@ -48,6 +48,10 @@ class RoleManager
         'telemetry.view' => 'View SecOps vital telemetry.',
         'jobs.manage' => 'Dispatch and retry asynchronous jobs.',
         'mail.access' => 'Provision and access Dreambox Nexus Webmail client and ephemeral reader jail.',
+        'mail.domain.internal' => 'Provision and use an internal @nexus.local mailbox address.',
+        'mail.domain.external' => 'Provision and use a public domain mailbox address (e.g. @t1md.com).',
+        'mail.aliases.manage' => 'Create and manage personal email aliases in Webmail Settings.',
+        'mail.catchall.manage' => 'Configure domain catch-all routing and catch-all target mailbox.',
         'inquiries.manage' => 'Inspect, decrypt, and triage encrypted executive briefing inquiries.',
         'pm.projects.view' => 'View accessible Nexus PM project workspaces.',
         'pm.projects.create' => 'Create new Nexus PM project workspaces.',
@@ -109,6 +113,25 @@ class RoleManager
     {
         if ($permission === 'mail.access' && !empty($user['mail_access'])) {
             return true;
+        }
+
+        $mailPerms = is_array($user['mail_permissions'] ?? null) ? $user['mail_permissions'] : [];
+        if ($permission === 'mail.domain.internal') {
+            if (array_key_exists('internal', $mailPerms)) {
+                return !empty($mailPerms['internal']);
+            }
+            if (!empty($user['mail_access'])) {
+                return true;
+            }
+        }
+        if ($permission === 'mail.domain.external' && array_key_exists('external', $mailPerms)) {
+            return !empty($mailPerms['external']);
+        }
+        if ($permission === 'mail.aliases.manage' && array_key_exists('aliases', $mailPerms)) {
+            return !empty($mailPerms['aliases']);
+        }
+        if ($permission === 'mail.catchall.manage' && array_key_exists('catchall', $mailPerms)) {
+            return !empty($mailPerms['catchall']);
         }
 
         $roles = (array)($user['roles'] ?? ['Member']);

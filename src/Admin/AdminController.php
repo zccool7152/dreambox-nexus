@@ -236,6 +236,15 @@ class AdminController
         $rawPassword = $request->get('password', '');
         $password = is_string($rawPassword) ? $rawPassword : '';
         $mailAccess = !empty($request->get('mail_access'));
+        $mailPermissions = null;
+        if ($request->has('mail_perm_internal') || $request->has('mail_perm_external') || $request->has('mail_perm_aliases') || $request->has('mail_perm_catchall')) {
+            $mailPermissions = [
+                'internal' => !empty($request->get('mail_perm_internal')),
+                'external' => !empty($request->get('mail_perm_external')),
+                'aliases' => !empty($request->get('mail_perm_aliases')),
+                'catchall' => !empty($request->get('mail_perm_catchall')),
+            ];
+        }
         $appBase = Request::getAppBase();
 
         if (empty($email) || empty($name) || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
@@ -286,6 +295,7 @@ class AdminController
             'is_2fa_enabled' => false,
             'must_change_password' => true,
             'mail_access' => $mailAccess,
+            'mail_permissions' => $mailPermissions,
         ]);
         $publicNewUser = UserRepository::toPublicArray($newUser);
 
@@ -381,6 +391,16 @@ class AdminController
 
         if ($request->has('toggle_mail_access')) {
             $fields['mail_access'] = filter_var($request->getString('toggle_mail_access', '0'), FILTER_VALIDATE_BOOLEAN);
+        }
+
+        if ($request->has('update_mail_permissions')) {
+            $existingPerms = is_array($user['mail_permissions'] ?? null) ? $user['mail_permissions'] : [];
+            $fields['mail_permissions'] = [
+                'internal' => $request->has('mail_perm_internal') ? filter_var($request->getString('mail_perm_internal', '0'), FILTER_VALIDATE_BOOLEAN) : (bool)($existingPerms['internal'] ?? true),
+                'external' => $request->has('mail_perm_external') ? filter_var($request->getString('mail_perm_external', '0'), FILTER_VALIDATE_BOOLEAN) : (bool)($existingPerms['external'] ?? false),
+                'aliases' => $request->has('mail_perm_aliases') ? filter_var($request->getString('mail_perm_aliases', '0'), FILTER_VALIDATE_BOOLEAN) : (bool)($existingPerms['aliases'] ?? false),
+                'catchall' => $request->has('mail_perm_catchall') ? filter_var($request->getString('mail_perm_catchall', '0'), FILTER_VALIDATE_BOOLEAN) : (bool)($existingPerms['catchall'] ?? false),
+            ];
         }
 
         if (!empty($fields)) {

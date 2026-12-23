@@ -337,7 +337,20 @@ $router->post('/mail', function (Request $req) use ($getMailController) {
         'open_jail' => $getMailController()->openJail($req, $req->getString('message_id')),
         'load_jail_images' => $getMailController()->loadJailImages($req, $req->getString('jail_id')),
         'close_jail' => $getMailController()->closeJail($req, $req->getString('jail_id')),
-        'toggle_star', 'mark_read', 'mark_unread', 'trash', 'restore', 'delete_forever' => $getMailController()->mutateMessage($req, $req->getString('message_id')),
+        'toggle_star', 'mark_read', 'mark_unread', 'archive', 'unarchive', 'move_folder', 'add_tag', 'remove_tag', 'set_tags', 'trash', 'restore', 'delete_forever' => $getMailController()->mutateMessage($req, $req->getString('message_id')),
+        'save_settings' => $getMailController()->saveSettings($req),
+        'create_alias' => $getMailController()->createAlias($req),
+        'toggle_alias' => $getMailController()->toggleAlias($req, $req->getString('alias_id')),
+        'delete_alias' => $getMailController()->deleteAlias($req, $req->getString('alias_id')),
+        'save_catchall' => $getMailController()->saveCatchAll($req),
+        'save_folder', 'create_folder', 'rename_folder' => $getMailController()->saveFolder($req),
+        'delete_folder' => $getMailController()->deleteFolder($req, $req->getString('folder_id')),
+        'save_tag', 'create_tag', 'update_tag' => $getMailController()->saveTag($req),
+        'delete_tag' => $getMailController()->deleteTag($req, $req->getString('tag_id')),
+        'save_filter' => $getMailController()->saveFilter($req),
+        'toggle_filter' => $getMailController()->toggleFilter($req, $req->getString('filter_id')),
+        'delete_filter' => $getMailController()->deleteFilter($req, $req->getString('filter_id')),
+        'run_filters' => $getMailController()->runFilters($req),
         'save_account' => $getMailController()->saveAccount($req),
         'delete_account' => $getMailController()->deleteAccount($req, $req->getString('account_id')),
         'test_account' => $getMailController()->testAccount($req, $req->getString('account_id')),
@@ -388,6 +401,25 @@ $router->post('/api/v1/mail/claim', function (Request $req) use ($getMailControl
 $router->post('/api/v1/mail/send', function (Request $req) use ($getMailController) {
     return $getMailController()->send($req);
 }, [], 'mail.api_send');
+
+$router->get('/api/v1/mail/settings', fn(Request $req) => $getMailController()->getSettings($req), [], 'mail.api_settings_get');
+$router->post('/api/v1/mail/settings', fn(Request $req) => $getMailController()->saveSettings($req), [], 'mail.api_settings_save');
+$router->get('/api/v1/mail/aliases', fn(Request $req) => $getMailController()->listAliases($req), [], 'mail.api_aliases_list');
+$router->post('/api/v1/mail/aliases', fn(Request $req) => $getMailController()->createAlias($req), [], 'mail.api_aliases_create');
+$router->delete('/api/v1/mail/aliases/{id}', fn(Request $req, string $id) => $getMailController()->deleteAlias($req, $id), [], 'mail.api_aliases_delete');
+$router->get('/api/v1/mail/catchall', fn(Request $req) => $getMailController()->getCatchAll($req), [], 'mail.api_catchall_get');
+$router->post('/api/v1/mail/catchall', fn(Request $req) => $getMailController()->saveCatchAll($req), [], 'mail.api_catchall_save');
+$router->get('/api/v1/mail/folders', fn(Request $req) => $getMailController()->listFolders($req), [], 'mail.api_folders_list');
+$router->post('/api/v1/mail/folders', fn(Request $req) => $getMailController()->saveFolder($req), [], 'mail.api_folders_save');
+$router->delete('/api/v1/mail/folders/{id}', fn(Request $req, string $id) => $getMailController()->deleteFolder($req, $id), [], 'mail.api_folders_delete');
+$router->get('/api/v1/mail/tags', fn(Request $req) => $getMailController()->listTags($req), [], 'mail.api_tags_list');
+$router->post('/api/v1/mail/tags', fn(Request $req) => $getMailController()->saveTag($req), [], 'mail.api_tags_save');
+$router->delete('/api/v1/mail/tags/{id}', fn(Request $req, string $id) => $getMailController()->deleteTag($req, $id), [], 'mail.api_tags_delete');
+$router->get('/api/v1/mail/filters', fn(Request $req) => $getMailController()->listFilters($req), [], 'mail.api_filters_list');
+$router->post('/api/v1/mail/filters', fn(Request $req) => $getMailController()->saveFilter($req), [], 'mail.api_filters_save');
+$router->delete('/api/v1/mail/filters/{id}', fn(Request $req, string $id) => $getMailController()->deleteFilter($req, $id), [], 'mail.api_filters_delete');
+$router->post('/api/v1/mail/filters/run', fn(Request $req) => $getMailController()->runFilters($req), [], 'mail.api_filters_run');
+$router->post('/api/v1/mail/messages/{id}', fn(Request $req, string $id) => $getMailController()->mutateMessage($req, $id), [], 'mail.api_message_mutate');
 
 $router->post('/api/v1/mail/messages/{id}/open-jail', function (Request $req, string $id) use ($getMailController) {
     return $getMailController()->openJail($req, $id);
