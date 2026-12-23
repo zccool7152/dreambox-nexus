@@ -657,6 +657,29 @@ $router->get('/framework', function (Request $req) use ($app): Response {
     return Response::redirect(Request::getAppBase() . '/ui/');
 }, [], 'framework.redirect');
 
+// ── Public Apps & Projects Showcase ───────────────────────────────────────────
+$router->get('/apps', function (Request $req) use ($app): Response {
+    /** @var Database $db */
+    $db = $app->getContainer()->make(Database::class);
+    $session = new \Nexus\Security\Session($db);
+    $hasher = new \Nexus\Crypto\Hasher();
+    $auth = new \Nexus\Auth\Auth($session, $hasher, $db);
+    $user = $auth->user($req);
+
+    $appsConfigPath = $app->getBasePath() . '/config/apps_showcase.php';
+    $apps = is_file($appsConfigPath) ? (array)(require $appsConfigPath) : [];
+
+    $view = new View($app->getBasePath() . '/resources/views');
+    $html = $view->render('apps.showcase', [
+        'user' => $user,
+        'currentUser' => $user,
+        'appBase' => Request::getAppBase(),
+        'traceId' => $req->getTraceId(),
+        'apps' => $apps,
+    ]);
+    return Response::html($html);
+}, [], 'apps.showcase');
+
 // ── Public Gateway ────────────────────────────────────────────────────────────
 $router->get('/', function (Request $req) use ($app): Response {
     /** @var Database $db */

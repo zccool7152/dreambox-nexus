@@ -113,6 +113,16 @@ $nxCommands = [
         'chord' => 'g h',
     ],
     [
+        'id' => 'apps-showcase',
+        'group' => 'Gateway',
+        'label' => 'Projects & Apps Showcase',
+        'hint' => 'Public showcase of Dreambox apps — starting with PocketPDF',
+        'href' => $appBase . '/apps/',
+        'icon' => 'layers',
+        'keywords' => 'projects apps showcase pocketpdf android offline pdf',
+        'chord' => 'g w',
+    ],
+    [
         'id' => 'sandbox',
         'group' => 'Gateway',
         'label' => 'Zero-Trust Security Sandbox',
@@ -531,6 +541,9 @@ $nxSentinelPayloadJson = json_encode(
             <a href="<?= htmlspecialchars($appBase) ?>/" class="nexus-gw-link<?= $normNavPath === '/' ? ' is-active' : '' ?>">
                 <span>Architect Profile</span>
             </a>
+            <a href="<?= htmlspecialchars($appBase) ?>/apps/" class="nexus-gw-link<?= str_starts_with($normNavPath, '/apps') ? ' is-active' : '' ?>">
+                <span>Projects</span>
+            </a>
             <a href="<?= htmlspecialchars($appBase) ?>/#sandbox" class="nexus-gw-link" data-gw-sandbox>
                 <span class="nexus-gw-dot" aria-hidden="true"></span>
                 <span>Security Sandbox</span>
@@ -741,6 +754,7 @@ $nxSentinelPayloadJson = json_encode(
     </div>
     <nav id="nxMobileNavSheet" class="nx-mobile-nav-sheet" aria-label="Mobile Gateway Navigation" hidden>
         <a href="<?= htmlspecialchars($appBase) ?>/" class="nx-mobile-nav-link<?= $normNavPath === '/' ? ' is-active' : '' ?>">Architect Profile</a>
+        <a href="<?= htmlspecialchars($appBase) ?>/apps/" class="nx-mobile-nav-link<?= str_starts_with($normNavPath, '/apps') ? ' is-active' : '' ?>">Projects &amp; Apps</a>
         <a href="<?= htmlspecialchars($appBase) ?>/#sandbox" class="nx-mobile-nav-link">Live Security Sandbox</a>
         <a href="<?= htmlspecialchars($appBase) ?>/ui/" class="nx-mobile-nav-link<?= ($normNavPath === '/ui' || $normNavPath === '/framework') ? ' is-active' : '' ?>">UI Framework</a>
         <a href="<?= htmlspecialchars($appBase) ?>/docs/" class="nx-mobile-nav-link<?= str_starts_with($normNavPath, '/docs') ? ' is-active' : '' ?>">API Explorer</a>

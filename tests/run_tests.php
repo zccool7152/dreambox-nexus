@@ -4294,6 +4294,27 @@ $assertTest('PM Sprint 8 instantiates starter project template and neutralizes C
 @unlink($pmTmpDir . '/views_templates_store.json');
 @rmdir($pmTmpDir);
 
+// ── Public Apps Showcase (/apps/) ───────────────────────────────────────────
+echo "\n\033[1;37m[Apps] Public Apps Showcase (/apps/)\033[0m\n";
+$showcaseApps = require $baseDir . '/config/apps_showcase.php';
+$assertTest('config/apps_showcase.php defines pocketpdf exclusively', is_array($showcaseApps) && array_keys($showcaseApps) === ['pocketpdf']);
+$assertTest('Physical bridge /apps/index.php exists', is_file($baseDir . '/apps/index.php'));
+$pocket = $showcaseApps['pocketpdf'] ?? [];
+$allAssetsExist = is_file($baseDir . ($pocket['icon'] ?? '')) && is_file($baseDir . ($pocket['hero'] ?? ''));
+foreach ((array)($pocket['screenshots'] ?? []) as $shot) {
+    if (!is_file($baseDir . ($shot['src'] ?? ''))) {
+        $allAssetsExist = false;
+    }
+}
+$assertTest('All PocketPDF showcase images exist under brand/apps/pocketpdf/', $allAssetsExist && count((array)($pocket['screenshots'] ?? [])) === 6);
+
+$appsReq = new \Nexus\Core\Request('GET', '/apps');
+$appsApp = new \Nexus\Core\App($baseDir);
+$appsApp->use(new \Nexus\Security\Headers());
+$appsResp = $appsApp->handle($appsReq);
+$appsHtml = $appsResp->getBody();
+$assertTest('GET /apps returns HTTP 200 with PocketPDF hero, icon, and CSP nonce', $appsResp->getStatusCode() === 200 && str_contains($appsHtml, 'PocketPDF') && str_contains($appsHtml, '/brand/apps/pocketpdf/hero.png') && str_contains($appsHtml, '/brand/apps/pocketpdf/icon.png') && str_contains($appsHtml, '<script nonce="'));
+
 // Clean temporary session/rate artifacts created during test run (preserving any active browser sessions)
 foreach (array_diff(glob($baseDir . '/storage/sessions/sess_*') ?: [], $preExistingSessions) as $sf) {
     @unlink($sf);

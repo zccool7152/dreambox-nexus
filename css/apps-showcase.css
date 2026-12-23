@@ -1,0 +1,768 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+ * Dreambox Nexus — Public Apps & Projects Showcase (/apps/)
+ * Zero external dependencies. Theme-aware tokens + PocketPDF visual stage.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+.nx-apps-page {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 2.25rem 1.5rem 5rem;
+}
+
+/* ── Studio Hero Banner ─────────────────────────────────────────────────── */
+.nx-apps-hero {
+    position: relative;
+    overflow: hidden;
+    border-radius: 26px;
+    padding: 2.5rem 2.75rem;
+    background: var(--card);
+    border: 1px solid var(--line);
+    box-shadow: var(--sh);
+    backdrop-filter: blur(18px);
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 2rem;
+    margin-bottom: 2rem;
+}
+
+.nx-apps-hero::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+        radial-gradient(640px 260px at 92% -10%, rgba(8, 112, 104, 0.16), transparent 65%),
+        radial-gradient(520px 240px at 4% 110%, rgba(232, 80, 80, 0.09), transparent 65%);
+    pointer-events: none;
+}
+
+.nx-apps-hero-copy {
+    position: relative;
+    z-index: 1;
+    max-width: 680px;
+}
+
+.nx-apps-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.34rem 0.85rem;
+    border-radius: 999px;
+    font: 600 0.72rem/1 var(--mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--pri);
+    background: color-mix(in srgb, var(--pri) 11%, transparent);
+    border: 1px solid color-mix(in srgb, var(--pri) 26%, transparent);
+    margin-bottom: 1rem;
+}
+
+.nx-apps-eyebrow-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #10b981;
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.22);
+}
+
+.nx-apps-title {
+    font-size: clamp(2rem, 4.2vw, 3.1rem);
+    line-height: 1.06;
+    letter-spacing: -0.035em;
+    font-weight: 800;
+    color: var(--tx);
+    margin: 0 0 0.85rem;
+}
+
+.nx-apps-title span {
+    background: linear-gradient(115deg, #087068 0%, #0369a1 52%, #1d4ed8 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+}
+
+.nx-apps-subtitle {
+    font-size: 1.03rem;
+    line-height: 1.6;
+    color: var(--mu);
+    margin: 0;
+}
+
+.nx-apps-stats {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    gap: 0.85rem;
+    flex-wrap: wrap;
+}
+
+.nx-apps-stat {
+    min-width: 112px;
+    padding: 0.85rem 1.05rem;
+    border-radius: 16px;
+    background: var(--card2);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow-sm);
+    text-align: center;
+}
+
+.nx-apps-stat strong {
+    display: block;
+    font-size: 1.25rem;
+    line-height: 1.15;
+    font-weight: 800;
+    color: var(--tx);
+    letter-spacing: -0.02em;
+}
+
+.nx-apps-stat span {
+    display: block;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--mu);
+    margin-top: 0.2rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+/* ── Flagship App Showcase Card ─────────────────────────────────────────── */
+.nx-app-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+    gap: 0;
+    border-radius: 28px;
+    overflow: hidden;
+    background: var(--card);
+    border: 1px solid var(--line);
+    box-shadow: var(--sh);
+    backdrop-filter: blur(18px);
+    margin-bottom: 2rem;
+}
+
+/* Left Graphical Visual Stage */
+.nx-app-stage {
+    position: relative;
+    background:
+        radial-gradient(520px 320px at 88% 12%, rgba(79, 209, 197, 0.22), transparent 62%),
+        radial-gradient(460px 280px at 10% 94%, rgba(232, 80, 80, 0.16), transparent 60%),
+        linear-gradient(160deg, #172234 0%, #0f172a 58%, #0b2c2a 100%);
+    color: #f8fafc;
+    padding: 1.75rem 1.75rem 1.5rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+}
+
+.nx-app-hero-banner {
+    display: block;
+    width: 100%;
+    border-radius: 16px;
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 18px 36px -18px rgba(0, 0, 0, 0.65);
+    background: #172234;
+    padding: 0;
+    cursor: zoom-in;
+    transition: transform 0.2s ease, border-color 0.2s ease;
+}
+
+.nx-app-hero-banner:hover {
+    transform: translateY(-2px);
+    border-color: rgba(79, 209, 197, 0.55);
+}
+
+.nx-app-hero-banner img {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+.nx-app-stage-viewer {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.9rem;
+}
+
+.nx-phone-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.85rem;
+    width: 100%;
+}
+
+.nx-phone-nav-btn {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    background: rgba(15, 23, 42, 0.62);
+    color: #f8fafc;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex: none;
+    transition: background 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
+}
+
+.nx-phone-nav-btn:hover {
+    background: rgba(8, 112, 104, 0.85);
+    border-color: #4fd1c5;
+    transform: scale(1.05);
+}
+
+.nx-phone-frame {
+    position: relative;
+    width: 248px;
+    max-width: 100%;
+    padding: 9px;
+    border-radius: 30px;
+    background: linear-gradient(145deg, #334155 0%, #0f172a 55%, #1e293b 100%);
+    box-shadow:
+        0 28px 50px -20px rgba(0, 0, 0, 0.85),
+        0 0 0 1px rgba(255, 255, 255, 0.16) inset;
+    border: none;
+    cursor: zoom-in;
+    transition: transform 0.22s ease;
+}
+
+.nx-phone-frame:hover {
+    transform: translateY(-3px);
+}
+
+.nx-phone-frame img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 22px;
+    background: #0f172a;
+}
+
+.nx-phone-caption-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    width: 100%;
+    font-size: 0.82rem;
+    color: rgba(226, 232, 240, 0.92);
+    padding: 0 0.25rem;
+}
+
+.nx-phone-caption {
+    font-weight: 500;
+    line-height: 1.35;
+}
+
+.nx-phone-zoom-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.3rem 0.65rem;
+    border-radius: 999px;
+    border: 1px solid rgba(79, 209, 197, 0.4);
+    background: rgba(8, 112, 104, 0.32);
+    color: #ccfbf1;
+    font: 600 0.72rem/1 var(--font);
+    cursor: pointer;
+    flex: none;
+    transition: background 0.18s ease;
+}
+
+.nx-phone-zoom-btn:hover {
+    background: rgba(8, 112, 104, 0.7);
+}
+
+.nx-thumb-strip {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 0.5rem;
+    width: 100%;
+}
+
+.nx-thumb-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.28rem;
+    padding: 0.3rem;
+    border-radius: 11px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    color: rgba(226, 232, 240, 0.78);
+    font: 600 0.65rem/1.15 var(--font);
+    cursor: pointer;
+    transition: border-color 0.18s ease, background 0.18s ease, color 0.18s ease, transform 0.18s ease;
+}
+
+.nx-thumb-btn img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 9 / 16;
+    object-fit: cover;
+    border-radius: 7px;
+}
+
+.nx-thumb-btn:hover {
+    border-color: rgba(79, 209, 197, 0.55);
+    color: #ffffff;
+    transform: translateY(-1px);
+}
+
+.nx-thumb-btn.is-active {
+    border-color: #4fd1c5;
+    background: rgba(79, 209, 197, 0.18);
+    color: #ffffff;
+    box-shadow: 0 0 0 1px rgba(79, 209, 197, 0.4);
+}
+
+/* Right Product Story & Specs */
+.nx-app-details {
+    padding: 2.25rem 2.25rem 2rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1.35rem;
+    color: var(--tx);
+}
+
+.nx-app-identity {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+}
+
+.nx-app-icon {
+    width: 72px;
+    height: 72px;
+    border-radius: 18px;
+    background: #ffffff;
+    border: 1px solid rgba(8, 112, 104, 0.22);
+    box-shadow: 0 12px 24px -10px rgba(8, 112, 104, 0.35);
+    padding: 4px;
+    flex: none;
+    object-fit: contain;
+}
+
+.nx-app-status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.25rem 0.7rem;
+    border-radius: 999px;
+    font: 700 0.68rem/1 var(--mono);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    background: rgba(232, 80, 80, 0.12);
+    color: #c22e2e;
+    border: 1px solid rgba(232, 80, 80, 0.28);
+    margin-bottom: 0.35rem;
+}
+
+:root[data-theme="dark"] .nx-app-status-pill {
+    color: #fca5a5;
+    background: rgba(232, 80, 80, 0.2);
+}
+
+.nx-app-wordmark {
+    font-size: 2rem;
+    line-height: 1.05;
+    letter-spacing: -0.03em;
+    color: var(--tx);
+    margin: 0;
+}
+
+.nx-app-wordmark strong {
+    font-weight: 800;
+}
+
+.nx-app-wordmark span {
+    font-weight: 300;
+}
+
+.nx-app-tagline {
+    font-size: 0.96rem;
+    font-weight: 700;
+    color: #087068;
+    margin: 0.2rem 0 0;
+}
+
+:root[data-theme="dark"] .nx-app-tagline {
+    color: #4fd1c5;
+}
+
+.nx-app-summary {
+    font-size: 0.95rem;
+    line-height: 1.62;
+    color: var(--mu);
+    margin: 0;
+}
+
+.nx-app-meta-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.25rem;
+    padding: 0.75rem 1rem;
+    border-radius: 12px;
+    background: var(--card2);
+    border: 1px solid var(--line);
+    font-size: 0.82rem;
+}
+
+.nx-app-meta-item strong {
+    color: var(--mu);
+    font-weight: 600;
+    margin-right: 0.3rem;
+}
+
+.nx-app-meta-item span {
+    color: var(--tx);
+    font-weight: 600;
+}
+
+.nx-app-promises {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+}
+
+.nx-app-promise {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.38rem;
+    padding: 0.34rem 0.72rem;
+    border-radius: 999px;
+    font-size: 0.76rem;
+    font-weight: 700;
+    background: rgba(8, 112, 104, 0.1);
+    color: #065f58;
+    border: 1px solid rgba(8, 112, 104, 0.24);
+}
+
+:root[data-theme="dark"] .nx-app-promise {
+    color: #99f6e4;
+    background: rgba(79, 209, 197, 0.14);
+    border-color: rgba(79, 209, 197, 0.3);
+}
+
+/* 2x2 Feature Engines */
+.nx-app-engines {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+}
+
+.nx-engine-card {
+    padding: 0.9rem 1rem;
+    border-radius: 14px;
+    background: var(--card2);
+    border: 1px solid var(--line);
+    transition: transform 0.18s ease, border-color 0.18s ease;
+}
+
+.nx-engine-card:hover {
+    transform: translateY(-2px);
+    border-color: rgba(8, 112, 104, 0.4);
+}
+
+.nx-engine-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.45rem;
+    margin-bottom: 0.38rem;
+}
+
+.nx-engine-title-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.88rem;
+    font-weight: 700;
+    color: var(--tx);
+}
+
+.nx-engine-icon {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    background: rgba(8, 112, 104, 0.12);
+    color: #087068;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+}
+
+:root[data-theme="dark"] .nx-engine-icon {
+    background: rgba(79, 209, 197, 0.15);
+    color: #4fd1c5;
+}
+
+.nx-engine-metric {
+    font: 600 0.65rem/1 var(--mono);
+    color: var(--mu);
+    white-space: nowrap;
+}
+
+.nx-engine-card p {
+    font-size: 0.8rem;
+    line-height: 1.48;
+    color: var(--mu);
+    margin: 0;
+}
+
+/* Privacy Proof List */
+.nx-app-proof {
+    padding: 0.95rem 1.1rem;
+    border-radius: 14px;
+    background: color-mix(in srgb, #087068 6%, var(--card2));
+    border: 1px solid color-mix(in srgb, #087068 22%, var(--line));
+}
+
+.nx-app-proof h3 {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    font-family: var(--mono);
+    color: #087068;
+    margin: 0 0 0.55rem;
+}
+
+:root[data-theme="dark"] .nx-app-proof h3 {
+    color: #4fd1c5;
+}
+
+.nx-app-proof ul {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: grid;
+    gap: 0.35rem;
+}
+
+.nx-app-proof li {
+    position: relative;
+    padding-left: 1.15rem;
+    font-size: 0.82rem;
+    line-height: 1.4;
+    color: var(--tx);
+}
+
+.nx-app-proof li::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0.48em;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #10b981;
+}
+
+/* Actions */
+.nx-app-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-top: auto;
+    padding-top: 0.25rem;
+}
+
+.nx-app-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 0.72rem 1.25rem;
+    border-radius: 12px;
+    font: 700 0.88rem/1 var(--font);
+    cursor: pointer;
+    text-decoration: none;
+    transition: transform 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+    border: 1px solid transparent;
+}
+
+.nx-app-btn-primary {
+    background: linear-gradient(135deg, #087068 0%, #065f58 100%);
+    color: #ffffff;
+    box-shadow: 0 10px 20px -10px rgba(8, 112, 104, 0.75);
+}
+
+.nx-app-btn-primary:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 14px 26px -10px rgba(8, 112, 104, 0.85);
+}
+
+.nx-app-btn-secondary {
+    background: var(--card2);
+    color: var(--tx);
+    border-color: var(--line);
+}
+
+.nx-app-btn-secondary:hover {
+    transform: translateY(-1px);
+    border-color: var(--pri);
+    color: var(--pri);
+}
+
+/* ── Coming Soon Studio Teaser ──────────────────────────────────────────── */
+.nx-apps-roadmap {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.5rem;
+    padding: 1.5rem 2rem;
+    border-radius: 22px;
+    background: var(--card);
+    border: 1px dashed color-mix(in srgb, var(--pri) 36%, var(--line));
+    box-shadow: var(--shadow-sm);
+}
+
+.nx-apps-roadmap h2 {
+    font-size: 1.15rem;
+    font-weight: 800;
+    color: var(--tx);
+    margin: 0 0 0.3rem;
+}
+
+.nx-apps-roadmap p {
+    font-size: 0.9rem;
+    color: var(--mu);
+    margin: 0;
+}
+
+.nx-apps-roadmap-pill {
+    padding: 0.42rem 0.9rem;
+    border-radius: 999px;
+    font: 700 0.72rem/1 var(--mono);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--pri);
+    background: color-mix(in srgb, var(--pri) 10%, transparent);
+    border: 1px solid color-mix(in srgb, var(--pri) 24%, transparent);
+    white-space: nowrap;
+}
+
+/* ── Lightbox Modal ─────────────────────────────────────────────────────── */
+.nx-app-lightbox {
+    position: fixed;
+    inset: 0;
+    z-index: 900;
+    background: rgba(9, 17, 31, 0.88);
+    backdrop-filter: blur(10px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1.5rem;
+}
+
+.nx-app-lightbox[hidden] {
+    display: none;
+}
+
+.nx-app-lb-inner {
+    position: relative;
+    max-width: 960px;
+    width: 100%;
+    max-height: 92vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1rem;
+}
+
+.nx-app-lb-close {
+    position: absolute;
+    top: -0.5rem;
+    right: 0;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    background: rgba(15, 23, 42, 0.85);
+    color: #ffffff;
+    font-size: 1.35rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.nx-app-lb-stage {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    width: 100%;
+    max-height: 78vh;
+}
+
+.nx-app-lb-img {
+    max-width: calc(100% - 108px);
+    max-height: 76vh;
+    width: auto;
+    height: auto;
+    border-radius: 16px;
+    box-shadow: 0 30px 70px -20px rgba(0, 0, 0, 0.9);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.nx-app-lb-caption {
+    color: #e2e8f0;
+    font-size: 0.9rem;
+    font-weight: 500;
+    text-align: center;
+}
+
+/* ── Responsive ─────────────────────────────────────────────────────────── */
+@media (max-width: 980px) {
+    .nx-apps-hero {
+        flex-direction: column;
+        align-items: flex-start;
+        padding: 2rem;
+    }
+
+    .nx-app-card {
+        grid-template-columns: 1fr;
+    }
+
+    .nx-app-details {
+        padding: 1.75rem;
+    }
+}
+
+@media (max-width: 640px) {
+    .nx-apps-page {
+        padding: 1.25rem 0.9rem 3.5rem;
+    }
+
+    .nx-apps-hero {
+        padding: 1.5rem 1.25rem;
+        border-radius: 20px;
+    }
+
+    .nx-app-stage {
+        padding: 1.25rem 1rem;
+    }
+
+    .nx-phone-frame {
+        width: 215px;
+    }
+
+    .nx-thumb-strip {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .nx-app-engines {
+        grid-template-columns: 1fr;
+    }
+
+    .nx-apps-roadmap {
+        flex-direction: column;
+        align-items: flex-start;
+        padding: 1.25rem;
+    }
+}
