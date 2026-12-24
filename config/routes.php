@@ -2119,6 +2119,7 @@ $getPanelController = function () use ($app): \Nexus\Panel\PanelController {
     $cfTunnelRepo = new \Nexus\Panel\Edge\Cloudflare\CloudflareTunnelRepository($panelDb);
     $cfTokenVault = new \Nexus\Panel\Edge\Cloudflare\CloudflareTokenVault($vault);
     $appRepo = new \Nexus\Panel\Runtime\AppRuntimeRepository($panelDb);
+    $scalingRepo = new \Nexus\Panel\Edge\Cloudflare\ScalingPolicyRepository($panelDb);
 
     return new \Nexus\Panel\PanelController(
         $auth,
@@ -2140,7 +2141,8 @@ $getPanelController = function () use ($app): \Nexus\Panel\PanelController {
         $cfDnsRepo,
         $cfTunnelRepo,
         $cfTokenVault,
-        $appRepo
+        $appRepo,
+        $scalingRepo
     );
 };
 
@@ -2547,3 +2549,53 @@ $router->post('/api/v1/panel/apps/{id}/action', function (Request $req, string $
 $router->delete('/api/v1/panel/apps/{id}', function (Request $req, string $id) use ($getAppRuntimeController) {
     return $getAppRuntimeController()->destroy($req, $id);
 }, [], 'api.panel.apps.delete');
+
+// ── DBPanel Horizontal Auto-Scaling & Cloudflare LB Pool API (DBPANEL-19) ────
+$getPoolScalerController = function () use ($app): \Nexus\Panel\Edge\Cloudflare\PoolScalerController {
+    /** @var Database $db */
+    $db = $app->getContainer()->make(Database::class);
+    $session = new \Nexus\Security\Session($db);
+    $hasher = new \Nexus\Crypto\Hasher();
+    $auth = new \Nexus\Auth\Auth($session, $hasher, $db);
+    $csrf = new \Nexus\Security\Csrf((string)\Nexus\Core\Env::get('APP_KEY', ''));
+
+    $basePath = $app->getBasePath();
+    $panelConfigFile = $basePath . '/config/panel.php';
+    $panelConfig = is_file($panelConfigFile) ? (require $panelConfigFile) : [];
+    if (!is_array($panelConfig)) {
+        $panelConfig = [];
+    }
+
+    $panelDb = new \Nexus\Panel\PanelDatabase(
+        is_array($panelConfig['database'] ?? null) ? $panelConfig['database'] : null
+    );
+    $audit = new \Nexus\Panel\AuditLedger($panelDb);
+    $vault = new \Nexus\Panel\SecretsVault($panelDb, null, $audit);
+    $cfVault = new \Nexus\Panel\Edge\Cloudflare\CloudflareTokenVault($vault);
+    $scalingRepo = new \Nexus\Panel\Edge\Cloudflare\ScalingPolicyRepository($panelDb);
+    $scaler = new \Nexus\Panel\Edge\Cloudflare\PoolScaler($cfVault, $scalingRepo, $audit);
+    $contextMgr = new \Nexus\Panel\ContextManager($panelDb, $audit);
+    $jwtService = new \Nexus\Panel\PanelJwtService();
+
+    return new \Nexus\Panel\Edge\Cloudflare\PoolScalerController(
+        $auth,
+        $scaler,
+        $scalingRepo,
+        $contextMgr,
+        $jwtService,
+        $csrf,
+        $session
+    );
+};
+
+$router->get('/api/v1/edge/cloudflare/pools', function (Request $req) use ($getPoolScalerController) {
+    return $getPoolScalerController()->index($req);
+}, [], 'api.edge.cloudflare.pools.index');
+
+$router->post('/api/v1/edge/cloudflare/pools/policies', function (Request $req) use ($getPoolScalerController) {
+    return $getPoolScalerController()->savePolicy($req);
+}, [], 'api.edge.cloudflare.pools.policies');
+
+$router->post('/api/v1/edge/cloudflare/pools/scale', function (Request $req) use ($getPoolScalerController) {
+    return $getPoolScalerController()->scale($req);
+}, [], 'api.edge.cloudflare.pools.scale');

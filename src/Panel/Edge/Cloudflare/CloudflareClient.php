@@ -367,6 +367,24 @@ class CloudflareClient
         );
     }
 
+    /** @return array<string, mixed> */
+    public function getLoadBalancerPool(string $accountId, string $poolId): array
+    {
+        return $this->request(
+            'GET',
+            '/accounts/' . rawurlencode($accountId) . '/load_balancers/pools/' . rawurlencode($poolId)
+        );
+    }
+
+    /** @return array<string, mixed> */
+    public function getLoadBalancerPoolHealth(string $accountId, string $poolId): array
+    {
+        return $this->request(
+            'GET',
+            '/accounts/' . rawurlencode($accountId) . '/load_balancers/pools/' . rawurlencode($poolId) . '/health'
+        );
+    }
+
     // ── Internals ────────────────────────────────────────────────────────────
 
     /**

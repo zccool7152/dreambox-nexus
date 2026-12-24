@@ -157,4 +157,6 @@ $defaultTenant = ($activeRole === 'user' && $activeTenant !== 'global') ? $activ
             <button type="submit" class="dbp-btn-primary">Update PHP &amp; INI</button>
         </form>
     </div>
+
+    <?php include __DIR__ . '/scaling.php'; ?>
 </section>

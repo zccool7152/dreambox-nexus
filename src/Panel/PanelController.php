@@ -45,6 +45,7 @@ class PanelController
     private ?Edge\Cloudflare\CloudflareTunnelRepository $cfTunnelRepo;
     private ?Edge\Cloudflare\CloudflareTokenVault $cfTokenVault;
     private ?Runtime\AppRuntimeRepository $appRepo;
+    private ?Edge\Cloudflare\ScalingPolicyRepository $scalingRepo;
 
     /**
      * @param array<string, mixed> $panelConfig
@@ -69,7 +70,8 @@ class PanelController
         ?Edge\Cloudflare\CloudflareDnsRepository $cfDnsRepo = null,
         ?Edge\Cloudflare\CloudflareTunnelRepository $cfTunnelRepo = null,
         ?Edge\Cloudflare\CloudflareTokenVault $cfTokenVault = null,
-        ?Runtime\AppRuntimeRepository $appRepo = null
+        ?Runtime\AppRuntimeRepository $appRepo = null,
+        ?Edge\Cloudflare\ScalingPolicyRepository $scalingRepo = null
     ) {
         $this->auth = $auth;
         $this->roleMgr = $roleMgr;
@@ -91,6 +93,7 @@ class PanelController
         $this->cfTunnelRepo = $cfTunnelRepo;
         $this->cfTokenVault = $cfTokenVault;
         $this->appRepo = $appRepo;
+        $this->scalingRepo = $scalingRepo;
     }
 
     /**
@@ -138,6 +141,7 @@ class PanelController
         $cfDnsJobs = $this->cfDnsRepo !== null ? $this->cfDnsRepo->listSyncJobs($onlyTenant, 15) : [];
         $apps = $this->appRepo !== null ? $this->appRepo->listAll($onlyTenant) : [];
         $runtimeCaps = Runtime\UserSpaceRuntime::detectCapabilities();
+        $scalingPolicies = $this->scalingRepo !== null ? $this->scalingRepo->listAll($onlyTenant) : [];
 
         $view = $this->view ?? new View(dirname(__DIR__, 2) . '/resources/views');
         $html = $view->render('panel.index', [
@@ -163,6 +167,7 @@ class PanelController
             'cfDnsJobs' => $cfDnsJobs,
             'apps' => $apps,
             'runtimeCaps' => $runtimeCaps,
+            'scalingPolicies' => $scalingPolicies,
             'wsActive' => '/panel',
         ]);
 

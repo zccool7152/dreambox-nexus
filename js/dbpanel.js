@@ -840,4 +840,55 @@
             }
         });
     }
+
+    // ── Horizontal Auto-Scaling & Cloudflare LB Pool Steering (DBPANEL-19) ────
+    const scalePolicyForm = document.getElementById('dbpScalePolicyForm');
+    const scalePoolsBody = document.getElementById('dbpScalePoolsBody');
+
+    if (scalePolicyForm) {
+        scalePolicyForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fd = new FormData(scalePolicyForm);
+            const body = {
+                app_slug: String(fd.get('app_slug') || '').trim(),
+                tenant_id: String(fd.get('tenant_id') || '').trim(),
+                token_secret_id: String(fd.get('token_secret_id') || '').trim(),
+                account_id: String(fd.get('account_id') || '').trim(),
+                pool_id: String(fd.get('pool_id') || '').trim(),
+                min_replicas: Number(fd.get('min_replicas') || 1),
+                max_replicas: Number(fd.get('max_replicas') || 4),
+                cpu_scale_up_pct: Number(fd.get('cpu_scale_up_pct') || 75),
+                ram_scale_up_pct: Number(fd.get('ram_scale_up_pct') || 80),
+                cooldown_seconds: Number(fd.get('cooldown_seconds') || 120),
+                drain_seconds: Number(fd.get('drain_seconds') || 15),
+                health_check_path: String(fd.get('health_check_path') || '/health').trim(),
+            };
+            try {
+                await apiFetch('/api/v1/edge/cloudflare/pools/policies', { method: 'POST', body: JSON.stringify(body) });
+                showToast('Scaling policy saved.');
+                window.location.reload();
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+
+    if (scalePoolsBody) {
+        scalePoolsBody.addEventListener('click', async (e) => {
+            const btn = e.target.closest('button[data-dbp-scale-policy]');
+            if (!btn) return;
+            const policyId = btn.getAttribute('data-dbp-scale-policy') || '';
+            const action = btn.getAttribute('data-dbp-scale-action') || '';
+            try {
+                const res = await apiFetch('/api/v1/edge/cloudflare/pools/scale', {
+                    method: 'POST',
+                    body: JSON.stringify({ policy_id: policyId, action, force_override: true }),
+                });
+                showToast(res.message || 'Pool scale request completed.');
+                window.location.reload();
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
 })();
