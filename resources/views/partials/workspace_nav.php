@@ -92,6 +92,41 @@ $wsGroupsDef = [
         ['/ui', 'UI System', 'code', true],
     ],
 ];
+
+// Auto-build folder-tree submenu for Project Hub views when inside a specific project
+$wsActiveSubmenu = (isset($wsSubmenu) && is_array($wsSubmenu)) ? $wsSubmenu : null;
+if ($wsActiveSubmenu === null && isset($project) && is_array($project) && !empty($project['id']) && str_starts_with($wsPath, '/projects')) {
+    $pmPid = rawurlencode((string)$project['id']);
+    $pmCur = (string)($pmSubnavActive ?? '');
+    if ($pmCur === '') {
+        foreach (['board', 'backlog', 'roadmap', 'workload', 'timesheets', 'mission-control', 'automations', 'approvals'] as $pmSlug) {
+            if (str_contains($wsPath, '/' . $pmSlug)) {
+                $pmCur = $pmSlug;
+                break;
+            }
+        }
+    }
+    $pmKey = trim((string)($project['project_key'] ?? ''));
+    $wsActiveSubmenu = [
+        'parent' => '/projects',
+        'heading' => $pmKey !== '' ? $pmKey : 'Project Views',
+        'items' => [
+            ['label' => 'Board & Sheet', 'href' => '/projects/' . $pmPid . '/board', 'active' => $pmCur === 'board'],
+            ['label' => 'Sprints', 'href' => '/projects/' . $pmPid . '/backlog', 'active' => $pmCur === 'backlog'],
+            ['label' => 'Gantt & Roadmap', 'href' => '/projects/' . $pmPid . '/roadmap', 'active' => $pmCur === 'roadmap'],
+            ['label' => 'Workload', 'href' => '/projects/' . $pmPid . '/workload', 'active' => $pmCur === 'workload'],
+            ['label' => 'Timesheets', 'href' => '/projects/' . $pmPid . '/timesheets', 'active' => $pmCur === 'timesheets'],
+            ['label' => 'Portfolio', 'href' => '/projects/portfolio', 'active' => $pmCur === 'portfolio'],
+            ['label' => 'Reports', 'href' => '/projects/reports?project_id=' . $pmPid, 'active' => $pmCur === 'reports'],
+            ['label' => 'Mission Control', 'href' => '/projects/' . $pmPid . '/mission-control', 'active' => $pmCur === 'mission-control'],
+            ['label' => 'MCP', 'href' => '/projects/' . $pmPid . '/automations', 'active' => $pmCur === 'automations'],
+            ['label' => 'Approvals', 'href' => '/projects/' . $pmPid . '/approvals', 'active' => $pmCur === 'approvals'],
+        ],
+    ];
+}
+$wsSubmenuParent = is_array($wsActiveSubmenu) ? (string)($wsActiveSubmenu['parent'] ?? '') : '';
+$wsSubmenuItems = (is_array($wsActiveSubmenu) && is_array($wsActiveSubmenu['items'] ?? null)) ? $wsActiveSubmenu['items'] : [];
+$wsSubmenuHeading = is_array($wsActiveSubmenu) ? trim((string)($wsActiveSubmenu['heading'] ?? '')) : '';
 ?>
 <aside class="nx-ws-rail nx-no-print" id="nxWsSidebar" aria-label="Workspace navigation">
     <div class="nx-ws-head">
@@ -112,14 +147,79 @@ $wsGroupsDef = [
                 <span class="nx-ws-group-label" aria-hidden="true"><?= htmlspecialchars($wsGroupLabel, ENT_QUOTES, 'UTF-8') ?></span>
                 <div class="nx-ws-items">
                     <?php foreach ($wsVisible as [$wsHref, $wsLabel, $wsIcon]): ?>
-                        <?php $wsIsActive = ($wsPath === $wsHref) || str_starts_with($wsPath, $wsHref . '/'); ?>
-                        <a href="<?= htmlspecialchars($wsAppBase . $wsHref . '/', ENT_QUOTES, 'UTF-8') ?>"
-                           class="nx-ws-link<?= $wsIsActive ? ' is-active' : '' ?>"
-                           data-tooltip="<?= htmlspecialchars($wsLabel, ENT_QUOTES, 'UTF-8') ?>"
-                           title="<?= htmlspecialchars($wsLabel, ENT_QUOTES, 'UTF-8') ?>"<?= $wsIsActive ? ' aria-current="page"' : '' ?>>
-                            <svg class="nx-ws-ico" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><?= $wsIcons[$wsIcon] ?? '' ?></svg>
-                            <span class="nx-ws-link-label"><?= htmlspecialchars($wsLabel, ENT_QUOTES, 'UTF-8') ?></span>
-                        </a>
+                        <?php
+                            $wsIsActive = ($wsPath === $wsHref) || str_starts_with($wsPath, $wsHref . '/');
+                            $wsHasSubmenu = ($wsSubmenuParent !== '' && $wsHref === $wsSubmenuParent && $wsSubmenuItems !== []);
+                            if ($wsHasSubmenu) {
+                                $wsIsActive = true;
+                            }
+                        ?>
+                        <?php if ($wsHasSubmenu): ?>
+                            <div class="nx-ws-branch is-open" data-nx-ws-branch="<?= htmlspecialchars($wsHref, ENT_QUOTES, 'UTF-8') ?>">
+                                <div class="nx-ws-branch-row">
+                                    <a href="<?= htmlspecialchars($wsAppBase . $wsHref . '/', ENT_QUOTES, 'UTF-8') ?>"
+                                       class="nx-ws-link is-active is-branch-parent"
+                                       data-tooltip="<?= htmlspecialchars($wsLabel, ENT_QUOTES, 'UTF-8') ?>"
+                                       title="<?= htmlspecialchars($wsLabel, ENT_QUOTES, 'UTF-8') ?>" aria-current="page">
+                                        <svg class="nx-ws-ico" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><?= $wsIcons[$wsIcon] ?? '' ?></svg>
+                                        <span class="nx-ws-link-label"><?= htmlspecialchars($wsLabel, ENT_QUOTES, 'UTF-8') ?></span>
+                                    </a>
+                                    <button type="button" class="nx-ws-branch-toggle" data-nx-ws-branch-toggle aria-expanded="true" aria-label="Toggle <?= htmlspecialchars($wsLabel, ENT_QUOTES, 'UTF-8') ?> submenu" title="Expand / collapse folder">
+                                        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>
+                                    </button>
+                                </div>
+                                <div class="nx-ws-submenu" role="group" aria-label="<?= htmlspecialchars($wsLabel, ENT_QUOTES, 'UTF-8') ?> views">
+                                    <?php if ($wsSubmenuHeading !== ''): ?>
+                                        <span class="nx-ws-submenu-heading"><?= htmlspecialchars($wsSubmenuHeading, ENT_QUOTES, 'UTF-8') ?></span>
+                                    <?php endif; ?>
+                                    <?php foreach ($wsSubmenuItems as $sub): ?>
+                                        <?php
+                                            $subLabel = (string)($sub['label'] ?? '');
+                                            $subHref = isset($sub['href']) ? (string)$sub['href'] : '';
+                                            $subActive = !empty($sub['active']);
+                                            $subId = isset($sub['id']) ? trim((string)$sub['id']) : '';
+                                            $subExtraCls = isset($sub['class']) ? trim((string)$sub['class']) : '';
+                                            $subCls = trim('nx-ws-subitem' . ($subActive ? ' is-active' : '') . ($subExtraCls !== '' ? ' ' . $subExtraCls : ''));
+                                            $subHidden = !empty($sub['hidden']);
+                                            $subBadgeId = isset($sub['badge_id']) ? trim((string)$sub['badge_id']) : '';
+                                            $subBadgeText = isset($sub['badge_text']) ? (string)$sub['badge_text'] : '';
+                                            $subSpanId = isset($sub['label_span_id']) ? trim((string)$sub['label_span_id']) : '';
+                                            $subSpanText = isset($sub['label_span_text']) ? (string)$sub['label_span_text'] : 'None';
+                                            $subAttrsStr = '';
+                                            if (is_array($sub['attrs'] ?? null)) {
+                                                foreach ($sub['attrs'] as $ak => $av) {
+                                                    if (is_string($ak) && preg_match('/^[a-zA-Z_:][a-zA-Z0-9_.:-]*$/', $ak) === 1) {
+                                                        $subAttrsStr .= ' ' . $ak . '="' . htmlspecialchars((string)$av, ENT_QUOTES, 'UTF-8') . '"';
+                                                    }
+                                                }
+                                            }
+                                            $subIdAttr = $subId !== '' ? ' id="' . htmlspecialchars($subId, ENT_QUOTES, 'UTF-8') . '"' : '';
+                                            $subHiddenAttr = $subHidden ? ' hidden' : '';
+                                            $subAriaCur = $subActive ? ($subHref !== '' ? ' aria-current="page"' : ' aria-selected="true"') : ($subHref === '' ? ' aria-selected="false"' : '');
+                                        ?>
+                                        <?php if ($subHref !== ''): ?>
+                                            <a href="<?= htmlspecialchars($wsAppBase . $subHref, ENT_QUOTES, 'UTF-8') ?>"<?= $subIdAttr ?> class="<?= htmlspecialchars($subCls, ENT_QUOTES, 'UTF-8') ?>"<?= $subAttrsStr . $subAriaCur . $subHiddenAttr ?>>
+                                                <span class="nx-ws-subitem-label"><?= htmlspecialchars($subLabel, ENT_QUOTES, 'UTF-8') ?><?php if ($subSpanId !== ''): ?> <span id="<?= htmlspecialchars($subSpanId, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($subSpanText, ENT_QUOTES, 'UTF-8') ?></span><?php endif; ?></span>
+                                                <?php if ($subBadgeId !== ''): ?><span class="nx-ws-subbadge" id="<?= htmlspecialchars($subBadgeId, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($subBadgeText, ENT_QUOTES, 'UTF-8') ?></span><?php endif; ?>
+                                            </a>
+                                        <?php else: ?>
+                                            <button type="button"<?= $subIdAttr ?> class="<?= htmlspecialchars($subCls, ENT_QUOTES, 'UTF-8') ?>"<?= $subAttrsStr . $subAriaCur . $subHiddenAttr ?>>
+                                                <span class="nx-ws-subitem-label"><?= htmlspecialchars($subLabel, ENT_QUOTES, 'UTF-8') ?><?php if ($subSpanId !== ''): ?> <span id="<?= htmlspecialchars($subSpanId, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($subSpanText, ENT_QUOTES, 'UTF-8') ?></span><?php endif; ?></span>
+                                                <?php if ($subBadgeId !== ''): ?><span class="nx-ws-subbadge" id="<?= htmlspecialchars($subBadgeId, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($subBadgeText, ENT_QUOTES, 'UTF-8') ?></span><?php endif; ?>
+                                            </button>
+                                        <?php endif; ?>
+                                    <?php endforeach; ?>
+                                </div>
+                            </div>
+                        <?php else: ?>
+                            <a href="<?= htmlspecialchars($wsAppBase . $wsHref . '/', ENT_QUOTES, 'UTF-8') ?>"
+                               class="nx-ws-link<?= $wsIsActive ? ' is-active' : '' ?>"
+                               data-tooltip="<?= htmlspecialchars($wsLabel, ENT_QUOTES, 'UTF-8') ?>"
+                               title="<?= htmlspecialchars($wsLabel, ENT_QUOTES, 'UTF-8') ?>"<?= $wsIsActive ? ' aria-current="page"' : '' ?>>
+                                <svg class="nx-ws-ico" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><?= $wsIcons[$wsIcon] ?? '' ?></svg>
+                                <span class="nx-ws-link-label"><?= htmlspecialchars($wsLabel, ENT_QUOTES, 'UTF-8') ?></span>
+                            </a>
+                        <?php endif; ?>
                     <?php endforeach; ?>
                 </div>
             </div>

@@ -38,13 +38,6 @@
                         <h1 class="h4 mt-1 mb-0"><?= htmlspecialchars((string)$project['name'], ENT_QUOTES, 'UTF-8') ?> — Backlog &amp; Sprints</h1>
                         <span class="small text-muted">Sprint Lifecycle, Drag-and-Drop Planning, Rollover &amp; Native SVG Burndown</span>
                     </div>
-                    <nav class="pm-subnav" aria-label="Project views">
-                        <a href="<?= htmlspecialchars($appBase . '/projects/' . rawurlencode((string)$project['id']) . '/board', ENT_QUOTES, 'UTF-8') ?>" class="pm-subnav-link">Kanban Board</a>
-                        <a href="<?= htmlspecialchars($appBase . '/projects/' . rawurlencode((string)$project['id']) . '/backlog', ENT_QUOTES, 'UTF-8') ?>" class="pm-subnav-link is-active">Backlog &amp; Sprints</a>
-                        <a href="<?= htmlspecialchars($appBase . '/projects/' . rawurlencode((string)$project['id']) . '/roadmap', ENT_QUOTES, 'UTF-8') ?>" class="pm-subnav-link">Roadmap</a>
-                        <a href="<?= htmlspecialchars($appBase . '/projects/' . rawurlencode((string)$project['id']) . '/automations', ENT_QUOTES, 'UTF-8') ?>" class="pm-subnav-link">Automations &amp; MCP</a>
-                        <a href="<?= htmlspecialchars($appBase . '/projects/' . rawurlencode((string)$project['id']) . '/approvals', ENT_QUOTES, 'UTF-8') ?>" class="pm-subnav-link">Approvals &amp; Ledger</a>
-                    </nav>
                 </header>
 
                 <div id="pmSprintBanner" class="pm-alert" role="status" aria-live="polite" hidden></div>

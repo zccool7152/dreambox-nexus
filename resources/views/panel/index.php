@@ -75,7 +75,29 @@ $clientCfgJson = json_encode([
 <body>
     <?php include dirname(__DIR__) . '/partials/topbar.php'; ?>
     <div class="nx-admin-shell">
-        <?php include dirname(__DIR__) . '/partials/workspace_nav.php'; ?>
+        <?php
+            $wsSubmenu = [
+                'parent' => '/panel',
+                'heading' => 'Control Plane',
+                'items' => [
+                    ['label' => 'Overview & Health', 'active' => true, 'attrs' => ['data-dbp-tab' => 'overview']],
+                    ['label' => 'Domains, Vhosts & SSL', 'attrs' => ['data-dbp-tab' => 'domains']],
+                    ['label' => 'Cloudflare Edge & DNS', 'attrs' => ['data-dbp-tab' => 'cloudflare']],
+                    ['label' => 'Rootless Apps & PHP', 'attrs' => ['data-dbp-tab' => 'apps']],
+                    ['label' => 'Databases', 'attrs' => ['data-dbp-tab' => 'databases']],
+                    ['label' => 'File Manager & SFTP', 'attrs' => ['data-dbp-tab' => 'files']],
+                    ['label' => 'Mail Stack', 'attrs' => ['data-dbp-tab' => 'mail']],
+                    ['label' => 'Telemetry & Logs', 'attrs' => ['data-dbp-tab' => 'telemetry']],
+                    ['label' => 'Security Center', 'attrs' => ['data-dbp-tab' => 'security']],
+                    ['label' => 'Backups & Restore', 'attrs' => ['data-dbp-tab' => 'backups']],
+                    ['label' => 'Migrator', 'attrs' => ['data-dbp-tab' => 'migrator']],
+                    ['label' => 'Secrets Vault', 'attrs' => ['data-dbp-tab' => 'secrets']],
+                    ['label' => 'Audit Ledger', 'attrs' => ['data-dbp-tab' => 'audit']],
+                    ['label' => 'Contexts & Access', 'attrs' => ['data-dbp-tab' => 'contexts']],
+                ],
+            ];
+            include dirname(__DIR__) . '/partials/workspace_nav.php';
+        ?>
         <main class="nx-admin-main dbp-main">
             <div class="dbp-container">
                 <header class="dbp-header">
@@ -113,23 +135,6 @@ $clientCfgJson = json_encode([
                 </header>
 
                 <div id="dbpToast" class="dbp-toast" role="status" aria-live="polite" hidden></div>
-
-                <nav class="dbp-tabs" aria-label="DBPanel sections">
-                    <button type="button" class="dbp-tab is-active" data-dbp-tab="overview">Overview &amp; Health</button>
-                    <button type="button" class="dbp-tab" data-dbp-tab="domains">Domains, Vhosts &amp; SSL</button>
-                    <button type="button" class="dbp-tab" data-dbp-tab="cloudflare">Cloudflare Edge &amp; DNS</button>
-                    <button type="button" class="dbp-tab" data-dbp-tab="apps">Rootless Apps &amp; PHP</button>
-                    <button type="button" class="dbp-tab" data-dbp-tab="databases">Databases</button>
-                    <button type="button" class="dbp-tab" data-dbp-tab="files">File Manager &amp; SFTP</button>
-                    <button type="button" class="dbp-tab" data-dbp-tab="mail">Mail Stack</button>
-                    <button type="button" class="dbp-tab" data-dbp-tab="telemetry">Telemetry &amp; Logs</button>
-                    <button type="button" class="dbp-tab" data-dbp-tab="security">Security Center</button>
-                    <button type="button" class="dbp-tab" data-dbp-tab="backups">Backups &amp; Restore</button>
-                    <button type="button" class="dbp-tab" data-dbp-tab="migrator">Migrator</button>
-                    <button type="button" class="dbp-tab" data-dbp-tab="secrets">Secrets Vault</button>
-                    <button type="button" class="dbp-tab" data-dbp-tab="audit">Audit Ledger</button>
-                    <button type="button" class="dbp-tab" data-dbp-tab="contexts">Contexts &amp; Access</button>
-                </nav>
 
                 <!-- Overview & Tier 0 Health -->
                 <section id="sec-overview" class="dbp-section is-active">

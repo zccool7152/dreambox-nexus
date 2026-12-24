@@ -25,7 +25,18 @@ $escBase = htmlspecialchars($appBase, ENT_QUOTES, 'UTF-8');
 <body>
     <?php include dirname(__DIR__) . '/partials/topbar.php'; ?>
     <div class="nx-admin-shell">
-        <?php include dirname(__DIR__) . '/partials/workspace_nav.php'; ?>
+        <?php
+            $wsSubmenu = [
+                'parent' => '/assets',
+                'heading' => 'Asset Vault',
+                'items' => [
+                    ['label' => 'Asset Catalog', 'active' => true, 'badge_id' => 'astTabCountCatalog', 'badge_text' => '0', 'attrs' => ['data-ast-tab' => 'catalog', 'role' => 'tab']],
+                    ['label' => 'External Storage', 'badge_id' => 'astTabCountExt', 'badge_text' => '0', 'attrs' => ['data-ast-tab' => 'external', 'role' => 'tab']],
+                    ['label' => 'Deep Access Logs', 'badge_id' => 'astTabCountLogs', 'badge_text' => '0', 'attrs' => ['data-ast-tab' => 'logs', 'role' => 'tab']],
+                ],
+            ];
+            include dirname(__DIR__) . '/partials/workspace_nav.php';
+        ?>
         <div class="nx-admin-main">
             <div class="nx-ast-wrap"
                  id="assetManagerRoot"
@@ -129,23 +140,6 @@ $escBase = htmlspecialchars($appBase, ENT_QUOTES, 'UTF-8');
 
                     <!-- Main Panel -->
                     <main class="nx-ast-main">
-                        <div class="nx-ast-tabs">
-                            <div class="nx-ast-tablist" role="tablist">
-                                <button type="button" class="nx-ast-tab is-active" data-ast-tab="catalog" role="tab" aria-selected="true">
-                                    <span>Asset Catalog</span>
-                                    <span class="nx-ast-tab-count" id="astTabCountCatalog">0</span>
-                                </button>
-                                <button type="button" class="nx-ast-tab" data-ast-tab="external" role="tab" aria-selected="false">
-                                    <span>External Storage</span>
-                                    <span class="nx-ast-tab-count" id="astTabCountExt">0</span>
-                                </button>
-                                <button type="button" class="nx-ast-tab" data-ast-tab="logs" role="tab" aria-selected="false">
-                                    <span>Deep Access Logs</span>
-                                    <span class="nx-ast-tab-count" id="astTabCountLogs">0</span>
-                                </button>
-                            </div>
-                        </div>
-
                         <!-- Catalog View -->
                         <section id="astPanelCatalog">
                             <div class="nx-ast-toolbar">

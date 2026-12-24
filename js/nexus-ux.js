@@ -1597,6 +1597,16 @@
             });
         }
 
+        // Bind collapsible folder-tree submenu branches inside Console Menu
+        doc.querySelectorAll('[data-nx-ws-branch-toggle]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                var branch = btn.closest('.nx-ws-branch');
+                if (!branch) { return; }
+                var open = branch.classList.toggle('is-open');
+                btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+            });
+        });
+
         // Re-apply persisted custom theme cleanly on boot (default remains untouched 'light')
         if (currentTheme === 'custom') {
             applyCustomTheme(customCfg, false);

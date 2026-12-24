@@ -27,7 +27,18 @@ $escBase = htmlspecialchars($appBase, ENT_QUOTES, 'UTF-8');
 <body>
     <?php include dirname(__DIR__) . '/partials/topbar.php'; ?>
     <div class="nx-admin-shell">
-        <?php include dirname(__DIR__) . '/partials/workspace_nav.php'; ?>
+        <?php
+            $wsSubmenu = [
+                'parent' => '/git',
+                'heading' => 'Git Views',
+                'items' => [
+                    ['label' => 'Repositories', 'id' => 'gitTabBtnRepos', 'active' => true, 'badge_id' => 'gitTabCountRepos', 'badge_text' => '0', 'attrs' => ['data-git-tab' => 'repos', 'role' => 'tab', 'aria-controls' => 'gitPanelRepos']],
+                    ['label' => 'Connections', 'id' => 'gitTabBtnConns', 'badge_id' => 'gitTabCountConns', 'badge_text' => '0', 'attrs' => ['data-git-tab' => 'connections', 'role' => 'tab', 'aria-controls' => 'gitPanelConns']],
+                    ['label' => 'Inspector:', 'id' => 'gitTabBtnInspector', 'label_span_id' => 'gitInspectorTabName', 'label_span_text' => 'None', 'hidden' => true, 'attrs' => ['data-git-tab' => 'inspector', 'role' => 'tab', 'aria-controls' => 'gitPanelInspector']],
+                ],
+            ];
+            include dirname(__DIR__) . '/partials/workspace_nav.php';
+        ?>
         <div class="nx-admin-main">
             <div class="container nx-git-wrap"
                  id="gitWorkspaceRoot"
@@ -113,21 +124,6 @@ $escBase = htmlspecialchars($appBase, ENT_QUOTES, 'UTF-8');
                 ?>
 
                 <div class="nx-git-tabs-bar">
-                    <div class="nx-git-tabs" role="tablist" aria-label="Git workspace sections">
-                        <button type="button" class="nx-git-tab is-active" id="gitTabBtnRepos" data-git-tab="repos" role="tab" aria-selected="true" aria-controls="gitPanelRepos">
-                            <span>Repositories</span>
-                            <span class="nx-git-tab-count" id="gitTabCountRepos">0</span>
-                        </button>
-                        <button type="button" class="nx-git-tab" id="gitTabBtnConns" data-git-tab="connections" role="tab" aria-selected="false" aria-controls="gitPanelConns">
-                            <span>Connections</span>
-                            <span class="nx-git-tab-count" id="gitTabCountConns">0</span>
-                        </button>
-                        <button type="button" class="nx-git-tab" id="gitTabBtnInspector" data-git-tab="inspector" role="tab" aria-selected="false" aria-controls="gitPanelInspector" hidden>
-                            <span>Inspector:</span>
-                            <span id="gitInspectorTabName">None</span>
-                        </button>
-                    </div>
-
                     <div class="nx-git-filters" id="gitRepoFilters">
                         <input type="search" id="gitRepoSearch" class="nx-git-input nx-git-search" placeholder="Filter repositories..." aria-label="Filter repositories">
                         <select id="gitProviderFilter" class="nx-git-select" aria-label="Filter by provider">

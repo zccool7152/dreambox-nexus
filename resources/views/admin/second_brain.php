@@ -66,7 +66,19 @@ $clientCfgJson = json_encode([
 <body>
     <?php include dirname(__DIR__) . '/partials/topbar.php'; ?>
     <div class="nx-admin-shell">
-        <?php include dirname(__DIR__) . '/partials/workspace_nav.php'; ?>
+        <?php
+            $wsSubmenu = [
+                'parent' => '/admin/second-brain',
+                'heading' => 'Monitor Views',
+                'items' => [
+                    ['label' => 'Overview & Audit', 'class' => 'sb-tab', 'active' => true, 'attrs' => ['data-sb-tab' => 'overview', 'role' => 'tab']],
+                    ['label' => 'Documents', 'class' => 'sb-tab', 'attrs' => ['data-sb-tab' => 'docs', 'role' => 'tab']],
+                    ['label' => 'KV State', 'class' => 'sb-tab', 'attrs' => ['data-sb-tab' => 'state', 'role' => 'tab']],
+                    ['label' => 'Hybrid Search', 'class' => 'sb-tab', 'attrs' => ['data-sb-tab' => 'search', 'role' => 'tab']],
+                ],
+            ];
+            include dirname(__DIR__) . '/partials/workspace_nav.php';
+        ?>
         <div class="nx-admin-main">
             <div class="container">
                 <header class="admin-header">
@@ -150,13 +162,6 @@ $clientCfgJson = json_encode([
                         <div class="score-value" id="sbCardOAuth"><?= (int)($counts['oauth_clients'] ?? 0) ?> / <?= (int)($counts['oauth_access_tokens'] ?? 0) ?></div>
                     </div>
                 </div>
-
-                <nav class="sb-tabs" role="tablist" aria-label="Second Brain Monitor Sections">
-                    <button type="button" class="sb-tab is-active" role="tab" data-sb-tab="overview">Overview &amp; Audit</button>
-                    <button type="button" class="sb-tab" role="tab" data-sb-tab="docs">Documents</button>
-                    <button type="button" class="sb-tab" role="tab" data-sb-tab="state">KV State</button>
-                    <button type="button" class="sb-tab" role="tab" data-sb-tab="search">Hybrid Search</button>
-                </nav>
 
                 <!-- Overview Tab -->
                 <section id="sbPanel-overview" class="sb-panel is-active" role="tabpanel">

@@ -49,14 +49,6 @@
                         <h1 class="h4 mt-1 mb-0"><?= htmlspecialchars((string)$project['name'], ENT_QUOTES, 'UTF-8') ?> — Live AI Agent Mission Control</h1>
                         <span class="small text-muted">Active Lease Countdowns, HITL Governance Gates, AI Token/USD Burn &amp; 1-Click MCP Agent Briefs</span>
                     </div>
-                    <nav class="pm-subnav" aria-label="Project views">
-                        <a href="<?= htmlspecialchars($appBase . '/projects/' . $projectIdUrl . '/board', ENT_QUOTES, 'UTF-8') ?>" class="pm-subnav-link">Board &amp; Sheet</a>
-                        <a href="<?= htmlspecialchars($appBase . '/projects/' . $projectIdUrl . '/backlog', ENT_QUOTES, 'UTF-8') ?>" class="pm-subnav-link">Sprints</a>
-                        <a href="<?= htmlspecialchars($appBase . '/projects/' . $projectIdUrl . '/roadmap', ENT_QUOTES, 'UTF-8') ?>" class="pm-subnav-link">Gantt &amp; Roadmap</a>
-                        <a href="<?= htmlspecialchars($appBase . '/projects/' . $projectIdUrl . '/workload', ENT_QUOTES, 'UTF-8') ?>" class="pm-subnav-link">Workload</a>
-                        <a href="<?= htmlspecialchars($appBase . '/projects/' . $projectIdUrl . '/approvals', ENT_QUOTES, 'UTF-8') ?>" class="pm-subnav-link">Approvals</a>
-                        <a href="<?= htmlspecialchars($appBase . '/projects/' . $projectIdUrl . '/mission-control', ENT_QUOTES, 'UTF-8') ?>" class="pm-subnav-link is-active">Mission Control</a>
-                    </nav>
                 </header>
 
                 <div id="pmMissionBanner" class="pm-alert" role="status" aria-live="polite" hidden></div>

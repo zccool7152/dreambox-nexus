@@ -40,15 +40,6 @@
                         <h1 class="h4 mt-1 mb-0"><?= htmlspecialchars((string)$project['name'], ENT_QUOTES, 'UTF-8') ?> — Roadmap &amp; Milestones</h1>
                         <span class="small text-muted">Native SVG Gantt Timeline for Milestones, Epics &amp; Sprint Deliveries</span>
                     </div>
-                    <nav class="pm-subnav" aria-label="Project views">
-                        <a href="<?= htmlspecialchars($appBase . '/projects/' . rawurlencode((string)$project['id']) . '/board', ENT_QUOTES, 'UTF-8') ?>" class="pm-subnav-link">Board &amp; Sheet</a>
-                        <a href="<?= htmlspecialchars($appBase . '/projects/' . rawurlencode((string)$project['id']) . '/backlog', ENT_QUOTES, 'UTF-8') ?>" class="pm-subnav-link">Sprints</a>
-                        <a href="<?= htmlspecialchars($appBase . '/projects/' . rawurlencode((string)$project['id']) . '/roadmap', ENT_QUOTES, 'UTF-8') ?>" class="pm-subnav-link is-active">Gantt &amp; Roadmap</a>
-                        <a href="<?= htmlspecialchars($appBase . '/projects/' . rawurlencode((string)$project['id']) . '/workload', ENT_QUOTES, 'UTF-8') ?>" class="pm-subnav-link">Workload</a>
-                        <a href="<?= htmlspecialchars($appBase . '/projects/' . rawurlencode((string)$project['id']) . '/timesheets', ENT_QUOTES, 'UTF-8') ?>" class="pm-subnav-link">Timesheets</a>
-                        <a href="<?= htmlspecialchars($appBase . '/projects/portfolio', ENT_QUOTES, 'UTF-8') ?>" class="pm-subnav-link">Portfolio</a>
-                        <a href="<?= htmlspecialchars($appBase . '/projects/' . rawurlencode((string)$project['id']) . '/approvals', ENT_QUOTES, 'UTF-8') ?>" class="pm-subnav-link">Approvals</a>
-                    </nav>
                 </header>
 
                 <div id="pmRoadmapBanner" class="pm-alert" role="status" aria-live="polite" hidden></div>
