@@ -130,14 +130,14 @@ class Database
     {
         $strippedSql = preg_replace('/\/\*[\s\S]*?\*\/|--[^\r\n]*|#[^\r\n]*/', ' ', $sql) ?? $sql;
         $upper = strtoupper(trim($strippedSql));
-        if (preg_match('/\bAUDIT_LOGS\b/', $upper)) {
+        if (preg_match('/\b(?:AUDIT_LOGS|PANEL_AUDIT_LEDGER)\b/', $upper)) {
             if (
                 preg_match('/^\s*(UPDATE|DELETE|DROP|TRUNCATE|ALTER|REPLACE|RENAME)\b/', $upper)
-                || preg_match('/\b(?:DELETE|UPDATE|REPLACE|DROP|TRUNCATE|ALTER|RENAME)\b[^;]*\bAUDIT_LOGS\b/', $upper)
-                || preg_match('/\bAUDIT_LOGS\b[^;]*\bON\s+DUPLICATE\s+KEY\s+UPDATE\b/', $upper)
-                || preg_match('/\bAUDIT_LOGS\b[^;]*\bON\s+CONFLICT\b[^;]*\bDO\s+UPDATE\b/', $upper)
+                || preg_match('/\b(?:DELETE|UPDATE|REPLACE|DROP|TRUNCATE|ALTER|RENAME)\b[^;]*\b(?:AUDIT_LOGS|PANEL_AUDIT_LEDGER)\b/', $upper)
+                || preg_match('/\b(?:AUDIT_LOGS|PANEL_AUDIT_LEDGER)\b[^;]*\bON\s+DUPLICATE\s+KEY\s+UPDATE\b/', $upper)
+                || preg_match('/\b(?:AUDIT_LOGS|PANEL_AUDIT_LEDGER)\b[^;]*\bON\s+CONFLICT\b[^;]*\bDO\s+UPDATE\b/', $upper)
             ) {
-                throw new \RuntimeException("Compliance Violation: Table 'audit_logs' is strictly append-only (PCI-DSS Req 10.2 & HIPAA §164.312 immutable). Modifications and deletions are prohibited.");
+                throw new \RuntimeException("Compliance Violation: Audit tables ('audit_logs', 'panel_audit_ledger') are strictly append-only (PCI-DSS Req 10.2 & HIPAA §164.312 immutable). Modifications and deletions are prohibited.");
             }
         }
 
@@ -360,8 +360,13 @@ class Database
         foreach (['delete', 'update', 'findAndModify', 'findandmodify', 'drop', 'renameCollection', 'renamecollection'] as $mutatingOp) {
             if (isset($command[$mutatingOp]) && is_string($command[$mutatingOp])) {
                 $target = strtolower(trim($command[$mutatingOp]));
-                if ($target === 'audit_logs' || str_ends_with($target, '.audit_logs')) {
-                    throw new \RuntimeException("Compliance Violation: Collection 'audit_logs' is strictly append-only (PCI-DSS & HIPAA immutable). Command '{$mutatingOp}' is prohibited.");
+                if (
+                    $target === 'audit_logs'
+                    || str_ends_with($target, '.audit_logs')
+                    || $target === 'panel_audit_ledger'
+                    || str_ends_with($target, '.panel_audit_ledger')
+                ) {
+                    throw new \RuntimeException("Compliance Violation: Collection '{$target}' is strictly append-only (PCI-DSS & HIPAA immutable). Command '{$mutatingOp}' is prohibited.");
                 }
             }
         }
@@ -472,8 +477,9 @@ class Database
 
     public function mongoUpdate(string $collection, array $filter, array $newObj, array $updateOptions = []): int
     {
-        if (strtolower(trim($collection)) === 'audit_logs') {
-            throw new \RuntimeException("Compliance Violation: Collection 'audit_logs' is strictly append-only (PCI-DSS & HIPAA immutable). Modifications are prohibited.");
+        $targetColl = strtolower(trim($collection));
+        if ($targetColl === 'audit_logs' || $targetColl === 'panel_audit_ledger') {
+            throw new \RuntimeException("Compliance Violation: Collection '{$targetColl}' is strictly append-only (PCI-DSS & HIPAA immutable). Modifications are prohibited.");
         }
         $filter = self::sanitizeMongoFilter($filter);
         $newObj = self::sanitizeMongoFilter($newObj, true);
@@ -488,8 +494,9 @@ class Database
 
     public function mongoDelete(string $collection, array $filter = []): int
     {
-        if (strtolower(trim($collection)) === 'audit_logs') {
-            throw new \RuntimeException("Compliance Violation: Collection 'audit_logs' is strictly append-only (PCI-DSS & HIPAA immutable). Deletions are prohibited.");
+        $targetColl = strtolower(trim($collection));
+        if ($targetColl === 'audit_logs' || $targetColl === 'panel_audit_ledger') {
+            throw new \RuntimeException("Compliance Violation: Collection '{$targetColl}' is strictly append-only (PCI-DSS & HIPAA immutable). Deletions are prohibited.");
         }
         $filter = self::sanitizeMongoFilter($filter);
         $manager = $this->getMongoManager();

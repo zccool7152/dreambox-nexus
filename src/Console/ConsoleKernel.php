@@ -40,6 +40,7 @@ class ConsoleKernel
             'compliance:verify' => $this->handleComplianceVerify(),
             'server:audit' => $this->handleServerAudit(),
             'panel:env-check' => $this->handlePanelEnvCheck($argv),
+            'panel:migrate' => $this->handlePanelMigrate(),
             'queue:work' => $this->handleQueueWork($argv),
             'schedule:run' => $this->handleScheduleRun(),
             'routes:list' => $this->handleRoutesList(),
@@ -569,6 +570,32 @@ class ConsoleKernel
         return 1;
     }
 
+    private function handlePanelMigrate(): int
+    {
+        echo "\033[1;36m════════════════════════════════════════════════════════════════\033[0m\n";
+        echo "\033[1;36m  DBPANEL MONGODB 8.0 SCHEMA & INDEX MIGRATION                  \033[0m\n";
+        echo "\033[1;36m════════════════════════════════════════════════════════════════\033[0m\n\n";
+
+        try {
+            $configFile = $this->basePath . '/config/panel.php';
+            $panelConfig = is_file($configFile) ? (require $configFile) : [];
+            $panelDb = new \Nexus\Panel\PanelDatabase(
+                is_array($panelConfig['database'] ?? null) ? $panelConfig['database'] : null
+            );
+            $manager = new \Nexus\Panel\PanelSchemaManager($panelDb);
+            $result = $manager->migrate();
+
+            foreach ($result['collections'] as $coll => $idxCount) {
+                echo "  \033[0;32m✔\033[0m {$coll} ({$idxCount} indexes ensured)\n";
+            }
+            echo "\n\033[1;32m✔ Schema v{$result['schema_version']} ready: " . count($result['collections']) . " collections, {$result['indexes_ensured']} indexes ensured.\033[0m\n";
+            return 0;
+        } catch (\Throwable $e) {
+            echo "\033[1;31m✘ DBPanel migration failed: " . $e->getMessage() . "\033[0m\n";
+            return 1;
+        }
+    }
+
     private function handleMakeMigration(string $name): int
     {
         if (trim($name) === '') {
@@ -601,6 +628,7 @@ class ConsoleKernel
         echo "  \033[0;32mcompliance:verify\033[0m       Execute 10-point regulatory audit (PCI/HIPAA/NIST/GDPR)\n";
         echo "  \033[0;32mserver:audit\033[0m            Execute 6-domain host & server security posture audit\n";
         echo "  \033[0;32mpanel:env-check\033[0m         Verify DBPanel Tier 0 runtime, perms & dbpanel DB (--skip-db, --ensure-storage)\n";
+        echo "  \033[0;32mpanel:migrate\033[0m           Idempotently create DBPanel MongoDB 8.0 collections & indexes\n";
         echo "  \033[0;32mqueue:work\033[0m              Start background queue worker daemon\n";
         echo "  \033[0;32mschedule:run\033[0m            Run scheduled recurring tasks\n";
         echo "  \033[0;32mroutes:list\033[0m             Display registered route directory and middleware map\n";
