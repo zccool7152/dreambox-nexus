@@ -51,6 +51,7 @@ $registry = new \Nexus\Panel\Broker\ActionRegistry($audit);
 (new \Nexus\Panel\Broker\SslActionHandler())->registerOn($registry);
 (new \Nexus\Panel\Broker\MailActionHandler())->registerOn($registry);
 (new \Nexus\Panel\Broker\SecurityActionHandler())->registerOn($registry);
+(new \Nexus\Panel\Broker\DiscoveryActionHandler())->registerOn($registry);
 $daemon = new \Nexus\Panel\Broker\AgentDaemon($socketPath, $verifier, $registry, $audit, $socketGroup);
 
 fwrite(STDOUT, "[panel-agent] starting on {$socketPath} (group={$socketGroup}, allowed=" . implode(',', $allowedUsers) . ")\n");

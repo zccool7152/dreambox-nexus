@@ -57,6 +57,7 @@ class PanelController
     private ?Security\SecurityCenterService $securitySvc;
     private ?Backups\BackupEngine $backupEngine;
     private ?Migration\MigrationEngine $migrationEngine;
+    private ?Discovery\HostInventoryService $inventorySvc;
 
     /**
      * @param array<string, mixed> $panelConfig
@@ -93,7 +94,8 @@ class PanelController
         ?Telemetry\ScopedLogViewer $logViewer = null,
         ?Security\SecurityCenterService $securitySvc = null,
         ?Backups\BackupEngine $backupEngine = null,
-        ?Migration\MigrationEngine $migrationEngine = null
+        ?Migration\MigrationEngine $migrationEngine = null,
+        ?Discovery\HostInventoryService $inventorySvc = null
     ) {
         $this->auth = $auth;
         $this->roleMgr = $roleMgr;
@@ -127,6 +129,7 @@ class PanelController
         $this->securitySvc = $securitySvc;
         $this->backupEngine = $backupEngine;
         $this->migrationEngine = $migrationEngine;
+        $this->inventorySvc = $inventorySvc;
     }
 
     /**
@@ -193,9 +196,22 @@ class PanelController
         $backupsOverview = ($this->backupEngine !== null && $activeContext !== null)
             ? $this->backupEngine->getOverview($activeContext)
             : null;
-        $migrations = ($this->migrationEngine !== null && ($activeContext['context_role'] ?? '') === 'admin')
+        $isAdminCtx = (($activeContext['context_role'] ?? '') === 'admin' && !empty($activeContext['can_access_admin_broker']));
+        $migrations = ($this->migrationEngine !== null && $isAdminCtx)
             ? $this->migrationEngine->listJobs()
             : [];
+        $hostInventory = null;
+        if ($isAdminCtx && $this->inventorySvc !== null) {
+            try {
+                $hostInventory = $this->inventorySvc->buildInventory(
+                    $activeContext,
+                    (string)($user['id'] ?? 'admin'),
+                    $request->getTraceId()
+                );
+            } catch (\Throwable) {
+                $hostInventory = null;
+            }
+        }
 
         $view = $this->view ?? new View(dirname(__DIR__, 2) . '/resources/views');
         $html = $view->render('panel.index', [
@@ -235,6 +251,7 @@ class PanelController
             'securityOverview' => $securityOverview,
             'backupsOverview' => $backupsOverview,
             'migrations' => $migrations,
+            'hostInventory' => $hostInventory,
             'wsActive' => '/panel',
         ]);
 
@@ -305,7 +322,40 @@ class PanelController
 
         if ($isAdmin) {
             $candidates[] = ['id' => 'grant_context', 'type' => 'admin_action', 'title' => 'Grant Context Role', 'subtitle' => 'Admin-only: assign user/operator/admin context', 'action' => 'section:contexts'];
-            $candidates[] = ['id' => 'tier2_broker', 'type' => 'admin_action', 'title' => 'Tier 2 Broker (panel-agent)', 'subtitle' => 'Admin-only: /run/panel/agent.sock (Sprint 2)', 'action' => 'section:overview'];
+            $candidates[] = ['id' => 'tier2_broker', 'type' => 'admin_action', 'title' => 'Tier 2 Broker (panel-agent)', 'subtitle' => 'Admin-only: /run/panel/agent.sock', 'action' => 'section:overview'];
+            if ($this->inventorySvc !== null && $active !== null) {
+                try {
+                    $inv = $this->inventorySvc->buildInventory($active, (string)($user['id'] ?? 'admin'), $request->getTraceId());
+                    foreach ((array)($inv['domains'] ?? []) as $hd) {
+                        $fqdn = (string)($hd['fqdn'] ?? '');
+                        if ($fqdn === '') {
+                            continue;
+                        }
+                        $candidates[] = [
+                            'id' => 'hdom_' . $fqdn,
+                            'type' => 'host_domain',
+                            'title' => $fqdn,
+                            'subtitle' => 'LIVE HOST · ' . strtoupper((string)($hd['mode'] ?? 'static')) . ' · ' . (string)($hd['source_file'] ?? ''),
+                            'action' => 'section:domains',
+                        ];
+                    }
+                    foreach ((array)($inv['databases'] ?? []) as $hdb) {
+                        $dName = (string)($hdb['name'] ?? '');
+                        if ($dName === '') {
+                            continue;
+                        }
+                        $candidates[] = [
+                            'id' => 'hdb_' . (string)($hdb['engine'] ?? 'db') . '_' . $dName,
+                            'type' => 'host_database',
+                            'title' => $dName,
+                            'subtitle' => 'LIVE DB · ' . strtoupper((string)($hdb['engine'] ?? '')) . ' · ' . (string)($hdb['role'] ?? ''),
+                            'action' => 'section:databases',
+                        ];
+                    }
+                } catch (\Throwable) {
+                    // Non-fatal
+                }
+            }
         }
 
         if ($this->contextMgr !== null) {

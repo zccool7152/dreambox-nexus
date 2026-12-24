@@ -1,0 +1,339 @@
+<?php
+declare(strict_types=1);
+
+if (PHP_SAPI !== 'cli') {
+    http_response_code(403);
+    exit("Forbidden: CLI execution only.\n");
+}
+
+$baseDir = dirname(__DIR__);
+require_once $baseDir . '/src/Core/Autoloader.php';
+$autoloader = new \Nexus\Core\Autoloader($baseDir);
+$autoloader->addNamespace('Nexus', $baseDir . '/src');
+$autoloader->register();
+
+use Nexus\Auth\Auth;
+use Nexus\Auth\Rbac\RoleManager;
+use Nexus\Core\Request;
+use Nexus\Panel\AuditLedger;
+use Nexus\Panel\Broker\ActionRegistry;
+use Nexus\Panel\Broker\DiscoveryActionHandler;
+use Nexus\Panel\ContextManager;
+use Nexus\Panel\Discovery\DiscoveryController;
+use Nexus\Panel\Discovery\HostInventoryService;
+use Nexus\Panel\PanelController;
+use Nexus\Panel\PanelDatabase;
+use Nexus\Panel\PanelEnvironmentChecker;
+use Nexus\Panel\PanelJwtService;
+use Nexus\View\View;
+
+$passed = 0;
+$failed = 0;
+
+$assert = static function (string $label, bool $condition, string $detail = '') use (&$passed, &$failed): void {
+    if ($condition) {
+        $passed++;
+        echo "  \033[0;32m✔\033[0m {$label}\n";
+    } else {
+        $failed++;
+        echo "  \033[0;31m✘\033[0m {$label}" . ($detail !== '' ? " — {$detail}" : '') . "\n";
+    }
+};
+
+echo "\n\033[1;36mDBPanel Live Host Discovery Test Suite (tests/panel_host_discovery_test.php)\033[0m\n\n";
+
+$tmpDir = sys_get_temp_dir() . '/dbpanel_disc_' . bin2hex(random_bytes(6));
+$nginxDir = $tmpDir . '/nginx';
+$certsDir = $tmpDir . '/certs';
+$sqliteDir = $tmpDir . '/opt/second-brain-mcp/data';
+mkdir($nginxDir, 0700, true);
+mkdir($certsDir . '/t1md.com', 0700, true);
+mkdir($certsDir . '/brain.t1md.com', 0700, true);
+mkdir($certsDir . '/mail.t1md.com', 0700, true);
+mkdir($sqliteDir, 0700, true);
+
+// 1. Write fixture Nginx configs mimicking usvds9001
+file_put_contents($nginxDir . '/dreambox-nexus', <<<'NGX'
+server {
+    listen 80 default_server;
+    server_name _;
+    return 444;
+}
+server {
+    listen 80;
+    server_name t1md.com www.t1md.com;
+    location /.well-known/acme-challenge/ { root /var/www/certbot; }
+}
+server {
+    listen 443 ssl;
+    server_name www.t1md.com;
+    ssl_certificate /etc/letsencrypt/live/t1md.com/fullchain.pem;
+    return 301 https://t1md.com$request_uri;
+}
+server {
+    listen 443 ssl;
+    root /var/www/dreambox-nexus/public;
+    server_name t1md.com;
+    ssl_certificate /etc/letsencrypt/live/t1md.com/fullchain.pem;
+    location ~ \.php$ { fastcgi_pass unix:/run/php/php8.4-fpm.sock; }
+}
+NGX);
+
+file_put_contents($nginxDir . '/second-brain-mcp', <<<'NGX'
+server {
+    listen 80;
+    server_name brain.t1md.com;
+    location /.well-known/acme-challenge/ { root /var/www/certbot; }
+}
+server {
+    listen 443 ssl;
+    server_name brain.t1md.com;
+    ssl_certificate /etc/letsencrypt/live/brain.t1md.com/fullchain.pem;
+    location / { proxy_pass http://127.0.0.1:8080; }
+}
+NGX);
+
+file_put_contents($nginxDir . '/mail-acme', <<<'NGX'
+server {
+    listen 80;
+    server_name mail.t1md.com;
+    location /.well-known/acme-challenge/ { root /var/www/certbot; }
+}
+NGX);
+
+// 2. Generate real self-signed X.509 test certs + dummy privkey.pem to assert zero key leakage
+$privSecretMarker = 'SUPER_SECRET_PRIVATE_KEY_DO_NOT_EXPOSE_987654';
+$makeCert = static function (string $dir, string $cn, array $sans) use ($privSecretMarker): void {
+    $privKey = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
+    $extFile = $dir . '/ext.cnf';
+    $sanList = implode(',', array_map(static fn (string $s): string => 'DNS:' . $s, $sans));
+    file_put_contents($extFile, "[v3_req]\nsubjectAltName={$sanList}\n");
+    $csr = openssl_csr_new(['commonName' => $cn, 'organizationName' => 'Test CA'], $privKey);
+    $x509 = openssl_csr_sign($csr, null, $privKey, 90, ['config' => $extFile, 'x509_extensions' => 'v3_req']);
+    $certPem = '';
+    openssl_x509_export($x509, $certPem);
+    file_put_contents($dir . '/cert.pem', $certPem);
+    file_put_contents($dir . '/privkey.pem', "-----BEGIN PRIVATE KEY-----\n{$privSecretMarker}\n-----END PRIVATE KEY-----\n");
+    @unlink($extFile);
+};
+
+$makeCert($certsDir . '/t1md.com', 't1md.com', ['t1md.com', 'www.t1md.com']);
+$makeCert($certsDir . '/brain.t1md.com', 'brain.t1md.com', ['brain.t1md.com']);
+$makeCert($certsDir . '/mail.t1md.com', 'mail.t1md.com', ['mail.t1md.com']);
+
+// 3. Create fixture SQLite DB
+$sqliteFile = $sqliteDir . '/brain.db';
+if (class_exists(\SQLite3::class)) {
+    $s3 = new \SQLite3($sqliteFile);
+    $s3->exec('CREATE TABLE docs (id INTEGER PRIMARY KEY, title TEXT)');
+    $s3->exec('CREATE TABLE state (k TEXT PRIMARY KEY, v TEXT)');
+    $s3->close();
+} else {
+    file_put_contents($sqliteFile, str_repeat('S', 4096));
+}
+
+// ── Test Tier 2 DiscoveryActionHandler ───────────────────────────────────────
+$audit = new AuditLedger(null, $tmpDir . '/audit.jsonl');
+$registry = new ActionRegistry($audit);
+$handler = new DiscoveryActionHandler([$certsDir], [$tmpDir . '/opt/*/data/*.db']);
+$handler->registerOn($registry);
+
+$peer = ['pid' => getmypid(), 'uid' => 0, 'gid' => 0];
+$opRes = $registry->dispatch([
+    'jsonrpc' => '2.0', 'id' => 'op1', 'method' => 'discover_host_inventory',
+    'params' => ['include_certs' => true, 'include_databases' => true],
+    'meta' => ['actor' => 'usr_op', 'context_role' => 'operator'],
+], $peer);
+$assert('Tier 2 discover_host_inventory denies operator (-32003)', ($opRes['error']['code'] ?? 0) === -32003);
+
+$badRes = $registry->dispatch([
+    'jsonrpc' => '2.0', 'id' => 'bad1', 'method' => 'discover_host_inventory',
+    'params' => ['evil_key' => 1],
+    'meta' => ['actor' => 'usr_admin', 'context_role' => 'admin'],
+], $peer);
+$assert('Tier 2 discover_host_inventory rejects extra params (-32602)', ($badRes['error']['code'] ?? 0) === -32602);
+
+$okRes = $registry->dispatch([
+    'jsonrpc' => '2.0', 'id' => 'ok1', 'method' => 'discover_host_inventory',
+    'params' => ['include_certs' => true, 'include_databases' => true],
+    'meta' => ['actor' => 'usr_admin', 'context_role' => 'admin'],
+], $peer);
+$okJson = (string)json_encode($okRes);
+$assert('Tier 2 discover_host_inventory succeeds for admin', isset($okRes['result']['certificates'], $okRes['result']['databases']));
+$assert('Tier 2 returns 3 parsed public TLS certs', count($okRes['result']['certificates'] ?? []) === 3);
+$assert('Tier 2 NEVER leaks privkey.pem contents', !str_contains($okJson, $privSecretMarker) && !str_contains($okJson, 'PRIVATE KEY'));
+$assert('Tier 2 discovers SQLite brain.db', count($okRes['result']['databases'] ?? []) === 1 && ($okRes['result']['databases'][0]['name'] ?? '') === 'brain.db');
+
+// ── Test Tier 0 HostInventoryService ─────────────────────────────────────────
+$svc = new HostInventoryService(
+    null,
+    null,
+    null,
+    null,
+    null,
+    [$nginxDir],
+    [$certsDir],
+    [$tmpDir . '/opt/*/data/*.db']
+);
+
+$nonAdminBlocked = false;
+try {
+    $svc->buildInventory(['context_role' => 'operator', 'tenant_id' => 'global', 'can_access_admin_broker' => false]);
+} catch (\RuntimeException) {
+    $nonAdminBlocked = true;
+}
+$assert('HostInventoryService blocks non-admin context', $nonAdminBlocked);
+
+$adminCtx = ['context_role' => 'admin', 'tenant_id' => 'global', 'can_access_admin_broker' => true];
+$inv = $svc->buildInventory($adminCtx, 'usr_admin', 'trc_test');
+$domsByFqdn = [];
+foreach ($inv['domains'] as $d) {
+    $domsByFqdn[$d['fqdn']] = $d;
+}
+
+$assert('Nginx parser discovers 4 FQDNs and ignores catch-all _', count($domsByFqdn) === 4 && !isset($domsByFqdn['_']), 'found=' . implode(',', array_keys($domsByFqdn)));
+$assert('t1md.com parsed as php_fpm with ports 80/443 and protected=true',
+    ($domsByFqdn['t1md.com']['mode'] ?? '') === 'php_fpm'
+    && ($domsByFqdn['t1md.com']['ports'] ?? []) === [80, 443]
+    && ($domsByFqdn['t1md.com']['protected'] ?? false) === true
+    && ($domsByFqdn['t1md.com']['tls']['expiry_status'] ?? '') === 'valid'
+);
+$assert('www.t1md.com matched SAN cert from t1md.com', ($domsByFqdn['www.t1md.com']['tls']['days_remaining'] ?? -1) >= 80);
+$assert('brain.t1md.com parsed as reverse_proxy to 127.0.0.1:8080',
+    ($domsByFqdn['brain.t1md.com']['mode'] ?? '') === 'reverse_proxy'
+    && ($domsByFqdn['brain.t1md.com']['upstream'] ?? '') === 'http://127.0.0.1:8080'
+);
+$assert('mail.t1md.com parsed as acme with matched Let\'s Encrypt cert',
+    ($domsByFqdn['mail.t1md.com']['mode'] ?? '') === 'acme'
+    && ($domsByFqdn['mail.t1md.com']['tls']['expiry_status'] ?? '') === 'valid'
+);
+$assert('HostInventoryService output NEVER leaks private keys', !str_contains((string)json_encode($inv), $privSecretMarker));
+
+// ── Test DiscoveryController RBAC & Uniform API Envelope ─────────────────────
+$jwtSvc = new PanelJwtService('test_secret_key_for_discovery_suite_1234567890');
+$adminJwt = $jwtSvc->issue(['id' => 'usr_admin', 'email' => 'admin@example.test'], ['context_role' => 'admin', 'tenant_id' => 'global', 'tier_max' => 2], 900, true)['token'];
+$opJwt = $jwtSvc->issue(['id' => 'usr_op', 'email' => 'op@example.test'], ['context_role' => 'operator', 'tenant_id' => 'global', 'tier_max' => 1], 900, true)['token'];
+$userJwt = $jwtSvc->issue(['id' => 'usr_u1', 'email' => 'u1@example.test'], ['context_role' => 'user', 'tenant_id' => 'acme_web', 'tier_max' => 0], 900, true)['token'];
+
+$authMock = new class () extends Auth {
+    public function __construct() {}
+    public function user(Request $request): ?array { return null; }
+};
+$ctxMock = new class () extends ContextManager {
+    public function __construct() {}
+    public function resolveActiveContext(array $user, ?\Nexus\Security\Session $session = null, ?array $jwtClaims = null): ?array {
+        $role = (string)($jwtClaims['ctx_role'] ?? 'user');
+        return [
+            'context_role' => $role,
+            'tenant_id' => (string)($jwtClaims['tenant_id'] ?? 'global'),
+            'tier_max' => $role === 'admin' ? 2 : ($role === 'operator' ? 1 : 0),
+            'can_access_admin_broker' => $role === 'admin',
+        ];
+    }
+    public function listAvailableContexts(array $user): array {
+        return [['context_role' => 'admin', 'tenant_id' => 'global', 'tier_max' => 2, 'can_access_admin_broker' => true]];
+    }
+};
+
+$ctrl = new DiscoveryController($authMock, $svc, $ctxMock, $jwtSvc);
+$rUnauth = $ctrl->index(new Request('GET', '/api/v1/panel/discovery'));
+$assert('GET /api/v1/panel/discovery returns 401 when unauthenticated', $rUnauth->getStatusCode() === 401);
+
+$rOp = $ctrl->index(new Request('GET', '/api/v1/panel/discovery', ['Authorization' => 'Bearer ' . $opJwt]));
+$assert('GET /api/v1/panel/discovery returns 403 for operator', $rOp->getStatusCode() === 403);
+
+$rUser = $ctrl->index(new Request('GET', '/api/v1/panel/discovery', ['Authorization' => 'Bearer ' . $userJwt]));
+$assert('GET /api/v1/panel/discovery returns 403 for tenant user', $rUser->getStatusCode() === 403);
+
+$rAdm = $ctrl->index(new Request('GET', '/api/v1/panel/discovery', ['Authorization' => 'Bearer ' . $adminJwt]));
+$admBody = json_decode($rAdm->getBody(), true);
+$assert('GET /api/v1/panel/discovery returns 200 Uniform Envelope for admin',
+    $rAdm->getStatusCode() === 200
+    && isset($admBody['data']['domains'], $admBody['data']['databases'], $admBody['meta']['trace_id'], $admBody['meta']['timestamp'], $admBody['message'])
+);
+
+// ── Test PanelController::index() & search() rendering ───────────────────────
+$roleMock = new class () extends RoleManager {
+    public function __construct() {}
+    public function userHasPermission(array $user, string $permission): bool { return true; }
+};
+$panelDb = new PanelDatabase(['driver' => 'mongodb', 'database' => 'dbpanel', 'host' => '127.0.0.1', 'port' => 27017]);
+$checker = new class ($baseDir, $panelDb) extends PanelEnvironmentChecker {
+    public function runChecks(bool $checkDb = true, bool $checkBroker = false): array {
+        return ['ok' => true, 'checks' => []];
+    }
+};
+$view = new View($baseDir . '/resources/views');
+
+$authAdmin = new class () extends Auth {
+    public function __construct() {}
+    public function user(Request $request): ?array { return ['id' => 'usr_admin', 'email' => 'admin@example.test']; }
+};
+$ctxAdmin = new class () extends ContextManager {
+    public function __construct() {}
+    public function resolveActiveContext(array $user, ?\Nexus\Security\Session $session = null, ?array $jwtClaims = null): ?array {
+        return ['context_role' => 'admin', 'tenant_id' => 'global', 'tier_max' => 2, 'can_access_admin_broker' => true];
+    }
+    public function listAvailableContexts(array $user): array {
+        return [['context_role' => 'admin', 'tenant_id' => 'global', 'tier_max' => 2, 'can_access_admin_broker' => true]];
+    }
+};
+
+$panelCtrlAdmin = new PanelController(
+    $authAdmin, $roleMock, $panelDb, $checker, ['version' => '1.0.0'],
+    null, null, $ctxAdmin, $jwtSvc, null, null, null, $view,
+    null, null, null, null, null, null, null, null, null, null, null, null,
+    null, null, null, null, null, null, null, $svc
+);
+$htmlAdmin = $panelCtrlAdmin->index(new Request('GET', '/panel'))->getBody();
+$assert('Admin /panel renders live host domains card & t1md.com / brain.t1md.com',
+    str_contains($htmlAdmin, 'dbpHostDomainsCard')
+    && str_contains($htmlAdmin, 't1md.com')
+    && str_contains($htmlAdmin, 'brain.t1md.com')
+    && str_contains($htmlAdmin, 'CONTROL PLANE · PROTECTED')
+);
+$assert('Admin /panel renders live server databases card & brain.db',
+    str_contains($htmlAdmin, 'dbpHostDatabasesCard')
+    && str_contains($htmlAdmin, 'brain.db')
+    && str_contains($htmlAdmin, 'PROTECTED · READ-ONLY')
+);
+$assert('Rendered HTML has zero inline JS event handlers', preg_match('/\bon(?:click|change|submit|load|error)\s*=/i', $htmlAdmin) !== 1);
+
+$searchAdmin = json_decode($panelCtrlAdmin->search(new Request('GET', '/api/v1/panel/search', ['q' => 'brain']))->getBody(), true);
+$searchTypes = array_column($searchAdmin['data']['items'] ?? [], 'type');
+$assert('Cmd+K search indexes discovered host_domain & host_database for admin',
+    in_array('host_domain', $searchTypes, true) && in_array('host_database', $searchTypes, true)
+);
+
+// Tenant user must NEVER see host discovery cards or Cmd+K host items
+$ctxTenant = new class () extends ContextManager {
+    public function __construct() {}
+    public function resolveActiveContext(array $user, ?\Nexus\Security\Session $session = null, ?array $jwtClaims = null): ?array {
+        return ['context_role' => 'user', 'tenant_id' => 'acme_web', 'tier_max' => 0, 'can_access_admin_broker' => false];
+    }
+    public function listAvailableContexts(array $user): array {
+        return [['context_role' => 'user', 'tenant_id' => 'acme_web', 'tier_max' => 0, 'can_access_admin_broker' => false]];
+    }
+};
+$panelCtrlUser = new PanelController(
+    $authAdmin, $roleMock, $panelDb, $checker, ['version' => '1.0.0'],
+    null, null, $ctxTenant, $jwtSvc, null, null, null, $view,
+    null, null, null, null, null, null, null, null, null, null, null, null,
+    null, null, null, null, null, null, null, $svc
+);
+$htmlUser = $panelCtrlUser->index(new Request('GET', '/panel'))->getBody();
+$assert('Tenant /panel omits live host discovery cards completely',
+    !str_contains($htmlUser, 'dbpHostDomainsCard') && !str_contains($htmlUser, 'dbpHostDatabasesCard')
+);
+
+// Cleanup
+$safeRm = static function (string $p) use (&$safeRm): void {
+    if (is_link($p) || is_file($p)) { @unlink($p); return; }
+    if (!is_dir($p)) { return; }
+    foreach ((array)@scandir($p) as $e) { if ($e !== '.' && $e !== '..') { $safeRm($p . DIRECTORY_SEPARATOR . $e); } }
+    @rmdir($p);
+};
+$safeRm($tmpDir);
+
+echo "\n\033[1;37mRESULT:\033[0m \033[0;32m{$passed} Passed\033[0m | \033[0;31m{$failed} Failed\033[0m\n\n";
+exit($failed > 0 ? 1 : 0);

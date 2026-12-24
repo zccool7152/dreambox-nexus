@@ -40,6 +40,7 @@ $telemetrySnapshot = is_array($telemetrySnapshot ?? null) ? $telemetrySnapshot :
 $securityOverview = is_array($securityOverview ?? null) ? $securityOverview : null;
 $backupsOverview = is_array($backupsOverview ?? null) ? $backupsOverview : null;
 $migrations = is_array($migrations ?? null) ? $migrations : [];
+$hostInventory = is_array($hostInventory ?? null) ? $hostInventory : null;
 
 $cssFile = dirname(__DIR__, 3) . '/css/dbpanel.css';
 $jsFile = dirname(__DIR__, 3) . '/js/dbpanel.js';
@@ -153,6 +154,22 @@ $clientCfgJson = json_encode([
                             <strong id="dbpStatScope" class="dbp-stat-value dbp-mono"><?= View::escape($activeRole . ':' . $activeTenant) ?></strong>
                             <span class="dbp-stat-hint">Max Tier <?= (int)($activeContext['tier_max'] ?? 0) ?></span>
                         </div>
+                        <?php if ($isAdminCtx && $hostInventory !== null): ?>
+                            <?php
+                                $invCounts = is_array($hostInventory['counts'] ?? null) ? $hostInventory['counts'] : [];
+                                $invEngines = is_array($invCounts['engines'] ?? null) ? implode(' · ', $invCounts['engines']) : '—';
+                            ?>
+                            <div class="dbp-stat-card">
+                                <span class="dbp-stat-label">Live Host Domains</span>
+                                <strong id="dbpStatHostDomains" class="dbp-stat-value is-ok"><?= (int)($invCounts['domains'] ?? 0) ?></strong>
+                                <span class="dbp-stat-hint"><?= (int)($invCounts['certificates'] ?? 0) ?> Let's Encrypt certs</span>
+                            </div>
+                            <div class="dbp-stat-card">
+                                <span class="dbp-stat-label">Live Server Databases</span>
+                                <strong id="dbpStatHostDbs" class="dbp-stat-value is-ok"><?= (int)($invCounts['databases'] ?? 0) ?></strong>
+                                <span class="dbp-stat-hint"><?= View::escape($invEngines) ?></span>
+                            </div>
+                        <?php endif; ?>
                     </div>
 
                     <div class="dbp-card">

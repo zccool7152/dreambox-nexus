@@ -39,9 +39,10 @@ $registry = new \Nexus\Panel\Broker\ActionRegistry($audit);
 (new \Nexus\Panel\Broker\SslActionHandler($runner, $tmpDir . '/ssl', $tmpDir . '/le', $tmpDir . '/webroot'))->registerOn($registry);
 (new \Nexus\Panel\Broker\MailActionHandler($runner, $tmpDir . '/mail'))->registerOn($registry);
 (new \Nexus\Panel\Broker\SecurityActionHandler($runner, $tmpDir . '/snaps'))->registerOn($registry);
+(new \Nexus\Panel\Broker\DiscoveryActionHandler([$tmpDir . '/certs'], []))->registerOn($registry);
 
 $actions = $registry->getActionNames();
-$assert('All 11 production panel-agent actions registered', count($actions) === 11, 'count=' . count($actions));
+$assert('All 12 production panel-agent actions registered', count($actions) === 12, 'count=' . count($actions));
 
 $peer = ['pid' => getmypid(), 'uid' => 0, 'gid' => 0];
 $fuzzStrings = [
@@ -100,6 +101,7 @@ $fuzzTargets = [
     'host_firewall' => ['action' => 'allow', 'cidr' => '203.0.113.10/32'],
     'host_sysctl' => ['key' => 'net.ipv4.tcp_syncookies', 'value' => 1],
     'host_packages' => ['action' => 'status'],
+    'discover_host_inventory' => ['include_certs' => true, 'include_databases' => true],
 ];
 $fuzzRejected = 0;
 $fuzzTotal = 0;
@@ -149,8 +151,8 @@ foreach ($fuzzTargets as $method => $baseParams) {
 }
 $assert("Invalid parameter types rejected ({$typeRejected}/{$typeTotal})", $typeRejected === $typeTotal);
 
-// 5. Non-admin context_role blocked (-32003) on ALL 4 admin_only actions
-$adminOnlyActions = ['security_fail2ban', 'host_firewall', 'host_sysctl', 'host_packages'];
+// 5. Non-admin context_role blocked (-32003) on ALL 5 admin_only actions
+$adminOnlyActions = ['security_fail2ban', 'host_firewall', 'host_sysctl', 'host_packages', 'discover_host_inventory'];
 $nonAdminBlocked = true;
 foreach ($adminOnlyActions as $ao) {
     foreach (['operator', 'user'] as $role) {
@@ -165,7 +167,7 @@ foreach ($adminOnlyActions as $ao) {
         }
     }
 }
-$assert('All 4 admin_only broker actions reject operator & user roles (-32003)', $nonAdminBlocked);
+$assert('All 5 admin_only broker actions reject operator & user roles (-32003)', $nonAdminBlocked);
 
 // 6. Static scan: zero raw shell calls in src/Panel/**/*.php (proc_open isolated to SafeProcessRunner.php)
 $forbiddenPattern = '/\b(?:shell_exec|exec|system|passthru|popen)\s*\(/';

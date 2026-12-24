@@ -15032,3 +15032,27 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+
+  /api/v1/panel/discovery:
+    get:
+      tags: [DBPanel]
+      summary: Admin-Only Live Host Domain, SSL & Database Inventory Discovery
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Live host inventory discovered (domains, Nginx vhosts, public TLS cert metadata, and active databases).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardErrorResponse' }
+        '403':
+          description: Forbidden; strictly admin-only context required.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardErrorResponse' }

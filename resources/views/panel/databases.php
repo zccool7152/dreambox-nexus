@@ -9,6 +9,69 @@ $defaultTenant = ($activeRole === 'user' && $activeTenant !== 'global') ? $activ
 ?>
 <!-- Tenant Database Management Suite (MySQL/MariaDB & PostgreSQL) -->
 <section id="sec-databases" class="dbp-section" hidden>
+    <?php if (!empty($isAdminCtx) && is_array($hostInventory ?? null)): ?>
+        <?php $hostDatabases = is_array($hostInventory['databases'] ?? null) ? $hostInventory['databases'] : []; ?>
+        <div id="dbpHostDatabasesCard" class="dbp-card">
+            <div class="dbp-card-head">
+                <div>
+                    <h2>Live Server Databases (Active on Host)</h2>
+                    <p class="dbp-muted dbp-small">Read-only inventory of live databases actively serving this host (MongoDB, SQLite, and local MariaDB/PostgreSQL when running). Credentials are never displayed; system databases are strictly protected.</p>
+                </div>
+                <div class="dbp-actions-cell">
+                    <span id="dbpHostDatabasesCount" class="dbp-pill pill-ok"><?= count($hostDatabases) ?> active</span>
+                    <button type="button" id="dbpRefreshDbDiscoveryBtn" class="dbp-btn-secondary dbp-btn-sm">Refresh Inventory</button>
+                </div>
+            </div>
+
+            <div class="dbp-table-wrap">
+                <table id="dbpHostDatabasesTable" class="dbp-table">
+                    <thead>
+                        <tr>
+                            <th>Database</th>
+                            <th>Engine</th>
+                            <th>Role / Service</th>
+                            <th>Endpoint / Path</th>
+                            <th>Collections / Tables</th>
+                            <th>Storage Size</th>
+                            <th>Status / Protection</th>
+                        </tr>
+                    </thead>
+                    <tbody id="dbpHostDatabasesBody">
+                        <?php if ($hostDatabases === []): ?>
+                            <tr><td colspan="7" class="dbp-empty">No live host databases discovered.</td></tr>
+                        <?php else: ?>
+                            <?php foreach ($hostDatabases as $hdb): ?>
+                                <?php
+                                    $cnt = $hdb['collections_or_tables'] ?? null;
+                                    $objCnt = $hdb['objects_count'] ?? null;
+                                    $cntText = $cnt !== null ? (string)(int)$cnt : '—';
+                                    if ($objCnt !== null) {
+                                        $cntText .= ' (' . (int)$objCnt . ' docs)';
+                                    }
+                                    $isActive = strtolower((string)($hdb['status'] ?? 'active')) === 'active';
+                                ?>
+                                <tr>
+                                    <td class="dbp-mono"><strong><?= View::escape((string)($hdb['name'] ?? '')) ?></strong></td>
+                                    <td><span class="dbp-pill pill-info"><?= View::escape(strtoupper((string)($hdb['engine'] ?? ''))) ?></span></td>
+                                    <td class="dbp-small"><?= View::escape((string)($hdb['role'] ?? '')) ?></td>
+                                    <td class="dbp-mono dbp-small"><?= View::escape((string)($hdb['endpoint'] ?? '')) ?></td>
+                                    <td class="dbp-mono dbp-small"><?= View::escape($cntText) ?></td>
+                                    <td class="dbp-mono dbp-small"><?= View::escape((string)($hdb['size_human'] ?? '0 B')) ?></td>
+                                    <td class="dbp-actions-cell">
+                                        <span class="dbp-pill <?= $isActive ? 'pill-ok' : 'pill-warn' ?>"><?= $isActive ? 'ACTIVE' : View::escape(strtoupper((string)($hdb['status'] ?? 'OFFLINE'))) ?></span>
+                                        <?php if (!empty($hdb['protected'])): ?>
+                                            <span class="dbp-pill pill-warn">PROTECTED · READ-ONLY</span>
+                                        <?php endif; ?>
+                                    </td>
+                                </tr>
+                            <?php endforeach; ?>
+                        <?php endif; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    <?php endif; ?>
+
     <div class="dbp-card">
         <div class="dbp-card-head">
             <div>

@@ -2134,6 +2134,7 @@ $getPanelController = function () use ($app): \Nexus\Panel\PanelController {
     $securitySvc = new \Nexus\Panel\Security\SecurityCenterService($panelDb, $broker, $audit);
     $backupEngine = new \Nexus\Panel\Backups\BackupEngine($panelDb, $vault, $audit, $dbManager, $vhostRepo, $cfDnsRepo, $mailSvc, $tenantsBaseDir);
     $migrationEngine = new \Nexus\Panel\Migration\MigrationEngine($panelDb, $audit, $broker, $domainRepo, $tenantsBaseDir);
+    $inventorySvc = new \Nexus\Panel\Discovery\HostInventoryService($panelDb, $db, $broker, $domainRepo, $dbManager);
 
     return new \Nexus\Panel\PanelController(
         $auth,
@@ -2167,7 +2168,8 @@ $getPanelController = function () use ($app): \Nexus\Panel\PanelController {
         $logViewer,
         $securitySvc,
         $backupEngine,
-        $migrationEngine
+        $migrationEngine,
+        $inventorySvc
     );
 };
 
@@ -3102,3 +3104,36 @@ $router->post('/api/v1/panel/migrations/analyze', function (Request $req) use ($
 $router->post('/api/v1/panel/migrations/{id}/execute', function (Request $req, string $id) use ($getMigrationController) {
     return $getMigrationController()->execute($req, $id);
 }, [], 'api.panel.migrations.execute');
+
+// ── DBPanel Live Host Inventory Discovery API (DBPANEL-30) ───────────────────
+$getDiscoveryController = function () use ($app): \Nexus\Panel\Discovery\DiscoveryController {
+    /** @var Database $db */
+    $db = $app->getContainer()->make(Database::class);
+    $session = new \Nexus\Security\Session($db);
+    $hasher = new \Nexus\Crypto\Hasher();
+    $auth = new \Nexus\Auth\Auth($session, $hasher, $db);
+
+    $basePath = $app->getBasePath();
+    $panelConfigFile = $basePath . '/config/panel.php';
+    $panelConfig = is_file($panelConfigFile) ? (require $panelConfigFile) : [];
+    if (!is_array($panelConfig)) {
+        $panelConfig = [];
+    }
+
+    $panelDb = new \Nexus\Panel\PanelDatabase(
+        is_array($panelConfig['database'] ?? null) ? $panelConfig['database'] : null
+    );
+    $audit = new \Nexus\Panel\AuditLedger($panelDb);
+    $broker = new \Nexus\Panel\Broker\BrokerClient((string)($panelConfig['broker_socket'] ?? '/run/panel/agent.sock'));
+    $domainRepo = new \Nexus\Panel\DomainRepository($panelDb);
+    $dbManager = new \Nexus\Panel\Databases\DatabaseManager($panelDb, $audit);
+    $inventorySvc = new \Nexus\Panel\Discovery\HostInventoryService($panelDb, $db, $broker, $domainRepo, $dbManager);
+    $contextMgr = new \Nexus\Panel\ContextManager($panelDb, $audit);
+    $jwtService = new \Nexus\Panel\PanelJwtService();
+
+    return new \Nexus\Panel\Discovery\DiscoveryController($auth, $inventorySvc, $contextMgr, $jwtService, $session);
+};
+
+$router->get('/api/v1/panel/discovery', function (Request $req) use ($getDiscoveryController) {
+    return $getDiscoveryController()->index($req);
+}, [], 'api.panel.discovery.index');

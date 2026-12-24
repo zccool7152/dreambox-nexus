@@ -2051,4 +2051,143 @@
             }
         });
     }
+
+    // ── Live Host Inventory Discovery Refresh (DBPANEL-30) ───────────────────
+    const refreshDomainsDiscBtn = document.getElementById('dbpRefreshDomainsDiscoveryBtn');
+    const refreshDbDiscBtn = document.getElementById('dbpRefreshDbDiscoveryBtn');
+
+    function makeCell(text, cls) {
+        const td = document.createElement('td');
+        if (cls) td.className = cls;
+        td.textContent = String(text ?? '');
+        return td;
+    }
+
+    function makePill(text, cls) {
+        const span = document.createElement('span');
+        span.className = 'dbp-pill ' + cls;
+        span.textContent = String(text ?? '');
+        return span;
+    }
+
+    function renderHostInventory(inv) {
+        const domBody = document.getElementById('dbpHostDomainsBody');
+        const domCount = document.getElementById('dbpHostDomainsCount');
+        const dbBody = document.getElementById('dbpHostDatabasesBody');
+        const dbCount = document.getElementById('dbpHostDatabasesCount');
+
+        const domains = Array.isArray(inv?.domains) ? inv.domains : [];
+        const databases = Array.isArray(inv?.databases) ? inv.databases : [];
+
+        if (domCount) domCount.textContent = domains.length + ' active';
+        if (dbCount) dbCount.textContent = databases.length + ' active';
+
+        if (domBody) {
+            domBody.replaceChildren();
+            if (domains.length === 0) {
+                const tr = document.createElement('tr');
+                const td = makeCell('No live host Nginx domains discovered.', 'dbp-empty');
+                td.colSpan = 6;
+                tr.appendChild(td);
+                domBody.appendChild(tr);
+            } else {
+                domains.forEach((hd) => {
+                    const tr = document.createElement('tr');
+                    const tdFqdn = document.createElement('td');
+                    tdFqdn.className = 'dbp-mono';
+                    const strong = document.createElement('strong');
+                    strong.textContent = String(hd.fqdn || '');
+                    tdFqdn.appendChild(strong);
+                    tr.appendChild(tdFqdn);
+                    tr.appendChild(makeCell(hd.source_file || '', 'dbp-mono dbp-small'));
+                    const ports = Array.isArray(hd.ports) ? hd.ports.join('/') : '—';
+                    tr.appendChild(makeCell(String(hd.mode || 'static').toUpperCase() + ' · ' + ports, 'dbp-mono dbp-small'));
+                    tr.appendChild(makeCell(hd.target || '—', 'dbp-mono dbp-small'));
+
+                    const tdTls = document.createElement('td');
+                    if (hd.tls) {
+                        const st = String(hd.tls.expiry_status || 'unknown');
+                        const days = hd.tls.days_remaining;
+                        const cls = st === 'expired' ? 'pill-bad' : (st === 'expiring_soon' ? 'pill-warn' : 'pill-ok');
+                        tdTls.appendChild(makePill(st.toUpperCase() + (days !== null && days !== undefined ? ' (' + days + 'd)' : ''), cls));
+                        const validDate = hd.tls.valid_to ? String(hd.tls.valid_to).slice(0, 10) : '';
+                        const metaStr = String(hd.tls.issuer || '') + (validDate ? ' · exp ' + validDate : '');
+                        if (metaStr.trim()) {
+                            const div = document.createElement('div');
+                            div.className = 'dbp-muted dbp-small';
+                            div.textContent = metaStr;
+                            tdTls.appendChild(div);
+                        }
+                    } else {
+                        tdTls.appendChild(makePill('NONE', 'pill-info'));
+                    }
+                    tr.appendChild(tdTls);
+
+                    const tdProt = document.createElement('td');
+                    tdProt.appendChild(hd.protected ? makePill('CONTROL PLANE · PROTECTED', 'pill-warn') : makePill('MANAGED', 'pill-info'));
+                    tr.appendChild(tdProt);
+                    domBody.appendChild(tr);
+                });
+            }
+        }
+
+        if (dbBody) {
+            dbBody.replaceChildren();
+            if (databases.length === 0) {
+                const tr = document.createElement('tr');
+                const td = makeCell('No live host databases discovered.', 'dbp-empty');
+                td.colSpan = 7;
+                tr.appendChild(td);
+                dbBody.appendChild(tr);
+            } else {
+                databases.forEach((hdb) => {
+                    const tr = document.createElement('tr');
+                    const tdName = document.createElement('td');
+                    tdName.className = 'dbp-mono';
+                    const strong = document.createElement('strong');
+                    strong.textContent = String(hdb.name || '');
+                    tdName.appendChild(strong);
+                    tr.appendChild(tdName);
+
+                    const tdEng = document.createElement('td');
+                    tdEng.appendChild(makePill(String(hdb.engine || '').toUpperCase(), 'pill-info'));
+                    tr.appendChild(tdEng);
+                    tr.appendChild(makeCell(hdb.role || '', 'dbp-small'));
+                    tr.appendChild(makeCell(hdb.endpoint || '', 'dbp-mono dbp-small'));
+
+                    let cntText = hdb.collections_or_tables !== null && hdb.collections_or_tables !== undefined
+                        ? String(hdb.collections_or_tables)
+                        : '—';
+                    if (hdb.objects_count !== null && hdb.objects_count !== undefined) {
+                        cntText += ' (' + String(hdb.objects_count) + ' docs)';
+                    }
+                    tr.appendChild(makeCell(cntText, 'dbp-mono dbp-small'));
+                    tr.appendChild(makeCell(hdb.size_human || '0 B', 'dbp-mono dbp-small'));
+
+                    const tdStatus = document.createElement('td');
+                    tdStatus.className = 'dbp-actions-cell';
+                    const isAct = String(hdb.status || 'active').toLowerCase() === 'active';
+                    tdStatus.appendChild(makePill(isAct ? 'ACTIVE' : String(hdb.status || 'OFFLINE').toUpperCase(), isAct ? 'pill-ok' : 'pill-warn'));
+                    if (hdb.protected) {
+                        tdStatus.appendChild(makePill('PROTECTED · READ-ONLY', 'pill-warn'));
+                    }
+                    tr.appendChild(tdStatus);
+                    dbBody.appendChild(tr);
+                });
+            }
+        }
+    }
+
+    async function refreshHostDiscovery() {
+        try {
+            const res = await apiFetch('/api/v1/panel/discovery');
+            renderHostInventory(res.data || {});
+            showToast('Live host inventory refreshed.');
+        } catch (err) {
+            showToast(err.message, true);
+        }
+    }
+
+    if (refreshDomainsDiscBtn) refreshDomainsDiscBtn.addEventListener('click', refreshHostDiscovery);
+    if (refreshDbDiscBtn) refreshDbDiscBtn.addEventListener('click', refreshHostDiscovery);
 })();

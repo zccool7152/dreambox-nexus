@@ -25,6 +25,79 @@ foreach ($sslList as $sc) {
 ?>
 <!-- Domains, Declarative Vhosts & SSL Management -->
 <section id="sec-domains" class="dbp-section" hidden>
+    <?php if (!empty($isAdminCtx) && is_array($hostInventory ?? null)): ?>
+        <?php $hostDomains = is_array($hostInventory['domains'] ?? null) ? $hostInventory['domains'] : []; ?>
+        <div id="dbpHostDomainsCard" class="dbp-card">
+            <div class="dbp-card-head">
+                <div>
+                    <h2>Live Server Domains, Nginx Vhosts &amp; SSL (Discovered on Host)</h2>
+                    <p class="dbp-muted dbp-small">Read-only inventory parsed from active host Nginx configs and public TLS certificates (<code>cert.pem</code> only; private keys are never read). Control-plane domains remain strictly protected.</p>
+                </div>
+                <div class="dbp-actions-cell">
+                    <span id="dbpHostDomainsCount" class="dbp-pill pill-ok"><?= count($hostDomains) ?> active</span>
+                    <button type="button" id="dbpRefreshDomainsDiscoveryBtn" class="dbp-btn-secondary dbp-btn-sm">Refresh Inventory</button>
+                </div>
+            </div>
+
+            <div class="dbp-table-wrap">
+                <table id="dbpHostDomainsTable" class="dbp-table">
+                    <thead>
+                        <tr>
+                            <th>Domain</th>
+                            <th>Source Config</th>
+                            <th>Mode &amp; Ports</th>
+                            <th>Docroot / Upstream</th>
+                            <th>Live TLS / Expiry</th>
+                            <th>Protection</th>
+                        </tr>
+                    </thead>
+                    <tbody id="dbpHostDomainsBody">
+                        <?php if ($hostDomains === []): ?>
+                            <tr><td colspan="6" class="dbp-empty">No live host Nginx domains discovered.</td></tr>
+                        <?php else: ?>
+                            <?php foreach ($hostDomains as $hd): ?>
+                                <?php
+                                    $hdPorts = is_array($hd['ports'] ?? null) ? implode('/', $hd['ports']) : '—';
+                                    $hdTls = is_array($hd['tls'] ?? null) ? $hd['tls'] : null;
+                                    $tlsClass = 'pill-info';
+                                    $tlsText = 'NONE';
+                                    $tlsMeta = '';
+                                    if ($hdTls !== null) {
+                                        $tStatus = (string)($hdTls['expiry_status'] ?? 'unknown');
+                                        $tDays = $hdTls['days_remaining'] ?? null;
+                                        $tlsClass = $tStatus === 'expired' ? 'pill-bad' : ($tStatus === 'expiring_soon' ? 'pill-warn' : 'pill-ok');
+                                        $tlsText = strtoupper($tStatus) . ($tDays !== null ? ' (' . (int)$tDays . 'd)' : '');
+                                        $validDate = !empty($hdTls['valid_to']) ? substr((string)$hdTls['valid_to'], 0, 10) : '';
+                                        $tlsMeta = trim((string)($hdTls['issuer'] ?? '') . ($validDate !== '' ? ' · exp ' . $validDate : ''));
+                                    }
+                                ?>
+                                <tr>
+                                    <td class="dbp-mono"><strong><?= View::escape((string)($hd['fqdn'] ?? '')) ?></strong></td>
+                                    <td class="dbp-mono dbp-small"><?= View::escape((string)($hd['source_file'] ?? '')) ?></td>
+                                    <td class="dbp-mono dbp-small"><?= View::escape(strtoupper((string)($hd['mode'] ?? 'static')) . ' · ' . $hdPorts) ?></td>
+                                    <td class="dbp-mono dbp-small"><?= View::escape((string)($hd['target'] ?? '—')) ?></td>
+                                    <td>
+                                        <span class="dbp-pill <?= $tlsClass ?>"><?= View::escape($tlsText) ?></span>
+                                        <?php if ($tlsMeta !== ''): ?>
+                                            <div class="dbp-muted dbp-small"><?= View::escape($tlsMeta) ?></div>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td>
+                                        <?php if (!empty($hd['protected'])): ?>
+                                            <span class="dbp-pill pill-warn">CONTROL PLANE · PROTECTED</span>
+                                        <?php else: ?>
+                                            <span class="dbp-pill pill-info">MANAGED</span>
+                                        <?php endif; ?>
+                                    </td>
+                                </tr>
+                            <?php endforeach; ?>
+                        <?php endif; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    <?php endif; ?>
+
     <!-- 1. Domains, Addons, Subdomains, Aliases & Redirects -->
     <div class="dbp-card">
         <div class="dbp-card-head">
