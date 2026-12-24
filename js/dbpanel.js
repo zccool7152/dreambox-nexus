@@ -1659,4 +1659,75 @@
             }
         });
     }
+
+    // ── Tier 0 Telemetry & Scoped Log Viewer (DBPANEL-24) ────────────────────
+    const telRefreshBtn = document.getElementById('dbpTelemetryRefreshBtn');
+    const logForm = document.getElementById('dbpLogViewerForm');
+    const logMeta = document.getElementById('dbpLogMeta');
+    const logOutput = document.getElementById('dbpLogOutput');
+
+    function setGauge(circleId, textId, pct, labelText) {
+        const c = document.getElementById(circleId);
+        const t = document.getElementById(textId);
+        const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+        if (c) c.setAttribute('stroke-dashoffset', (282.74 * (1 - clamped / 100)).toFixed(2));
+        if (t && labelText !== undefined) t.textContent = String(labelText);
+    }
+
+    if (telRefreshBtn) {
+        telRefreshBtn.addEventListener('click', async () => {
+            try {
+                const res = await apiFetch('/api/v1/panel/telemetry/metrics');
+                const d = res.data || {};
+                const h = d.host || null;
+                const ts = d.tunnels_summary || { total: 0, active: 0, health_pct: 100 };
+                if (h) {
+                    setGauge('dbpGaugeCpu', 'dbpGaugeCpuText', h.cpu_load_pct, Number(h.cpu_load_pct || 0).toFixed(1) + '%');
+                    setGauge('dbpGaugeMem', 'dbpGaugeMemText', h.mem_used_pct, Number(h.mem_used_pct || 0).toFixed(1) + '%');
+                    setGauge('dbpGaugeDisk', 'dbpGaugeDiskText', h.disk_used_pct, Number(h.disk_used_pct || 0).toFixed(1) + '%');
+                    const cpuSub = document.getElementById('dbpGaugeCpuSub');
+                    const memSub = document.getElementById('dbpGaugeMemSub');
+                    const diskSub = document.getElementById('dbpGaugeDiskSub');
+                    if (cpuSub) cpuSub.textContent = String(h.load_1m ?? 0) + ' · ' + String(h.cpu_cores ?? 1) + ' cores';
+                    if (memSub) memSub.textContent = String(h.mem_used_mb ?? 0) + ' / ' + String(h.mem_total_mb ?? 0) + ' MB';
+                    if (diskSub) diskSub.textContent = String(h.disk_used_gb ?? 0) + ' / ' + String(h.disk_total_gb ?? 0) + ' GB';
+                }
+                setGauge('dbpGaugeTunnel', 'dbpGaugeTunnelText', ts.health_pct, Math.round(Number(ts.health_pct ?? 100)) + '%');
+                const tunSub = document.getElementById('dbpGaugeTunnelSub');
+                if (tunSub) tunSub.textContent = String(ts.active ?? 0) + ' / ' + String(ts.total ?? 0) + ' active';
+                showToast('Telemetry refreshed.');
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+    if (logForm) {
+        logForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fd = new FormData(logForm);
+            const qs = new URLSearchParams({
+                source: String(fd.get('source') || 'nginx_access'),
+                tenant_slug: String(fd.get('tenant_slug') || '').trim(),
+                file: String(fd.get('file') || '').trim(),
+                lines: String(fd.get('lines') || '100'),
+                q: String(fd.get('q') || ''),
+            });
+            try {
+                const res = await apiFetch('/api/v1/panel/telemetry/logs?' + qs.toString());
+                const d = res.data || {};
+                if (logMeta) {
+                    logMeta.hidden = false;
+                    logMeta.textContent = 'Source: ' + String(d.source || '') + ' | File: ' + String(d.log_name || '') + ' | Lines: ' + String(d.total_returned ?? 0) + ' | Redacted lines: ' + String(d.redacted_count ?? 0);
+                }
+                if (logOutput) {
+                    logOutput.hidden = false;
+                    const lines = Array.isArray(d.lines) ? d.lines : [];
+                    logOutput.textContent = d.exists ? (lines.length ? lines.join('\n') : '(no matching lines)') : '(log file not present on host)';
+                }
+                showToast('Scoped log loaded.');
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
 })();

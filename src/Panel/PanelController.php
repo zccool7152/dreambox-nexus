@@ -52,6 +52,8 @@ class PanelController
     private ?Databases\DatabaseManager $dbManager;
     private ?Files\SftpAccountService $sftpSvc;
     private ?Mail\MailStackService $mailSvc;
+    private ?Telemetry\MetricsReader $metricsReader;
+    private ?Telemetry\ScopedLogViewer $logViewer;
 
     /**
      * @param array<string, mixed> $panelConfig
@@ -83,7 +85,9 @@ class PanelController
         ?DevTools\CronService $cronSvc = null,
         ?Databases\DatabaseManager $dbManager = null,
         ?Files\SftpAccountService $sftpSvc = null,
-        ?Mail\MailStackService $mailSvc = null
+        ?Mail\MailStackService $mailSvc = null,
+        ?Telemetry\MetricsReader $metricsReader = null,
+        ?Telemetry\ScopedLogViewer $logViewer = null
     ) {
         $this->auth = $auth;
         $this->roleMgr = $roleMgr;
@@ -112,6 +116,8 @@ class PanelController
         $this->dbManager = $dbManager;
         $this->sftpSvc = $sftpSvc;
         $this->mailSvc = $mailSvc;
+        $this->metricsReader = $metricsReader;
+        $this->logViewer = $logViewer;
     }
 
     /**
@@ -169,6 +175,9 @@ class PanelController
         $mailboxes = $this->mailSvc !== null ? $this->mailSvc->listMailboxes($onlyTenant) : [];
         $mailDomains = $this->mailSvc !== null ? $this->mailSvc->listDomains($onlyTenant) : [];
         $webmailConfig = $this->mailSvc !== null ? $this->mailSvc->getWebmailConfig() : ['client' => 'Roundcube', 'launch_url' => '/webmail/'];
+        $telemetrySnapshot = ($this->metricsReader !== null && $activeContext !== null)
+            ? $this->metricsReader->buildSnapshot($activeContext)
+            : null;
 
         $view = $this->view ?? new View(dirname(__DIR__, 2) . '/resources/views');
         $html = $view->render('panel.index', [
@@ -204,6 +213,7 @@ class PanelController
             'mailboxes' => $mailboxes,
             'mailDomains' => $mailDomains,
             'webmailConfig' => $webmailConfig,
+            'telemetrySnapshot' => $telemetrySnapshot,
             'wsActive' => '/panel',
         ]);
 
@@ -239,6 +249,7 @@ class PanelController
             ['id' => 'sec_databases', 'type' => 'section', 'title' => 'Databases (MySQL & Postgres)', 'subtitle' => 'Tenant-prefixed DBs, allowlists, 0600 dumps & restores', 'action' => 'section:databases'],
             ['id' => 'sec_files', 'type' => 'section', 'title' => 'File Manager & SFTP', 'subtitle' => 'realpath()-jailed files, Trash, Disk Usage & chrooted SFTP', 'action' => 'section:files'],
             ['id' => 'sec_mail', 'type' => 'section', 'title' => 'Mail Stack (Postfix/Dovecot/Roundcube)', 'subtitle' => 'Mailboxes, quotas, SpamAssassin, DKIM/SPF/DMARC & webmail', 'action' => 'section:mail'],
+            ['id' => 'sec_telemetry', 'type' => 'section', 'title' => 'Telemetry & Scoped Logs', 'subtitle' => 'Tier 0 CPU/RAM/disk SVG gauges, cgroup v2 & redacted logs', 'action' => 'section:telemetry'],
             ['id' => 'sec_secrets', 'type' => 'section', 'title' => 'Secrets Vault', 'subtitle' => 'Scoped Bearer tokens encrypted with AES-256-GCM', 'action' => 'section:secrets'],
             ['id' => 'sec_audit', 'type' => 'section', 'title' => 'Audit Ledger', 'subtitle' => 'Immutable hash-chained operational audit trail', 'action' => 'section:audit'],
             ['id' => 'sec_contexts', 'type' => 'section', 'title' => 'Contexts & Access', 'subtitle' => 'Switch active admin / operator / user scope', 'action' => 'section:contexts'],

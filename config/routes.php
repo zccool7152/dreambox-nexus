@@ -2127,6 +2127,10 @@ $getPanelController = function () use ($app): \Nexus\Panel\PanelController {
     $dbManager = new \Nexus\Panel\Databases\DatabaseManager($panelDb, $audit);
     $sftpSvc = new \Nexus\Panel\Files\SftpAccountService($panelDb, $audit);
     $mailSvc = new \Nexus\Panel\Mail\MailStackService($panelDb, $vault, $broker, $cfDnsRepo, $audit);
+    $tenantRepo = new \Nexus\Panel\TenantRepository($panelDb);
+    $tenantsBaseDir = (string)($panelConfig['tenants_base_dir'] ?? \Nexus\Panel\Broker\TenantActionHandler::TENANTS_BASE_DIR);
+    $metricsReader = new \Nexus\Panel\Telemetry\MetricsReader($tenantRepo, $cfTunnelRepo, $appRepo, '/proc', '/sys/fs/cgroup', $tenantsBaseDir);
+    $logViewer = new \Nexus\Panel\Telemetry\ScopedLogViewer('/var/log/nginx', $tenantsBaseDir);
 
     return new \Nexus\Panel\PanelController(
         $auth,
@@ -2155,7 +2159,9 @@ $getPanelController = function () use ($app): \Nexus\Panel\PanelController {
         $cronSvc,
         $dbManager,
         $sftpSvc,
-        $mailSvc
+        $mailSvc,
+        $metricsReader,
+        $logViewer
     );
 };
 
@@ -2887,3 +2893,46 @@ $router->put('/api/v1/panel/mail/domains/{domain}/policy', function (Request $re
 $router->post('/api/v1/panel/mail/domains/{domain}/dns-plan', function (Request $req, string $domain) use ($getMailController) {
     return $getMailController()->generateDnsPlan($req, $domain);
 }, [], 'api.panel.mail.domains.dns_plan');
+
+// ── DBPanel Tier 0 Telemetry & Scoped Log Viewer API (DBPANEL-24) ────────────
+$getTelemetryController = function () use ($app): \Nexus\Panel\Telemetry\TelemetryController {
+    /** @var Database $db */
+    $db = $app->getContainer()->make(Database::class);
+    $session = new \Nexus\Security\Session($db);
+    $hasher = new \Nexus\Crypto\Hasher();
+    $auth = new \Nexus\Auth\Auth($session, $hasher, $db);
+
+    $basePath = $app->getBasePath();
+    $panelConfigFile = $basePath . '/config/panel.php';
+    $panelConfig = is_file($panelConfigFile) ? (require $panelConfigFile) : [];
+    if (!is_array($panelConfig)) {
+        $panelConfig = [];
+    }
+
+    $tenantsBaseDir = (string)($panelConfig['tenants_base_dir'] ?? \Nexus\Panel\Broker\TenantActionHandler::TENANTS_BASE_DIR);
+    $panelDb = new \Nexus\Panel\PanelDatabase(
+        is_array($panelConfig['database'] ?? null) ? $panelConfig['database'] : null
+    );
+    $audit = new \Nexus\Panel\AuditLedger($panelDb);
+    $tenantRepo = new \Nexus\Panel\TenantRepository($panelDb);
+    $tunnelRepo = new \Nexus\Panel\Edge\Cloudflare\CloudflareTunnelRepository($panelDb);
+    $appRepo = new \Nexus\Panel\Runtime\AppRuntimeRepository($panelDb);
+    $metrics = new \Nexus\Panel\Telemetry\MetricsReader($tenantRepo, $tunnelRepo, $appRepo, '/proc', '/sys/fs/cgroup', $tenantsBaseDir);
+    $logs = new \Nexus\Panel\Telemetry\ScopedLogViewer('/var/log/nginx', $tenantsBaseDir);
+    $contextMgr = new \Nexus\Panel\ContextManager($panelDb, $audit);
+    $jwtService = new \Nexus\Panel\PanelJwtService();
+
+    return new \Nexus\Panel\Telemetry\TelemetryController($auth, $metrics, $logs, $contextMgr, $jwtService, $session);
+};
+
+$router->get('/api/v1/panel/telemetry/metrics', function (Request $req) use ($getTelemetryController) {
+    return $getTelemetryController()->metrics($req);
+}, [], 'api.panel.telemetry.metrics');
+
+$router->get('/api/v1/panel/telemetry/logs', function (Request $req) use ($getTelemetryController) {
+    return $getTelemetryController()->logs($req);
+}, [], 'api.panel.telemetry.logs');
+
+$router->get('/api/v1/panel/telemetry/sources', function (Request $req) use ($getTelemetryController) {
+    return $getTelemetryController()->sources($req);
+}, [], 'api.panel.telemetry.sources');

@@ -494,3 +494,10 @@
 .diff-upd { background: #fef3c7; color: #92400e; }
 .diff-del { background: #fee2e2; color: #991b1b; }
 .diff-noop { background: #f1f5f9; color: #475569; }
+.dbp-gauges-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1rem; margin: 1rem 0 1.25rem; }
+.dbp-gauge-card { display: flex; flex-direction: column; align-items: center; gap: 0.35rem; padding: 1rem; border-radius: 12px; background: rgba(15, 23, 42, 0.04); border: 1px solid rgba(148, 163, 184, 0.25); }
+.dbp-svg-gauge { width: 112px; height: 112px; }
+.dbp-gauge-track { fill: none; stroke: rgba(148, 163, 184, 0.28); stroke-width: 10; }
+.dbp-gauge-fill { fill: none; stroke: #2563eb; stroke-width: 10; stroke-linecap: round; transform: rotate(-90deg); transform-origin: 60px 60px; transition: stroke-dashoffset 0.25s ease; }
+.dbp-gauge-label { font-size: 1.05rem; font-weight: 700; fill: currentColor; }
+.dbp-gauge-title { font-size: 0.88rem; font-weight: 600; }

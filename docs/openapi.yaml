@@ -14650,3 +14650,70 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+
+  /api/v1/panel/telemetry/metrics:
+    get:
+      tags: [DBPanel]
+      summary: Read Tier 0 Host/Tenant CPU, RAM, cgroup v2, Disk Quota & Cloudflare Tunnel Health
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+      parameters:
+        - { in: query, name: tenant_slug, required: false, schema: { type: string } }
+      responses:
+        '200':
+          description: Scoped telemetry snapshot retrieved (tenant users never receive host metrics).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardErrorResponse' }
+        '403':
+          description: Cross-tenant access forbidden.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardErrorResponse' }
+
+  /api/v1/panel/telemetry/logs:
+    get:
+      tags: [DBPanel]
+      summary: Tail Allowlisted Read-Only Logs with Automatic Header/Token Redaction
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+      parameters:
+        - { in: query, name: source, required: true, schema: { type: string, enum: [nginx_access, nginx_error, app, container] } }
+        - { in: query, name: tenant_slug, required: false, schema: { type: string } }
+        - { in: query, name: file, required: false, schema: { type: string } }
+        - { in: query, name: lines, required: false, schema: { type: integer, minimum: 1, maximum: 500 } }
+        - { in: query, name: q, required: false, schema: { type: string } }
+      responses:
+        '200':
+          description: Redacted log lines retrieved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+        '403':
+          description: Disallowed path, traversal, escaping symlink, or cross-tenant access blocked.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardErrorResponse' }
+
+  /api/v1/panel/telemetry/sources:
+    get:
+      tags: [DBPanel]
+      summary: List Allowlisted Log Sources Visible to Active Context
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+      parameters:
+        - { in: query, name: tenant_slug, required: false, schema: { type: string } }
+      responses:
+        '200':
+          description: Allowlisted log sources retrieved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
