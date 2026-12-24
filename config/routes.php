@@ -345,6 +345,29 @@ $router->get('/mail', function (Request $req) use ($getMailController) {
     return $getMailController()->index($req);
 }, [], 'mail.index');
 
+$router->get('/webmail', function (Request $req) {
+    $configured = trim((string)\Nexus\Core\Env::get('DBPANEL_ROUNDCUBE_URL', ''));
+    $userEmail = trim($req->getString('_user', ''));
+    if (
+        $configured !== ''
+        && preg_match('#^https://#i', $configured) === 1
+        && stripos($configured, '/webmail') === false
+    ) {
+        $target = $configured;
+        if ($userEmail !== '') {
+            $sep = str_contains($target, '?') ? '&' : '?';
+            $target .= $sep . '_task=login&_user=' . rawurlencode($userEmail);
+        }
+        return Response::redirect($target);
+    }
+
+    $target = Request::getAppBase() . '/mail/';
+    if ($userEmail !== '') {
+        $target .= '?email=' . rawurlencode($userEmail);
+    }
+    return Response::redirect($target);
+}, [], 'mail.webmail_redirect');
+
 $router->post('/mail', function (Request $req) use ($getMailController) {
     $action = strtolower(trim($req->getString('_action', '')));
     return match ($action) {

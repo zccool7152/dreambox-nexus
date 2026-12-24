@@ -15056,3 +15056,14 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/StandardErrorResponse' }
+
+  /webmail:
+    get:
+      tags: [DBPanel]
+      summary: Redirect Webmail Entry to Native Nexus Webmail or Configured External Roundcube
+      responses:
+        '302':
+          description: Redirects to /mail/ (preserving _user as email query parameter) or configured external HTTPS DBPANEL_ROUNDCUBE_URL.
+          headers:
+            Location:
+              schema: { type: string }

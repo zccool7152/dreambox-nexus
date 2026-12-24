@@ -282,6 +282,16 @@ $assert(
 $searchRes = $panelCtrl->search(new \Nexus\Core\Request('GET', '/api/v1/panel/search', [], ['q' => 'roundcube']));
 $assert('Cmd+K search includes sec_mail', $searchRes->getStatusCode() === 200 && str_contains($searchRes->getBody(), 'sec_mail'));
 
+// Verify /webmail route is registered and redirects to native /mail/ without looping
+$routesSrc = (string)file_get_contents($baseDir . '/config/routes.php');
+$assert(
+    'config/routes.php registers GET /webmail redirect to native /mail/ with loop guard',
+    str_contains($routesSrc, "\$router->get('/webmail'")
+        && str_contains($routesSrc, 'mail.webmail_redirect')
+        && str_contains($routesSrc, "stripos(\$configured, '/webmail') === false")
+        && str_contains($routesSrc, "Request::getAppBase() . '/mail/'")
+);
+
 // Delete mailbox & verify AuditLedger chain
 $delRes = $ctrlAdmin->deleteMailbox(new \Nexus\Core\Request('DELETE', "/api/v1/panel/mail/mailboxes/{$mbId}"), $mbId);
 $chain = $audit->verifyChain();
