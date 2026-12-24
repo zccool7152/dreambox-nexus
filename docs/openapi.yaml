@@ -13268,3 +13268,228 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/edge/cloudflare/tokens:
+    get:
+      tags:
+        - DBPanel
+        - Cloudflare Edge
+      summary: List Encrypted Scoped Cloudflare Bearer Token Metadata (Zero Raw Tokens)
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Token metadata retrieved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '403':
+          description: Forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+    post:
+      tags:
+        - DBPanel
+        - Cloudflare Edge
+      summary: Store Encrypted Scoped Cloudflare Bearer Token (Rejects Global API Keys)
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      responses:
+        '201':
+          description: Scoped Cloudflare token encrypted and stored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '403':
+          description: Cross-tenant access denied.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '409':
+          description: Duplicate token name for tenant.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '422':
+          description: Invalid scope, Global API Key rejected, invalid IP CIDR, or expired timestamp.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/edge/cloudflare/tokens/{id}/verify:
+    post:
+      tags:
+        - DBPanel
+        - Cloudflare Edge
+      summary: Verify Scoped Cloudflare Token Live Against /user/tokens/verify (In-Memory Decrypt)
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Token verification result returned (zero raw token material).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '403':
+          description: Cross-tenant access denied.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '404':
+          description: Token not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '422':
+          description: Token revoked, expired, or rejected by Cloudflare API.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '502':
+          description: Cloudflare upstream API error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/edge/cloudflare/tokens/{id}/rotate:
+    post:
+      tags:
+        - DBPanel
+        - Cloudflare Edge
+      summary: Rotate Encrypted Scoped Cloudflare Bearer Token
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Token rotated and key_version incremented.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '403':
+          description: Cross-tenant access denied.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '404':
+          description: Token not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '422':
+          description: Invalid replacement token or revoked record.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/edge/cloudflare/tokens/{id}:
+    delete:
+      tags:
+        - DBPanel
+        - Cloudflare Edge
+      summary: Revoke Cloudflare Token and Wipe Stored Ciphertext
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Token revoked and ciphertext wiped.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '403':
+          description: Cross-tenant access denied.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '404':
+          description: Token not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'

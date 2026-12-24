@@ -2316,3 +2316,59 @@ $router->get('/api/v1/panel/ssl', function (Request $req) use ($getDomainSslCont
 $router->post('/api/v1/panel/ssl/issue', function (Request $req) use ($getDomainSslController) {
     return $getDomainSslController()->issueSsl($req);
 }, [], 'api.panel.ssl.issue');
+
+// ── DBPanel Cloudflare v4 Scoped Bearer Token Vault API (DBPANEL-15) ─────────
+$getCloudflareTokenController = function () use ($app): \Nexus\Panel\Edge\Cloudflare\CloudflareTokenController {
+    /** @var Database $db */
+    $db = $app->getContainer()->make(Database::class);
+    $session = new \Nexus\Security\Session($db);
+    $hasher = new \Nexus\Crypto\Hasher();
+    $auth = new \Nexus\Auth\Auth($session, $hasher, $db);
+    $csrf = new \Nexus\Security\Csrf((string)\Nexus\Core\Env::get('APP_KEY', ''));
+
+    $basePath = $app->getBasePath();
+    $panelConfigFile = $basePath . '/config/panel.php';
+    $panelConfig = is_file($panelConfigFile) ? (require $panelConfigFile) : [];
+    if (!is_array($panelConfig)) {
+        $panelConfig = [];
+    }
+
+    $panelDb = new \Nexus\Panel\PanelDatabase(
+        is_array($panelConfig['database'] ?? null) ? $panelConfig['database'] : null
+    );
+    $audit = new \Nexus\Panel\AuditLedger($panelDb);
+    $vault = new \Nexus\Panel\SecretsVault($panelDb, null, $audit);
+    $cfVault = new \Nexus\Panel\Edge\Cloudflare\CloudflareTokenVault($vault);
+    $contextMgr = new \Nexus\Panel\ContextManager($panelDb, $audit);
+    $jwtService = new \Nexus\Panel\PanelJwtService();
+
+    return new \Nexus\Panel\Edge\Cloudflare\CloudflareTokenController(
+        $auth,
+        $cfVault,
+        $contextMgr,
+        $audit,
+        $jwtService,
+        $csrf,
+        $session
+    );
+};
+
+$router->get('/api/v1/edge/cloudflare/tokens', function (Request $req) use ($getCloudflareTokenController) {
+    return $getCloudflareTokenController()->index($req);
+}, [], 'api.edge.cloudflare.tokens.index');
+
+$router->post('/api/v1/edge/cloudflare/tokens', function (Request $req) use ($getCloudflareTokenController) {
+    return $getCloudflareTokenController()->store($req);
+}, [], 'api.edge.cloudflare.tokens.store');
+
+$router->post('/api/v1/edge/cloudflare/tokens/{id}/verify', function (Request $req, string $id) use ($getCloudflareTokenController) {
+    return $getCloudflareTokenController()->verify($req, $id);
+}, [], 'api.edge.cloudflare.tokens.verify');
+
+$router->post('/api/v1/edge/cloudflare/tokens/{id}/rotate', function (Request $req, string $id) use ($getCloudflareTokenController) {
+    return $getCloudflareTokenController()->rotate($req, $id);
+}, [], 'api.edge.cloudflare.tokens.rotate');
+
+$router->delete('/api/v1/edge/cloudflare/tokens/{id}', function (Request $req, string $id) use ($getCloudflareTokenController) {
+    return $getCloudflareTokenController()->revoke($req, $id);
+}, [], 'api.edge.cloudflare.tokens.revoke');

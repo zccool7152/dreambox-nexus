@@ -20,7 +20,7 @@ class SecretsVault
 {
     public const COLLECTION = 'panel_secrets_vault';
     public const ALLOWED_PROVIDERS = ['cloudflare', 'proxmox', 's3', 'b2', 'git', 'smtp', 'custom'];
-    public const BLOCKED_SCOPES = ['global_api_key', 'global', 'x-auth-key', 'x_auth_key'];
+    public const BLOCKED_SCOPES = ['global_api_key', 'global', 'x-auth-key', 'x_auth_key', 'x-auth-email', 'x_auth_email', '*'];
 
     private ?PanelDatabase $panelDb;
     private Crypto $crypto;
@@ -257,6 +257,17 @@ class SecretsVault
         }
 
         return $plaintext;
+    }
+
+    /**
+     * Fetch public metadata for a single secret by ID (never includes ciphertext or raw value).
+     *
+     * @return array<string, mixed>|null
+     */
+    public function findPublicById(string $id): ?array
+    {
+        $raw = $this->findRawById($id);
+        return $raw !== null ? self::toPublicArray($raw) : null;
     }
 
     /**
