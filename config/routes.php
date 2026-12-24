@@ -2084,3 +2084,31 @@ $router->get('/api/v1/pm/analytics/heatmap', function (Request $req) use ($getHe
 $router->get('/api/v1/account/activity/heatmap', function (Request $req) use ($getHeatmapController) {
     return $getHeatmapController()->accountHeatmap($req);
 }, [], 'api.account.activity.heatmap');
+
+// ── DBPanel Tier 0 Baseline API (DBPANEL-7) ──────────────────────────────────
+$getPanelController = function () use ($app): \Nexus\Panel\PanelController {
+    /** @var Database $db */
+    $db = $app->getContainer()->make(Database::class);
+    $session = new \Nexus\Security\Session($db);
+    $hasher = new \Nexus\Crypto\Hasher();
+    $auth = new \Nexus\Auth\Auth($session, $hasher, $db);
+    $roleMgr = new \Nexus\Auth\Rbac\RoleManager($db);
+
+    $basePath = $app->getBasePath();
+    $panelConfigFile = $basePath . '/config/panel.php';
+    $panelConfig = is_file($panelConfigFile) ? (require $panelConfigFile) : [];
+    if (!is_array($panelConfig)) {
+        $panelConfig = [];
+    }
+
+    $panelDb = new \Nexus\Panel\PanelDatabase(
+        is_array($panelConfig['database'] ?? null) ? $panelConfig['database'] : null
+    );
+    $checker = new \Nexus\Panel\PanelEnvironmentChecker($basePath, $panelDb, $panelConfig);
+
+    return new \Nexus\Panel\PanelController($auth, $roleMgr, $panelDb, $checker, $panelConfig);
+};
+
+$router->get('/api/v1/panel/health', function (Request $req) use ($getPanelController) {
+    return $getPanelController()->health($req);
+}, [], 'api.panel.health');

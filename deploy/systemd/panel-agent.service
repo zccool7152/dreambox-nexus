@@ -1,0 +1,25 @@
+# DBPanel Tier 2 Allowlisted Broker Daemon (panel-agent) — Systemd Template
+# Activated in Sprint 2 (DBPANEL-11). Listens solely on /run/panel/agent.sock (0660 root:panel-sys).
+[Unit]
+Description=DBPanel Tier 2 Allowlisted JSON-RPC Broker Daemon (panel-agent)
+After=network.target
+
+[Service]
+Type=simple
+User=root
+Group=panel-sys
+RuntimeDirectory=panel
+RuntimeDirectoryMode=0750
+WorkingDirectory=/var/www/dreambox-nexus
+
+# Strict isolation while retaining targeted broker socket setup
+PrivateTmp=true
+ProtectHome=read-only
+RestrictAddressFamilies=AF_UNIX
+
+ExecStart=/usr/bin/php /var/www/dreambox-nexus/bin/panel-agent --socket=/run/panel/agent.sock
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

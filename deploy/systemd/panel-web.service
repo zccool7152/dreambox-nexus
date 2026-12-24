@@ -1,0 +1,35 @@
+# DBPanel Tier 0 Web Plane (panel-web) — Hardened Non-Root Systemd Template
+# Zero sudo access, zero Linux capabilities, strict filesystem isolation.
+[Unit]
+Description=DBPanel Tier 0 Web Plane (Nexus Framework)
+After=network.target mongod.service
+Wants=mongod.service
+
+[Service]
+Type=simple
+User=panel-sys
+Group=panel-sys
+WorkingDirectory=/var/www/dreambox-nexus
+Environment=APP_ENV=production
+
+# Hardened privilege & filesystem containment (Tier 0)
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+ReadWritePaths=/var/www/dreambox-nexus/storage/app/private/panel
+
+ExecStart=/usr/bin/php -S 127.0.0.1:8088 -t /var/www/dreambox-nexus/public
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

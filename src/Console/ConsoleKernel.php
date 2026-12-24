@@ -39,6 +39,7 @@ class ConsoleKernel
             'db:seed' => $this->handleSeed($arg1),
             'compliance:verify' => $this->handleComplianceVerify(),
             'server:audit' => $this->handleServerAudit(),
+            'panel:env-check' => $this->handlePanelEnvCheck($argv),
             'queue:work' => $this->handleQueueWork($argv),
             'schedule:run' => $this->handleScheduleRun(),
             'routes:list' => $this->handleRoutesList(),
@@ -525,6 +526,49 @@ class ConsoleKernel
         return 0;
     }
 
+    private function handlePanelEnvCheck(array $argv): int
+    {
+        $skipDb = in_array('--skip-db', $argv, true);
+        $ensureStorage = in_array('--ensure-storage', $argv, true);
+
+        echo "\033[1;36m════════════════════════════════════════════════════════════════\033[0m\n";
+        echo "\033[1;36m  DBPANEL TIER 0 ENVIRONMENT & PRIVILEGE CHECK                  \033[0m\n";
+        echo "\033[1;36m════════════════════════════════════════════════════════════════\033[0m\n\n";
+
+        $configFile = $this->basePath . '/config/panel.php';
+        $panelConfig = is_file($configFile) ? (require $configFile) : [];
+        if (!is_array($panelConfig)) {
+            $panelConfig = [];
+        }
+
+        $panelDb = new \Nexus\Panel\PanelDatabase(
+            is_array($panelConfig['database'] ?? null) ? $panelConfig['database'] : null
+        );
+        $checker = new \Nexus\Panel\PanelEnvironmentChecker($this->basePath, $panelDb, $panelConfig);
+        $report = $checker->runChecks(!$skipDb, $ensureStorage);
+
+        foreach ($report['checks'] as $check) {
+            if ($check['passed']) {
+                $badge = $check['severity'] === 'info' ? "\033[0;36m[INFO]\033[0m" : "\033[0;32m[PASS]\033[0m";
+            } elseif ($check['severity'] === 'warning') {
+                $badge = "\033[0;33m[WARN]\033[0m";
+            } else {
+                $badge = "\033[0;31m[FAIL]\033[0m";
+            }
+            echo "{$badge} {$check['name']}\n";
+            echo "       └─ \033[0;90m{$check['details']}\033[0m\n";
+        }
+
+        echo "\n";
+        if ($report['ok']) {
+            echo "\033[1;32m✔ DBPanel Tier 0 environment check passed.\033[0m\n";
+            return 0;
+        }
+
+        echo "\033[1;31m✘ DBPanel Tier 0 environment check failed.\033[0m\n";
+        return 1;
+    }
+
     private function handleMakeMigration(string $name): int
     {
         if (trim($name) === '') {
@@ -556,6 +600,7 @@ class ConsoleKernel
         echo "  \033[0;32mdb:seed\033[0m                 Run database seeders\n";
         echo "  \033[0;32mcompliance:verify\033[0m       Execute 10-point regulatory audit (PCI/HIPAA/NIST/GDPR)\n";
         echo "  \033[0;32mserver:audit\033[0m            Execute 6-domain host & server security posture audit\n";
+        echo "  \033[0;32mpanel:env-check\033[0m         Verify DBPanel Tier 0 runtime, perms & dbpanel DB (--skip-db, --ensure-storage)\n";
         echo "  \033[0;32mqueue:work\033[0m              Start background queue worker daemon\n";
         echo "  \033[0;32mschedule:run\033[0m            Run scheduled recurring tasks\n";
         echo "  \033[0;32mroutes:list\033[0m             Display registered route directory and middleware map\n";
