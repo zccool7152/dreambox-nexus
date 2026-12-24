@@ -22,6 +22,7 @@ class Scheduler
         'php bin/nexus cache:clear' => ['nexus', 'cache:clear'],
         'php bin/nexus compliance:verify' => ['nexus', 'compliance:verify'],
         'php bin/nexus mail:prune-jails' => ['nexus', 'mail:prune-jails'],
+        'php bin/nexus mail:sync-external' => ['nexus', 'mail:sync-external'],
         'php bin/nexus pm:snapshot-sprints' => ['nexus', 'pm:snapshot-sprints'],
         'php bin/nexus migrate' => ['nexus', 'migrate'],
         'php bin/nexus migrate:rollback' => ['nexus', 'migrate:rollback'],
@@ -30,6 +31,7 @@ class Scheduler
         'cache:clear' => ['nexus', 'cache:clear'],
         'compliance:verify' => ['nexus', 'compliance:verify'],
         'mail:prune-jails' => ['nexus', 'mail:prune-jails'],
+        'mail:sync-external' => ['nexus', 'mail:sync-external'],
         'pm:snapshot-sprints' => ['nexus', 'pm:snapshot-sprints'],
         'migrate' => ['nexus', 'migrate'],
         'migrate:rollback' => ['nexus', 'migrate:rollback'],
@@ -53,6 +55,7 @@ class Scheduler
     {
         $scheduler->command('php bin/nexus cache:clear', 'Prune Temporary Files')->daily();
         $scheduler->command('php bin/nexus mail:prune-jails', 'Prune Expired Webmail Jails')->hourly();
+        $scheduler->command('php bin/nexus mail:sync-external', 'Auto-Sync External Mail Accounts')->everyMinute();
         $scheduler->command('php bin/nexus compliance:verify', 'Compliance Audit')->weekly();
         return $scheduler;
     }

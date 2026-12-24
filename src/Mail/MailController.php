@@ -30,6 +30,8 @@ use RuntimeException;
  */
 class MailController
 {
+    public const VALID_EXTERNAL_SYNC_INTERVALS = [0, 30, 60, 300, 600, 1800, 3600, 86400];
+
     private const ALLOWED_MAIL_PORTS = [25, 465, 587, 110, 143, 993, 995];
 
     private Auth $auth;
@@ -134,6 +136,7 @@ class MailController
             'domainSettings' => $domainSettings,
             'allMailboxes' => $allMailboxes,
             'senderAddresses' => $senderAddresses,
+            'externalSyncInterval' => (int)($mailbox['settings']['external_sync_interval_seconds'] ?? 0),
         ];
     }
 
@@ -1434,6 +1437,115 @@ class MailController
         ], $status, $message);
     }
 
+    /**
+     * Reusable single-account sync used by HTTP syncAccount, syncAllAccounts, and CLI mail:sync-external.
+     *
+     * @return array{account_id: string, account_name: string, synced_count: int, fetched_count: int, last_synced_at: string}
+     */
+    public function syncSingleAccountForUser(array $user, array $mailbox, array $account): array
+    {
+        $id = (string)$account['id'];
+        $this->validateExternalPort((int)($account['incoming_port'] ?? 993), $user, 'Incoming mail');
+        $incomingPinnedIp = $this->validateExternalHost((string)$account['incoming_host'], $user);
+
+        $syncedCount = 0;
+        $fetchedCount = 0;
+        $incomingProto = strtolower((string)($account['incoming_protocol'] ?? 'imap'));
+        $allowSelfSigned = !empty($account['allow_self_signed']);
+
+        if ($incomingProto === 'pop3') {
+            $client = new Pop3Client(
+                (string)$account['incoming_host'],
+                (int)$account['incoming_port'],
+                (string)$account['incoming_encryption'],
+                (string)$account['incoming_username'],
+                (string)$account['incoming_password'],
+                4.0,
+                $allowSelfSigned,
+                $incomingPinnedIp
+            );
+            $client->connect();
+            $msgIds = $client->listMessages();
+            $recentIds = array_slice($msgIds, -15);
+            foreach ($recentIds as $num) {
+                $msg = $client->retrieveMessage($num);
+                if ($msg === null) {
+                    continue;
+                }
+                $fetchedCount++;
+                if ($this->ingestExternalMessage($user, $mailbox, $account, $msg)) {
+                    $syncedCount++;
+                }
+            }
+            $client->disconnect();
+        } else {
+            $client = new ImapClient(
+                (string)$account['incoming_host'],
+                (int)$account['incoming_port'],
+                (string)$account['incoming_encryption'],
+                (string)$account['incoming_username'],
+                (string)$account['incoming_password'],
+                4.0,
+                $allowSelfSigned,
+                $incomingPinnedIp
+            );
+            if (function_exists('set_time_limit')) {
+                @set_time_limit(120);
+            }
+            $syncStart = microtime(true);
+
+            $client->connect();
+            $client->selectMailbox('INBOX');
+            $unseenIds = $client->search('UNSEEN');
+
+            $needsExtUpgrade = false;
+            foreach ($this->mailRepo->getMessages((string)$user['id'], 'inbox', '') as $existingMsg) {
+                if (!empty($existingMsg['is_external']) && (string)($existingMsg['account_id'] ?? '') === $id && (int)($existingMsg['ext_v'] ?? 0) < 4) {
+                    $needsExtUpgrade = true;
+                    break;
+                }
+            }
+
+            if (empty($unseenIds)) {
+                $allIds = $client->search('ALL');
+                $unseenIds = array_slice($allIds, -15);
+            } elseif ($needsExtUpgrade) {
+                $allIds = $client->search('ALL');
+                $recentAll = array_slice($allIds, -25);
+                $recentUnseen = array_slice($unseenIds, -15);
+                $unseenIds = array_values(array_unique(array_merge($recentAll, $recentUnseen)));
+            } else {
+                $unseenIds = array_slice($unseenIds, -15);
+            }
+            rsort($unseenIds, SORT_NUMERIC);
+            foreach ($unseenIds as $num) {
+                if (microtime(true) - $syncStart > 50.0 && $syncedCount > 0) {
+                    break;
+                }
+                $msg = $client->fetchMessage($num);
+                if ($msg === null) {
+                    continue;
+                }
+                $fetchedCount++;
+                if ($this->ingestExternalMessage($user, $mailbox, $account, $msg)) {
+                    $syncedCount++;
+                }
+            }
+            $client->disconnect();
+        }
+
+        $syncedAt = gmdate('Y-m-d H:i:s');
+        $this->mailRepo->updateAccountSyncTime((string)$user['id'], $id, $syncedAt);
+
+        return [
+            'account_id' => $id,
+            'account_name' => (string)$account['name'],
+            'synced_count' => $syncedCount,
+            'fetched_count' => $fetchedCount,
+            'last_synced_at' => $syncedAt,
+        ];
+    }
+
     public function syncAccount(Request $request, string $id): Response
     {
         $gate = $this->authorizeMail($request);
@@ -1460,120 +1572,27 @@ class MailController
         }
 
         try {
-            $this->validateExternalPort((int)($account['incoming_port'] ?? 993), $user, 'Incoming mail');
-            $incomingPinnedIp = $this->validateExternalHost((string)$account['incoming_host'], $user);
-        } catch (InvalidArgumentException $e) {
-            return Response::error($e->getMessage(), 422, 'SSRF_BLOCKED');
-        }
-
-        $syncedCount = 0;
-        $fetchedCount = 0;
-        $incomingProto = strtolower((string)($account['incoming_protocol'] ?? 'imap'));
-        $allowSelfSigned = !empty($account['allow_self_signed']);
-
-        try {
-            if ($incomingProto === 'pop3') {
-                $client = new Pop3Client(
-                    (string)$account['incoming_host'],
-                    (int)$account['incoming_port'],
-                    (string)$account['incoming_encryption'],
-                    (string)$account['incoming_username'],
-                    (string)$account['incoming_password'],
-                    4.0,
-                    $allowSelfSigned,
-                    $incomingPinnedIp
-                );
-                $client->connect();
-                $msgIds = $client->listMessages();
-                $recentIds = array_slice($msgIds, -15);
-                foreach ($recentIds as $num) {
-                    $msg = $client->retrieveMessage($num);
-                    if ($msg === null) {
-                        continue;
-                    }
-                    $fetchedCount++;
-                    if ($this->ingestExternalMessage($user, $mailbox, $account, $msg)) {
-                        $syncedCount++;
-                    }
-                }
-                $client->disconnect();
-            } else {
-                $client = new ImapClient(
-                    (string)$account['incoming_host'],
-                    (int)$account['incoming_port'],
-                    (string)$account['incoming_encryption'],
-                    (string)$account['incoming_username'],
-                    (string)$account['incoming_password'],
-                    4.0,
-                    $allowSelfSigned,
-                    $incomingPinnedIp
-                );
-                if (function_exists('set_time_limit')) {
-                    @set_time_limit(120);
-                }
-                $syncStart = microtime(true);
-
-                $client->connect();
-                $client->selectMailbox('INBOX');
-                $unseenIds = $client->search('UNSEEN');
-
-                $needsExtUpgrade = false;
-                foreach ($this->mailRepo->getMessages((string)$user['id'], 'inbox', '') as $existingMsg) {
-                    if (!empty($existingMsg['is_external']) && (string)($existingMsg['account_id'] ?? '') === $id && (int)($existingMsg['ext_v'] ?? 0) < 4) {
-                        $needsExtUpgrade = true;
-                        break;
-                    }
-                }
-
-                if (empty($unseenIds)) {
-                    $allIds = $client->search('ALL');
-                    $unseenIds = array_slice($allIds, -15);
-                } elseif ($needsExtUpgrade) {
-                    $allIds = $client->search('ALL');
-                    $recentAll = array_slice($allIds, -25);
-                    $recentUnseen = array_slice($unseenIds, -15);
-                    $unseenIds = array_values(array_unique(array_merge($recentAll, $recentUnseen)));
-                } else {
-                    $unseenIds = array_slice($unseenIds, -15);
-                }
-                // Process newest messages first cleanly within HTTP execution budget
-                rsort($unseenIds, SORT_NUMERIC);
-                foreach ($unseenIds as $num) {
-                    if (microtime(true) - $syncStart > 50.0 && $syncedCount > 0) {
-                        break;
-                    }
-                    $msg = $client->fetchMessage($num);
-                    $msg = $client->fetchMessage($num);
-                    if ($msg === null) {
-                        continue;
-                    }
-                    $fetchedCount++;
-                    if ($this->ingestExternalMessage($user, $mailbox, $account, $msg)) {
-                        $syncedCount++;
-                    }
-                }
-                $client->disconnect();
-            }
-
-            $this->mailRepo->updateAccountSyncTime((string)$user['id'], $id);
+            $res = $this->syncSingleAccountForUser($user, $mailbox, $account);
             $this->audit($request, (string)$user['id'], 'EXTERNAL_MAIL_SYNCED', 'mail_accounts', $id, null, [
                 'account' => $account['name'],
-                'synced_count' => $syncedCount,
-                'fetched_count' => $fetchedCount,
+                'synced_count' => $res['synced_count'],
+                'fetched_count' => $res['fetched_count'],
             ]);
 
             if ($request->wantsJson()) {
                 return Response::json([
                     'account_id' => $id,
-                    'synced_count' => $syncedCount,
-                    'fetched_count' => $fetchedCount,
-                ], 200, "Synchronized {$syncedCount} new messages from {$account['name']}.");
+                    'synced_count' => $res['synced_count'],
+                    'fetched_count' => $res['fetched_count'],
+                ], 200, "Synchronized {$res['synced_count']} new messages from {$account['name']}.");
             }
 
             if ($this->session !== null) {
-                $this->session->flash('mail_success', "Synchronized {$syncedCount} new messages from {$account['name']}.");
+                $this->session->flash('mail_success', "Synchronized {$res['synced_count']} new messages from {$account['name']}.");
             }
             return Response::redirect(Request::getAppBase() . '/mail/');
+        } catch (InvalidArgumentException $e) {
+            return Response::error($e->getMessage(), 422, 'SSRF_BLOCKED');
         } catch (\Throwable $e) {
             if ($request->wantsJson()) {
                 return Response::error('Mail sync failed: ' . $e->getMessage(), 422, 'SYNC_FAILED');
@@ -1583,6 +1602,66 @@ class MailController
             }
             return Response::redirect(Request::getAppBase() . '/mail/');
         }
+    }
+
+    public function syncAllAccounts(Request $request): Response
+    {
+        $gate = $this->authorizeMail($request);
+        if ($gate['response'] !== null) {
+            return $gate['response'];
+        }
+        $user = $gate['user'];
+
+        if ($csrfErr = $this->verifyCsrf($request)) {
+            return $csrfErr;
+        }
+
+        $uid = (string)$user['id'];
+        $mailbox = $this->mailRepo->getMailboxForUser($uid);
+        if ($mailbox === null) {
+            return Response::error('Primary Nexus mailbox required to ingest external mail.', 422, 'MAILBOX_REQUIRED');
+        }
+
+        $accounts = $this->mailRepo->getAccounts($uid);
+        $results = [];
+        $syncedTotal = 0;
+
+        foreach ($accounts as $accSummary) {
+            $accId = (string)($accSummary['id'] ?? '');
+            if ($accId === '') {
+                continue;
+            }
+            $fullAcc = $this->mailRepo->getAccountById($uid, $accId, true);
+            if ($fullAcc === null) {
+                continue;
+            }
+            try {
+                $res = $this->syncSingleAccountForUser($user, $mailbox, $fullAcc);
+                $syncedTotal += $res['synced_count'];
+                $results[] = array_merge($res, ['status' => 'ok']);
+            } catch (\Throwable $e) {
+                $results[] = [
+                    'account_id' => $accId,
+                    'account_name' => (string)($fullAcc['name'] ?? ''),
+                    'status' => 'error',
+                    'error' => $e->getMessage(),
+                ];
+            }
+        }
+
+        if ($syncedTotal > 0) {
+            $this->audit($request, $uid, 'EXTERNAL_MAIL_AUTO_SYNCED', 'mail_accounts', 'all', null, [
+                'accounts_checked' => count($results),
+                'synced_total' => $syncedTotal,
+            ]);
+        }
+
+        return Response::json([
+            'synced_total' => $syncedTotal,
+            'accounts_checked' => count($results),
+            'results' => $results,
+            'synced_at' => gmdate('Y-m-d H:i:s'),
+        ], 200, "Checked " . count($results) . " account(s); {$syncedTotal} new message(s) synced.");
     }
 
     private function ingestExternalMessage(array $user, array $mailbox, array $account, array $msg): bool
@@ -1795,29 +1874,49 @@ class MailController
             return Response::error('Please claim your Nexus email address first.', 422, 'MAILBOX_REQUIRED');
         }
 
-        $defaultFrom = strtolower(trim($request->getString('default_from_address', (string)$mailbox['default_from_address'])));
-        $signature = trim($request->getString('signature', ''));
+        $body = $request->all();
+        $updates = [];
 
-        $allowed = array_filter([
-            strtolower((string)($mailbox['address'] ?? '')),
-            strtolower((string)($mailbox['internal_address'] ?? '')),
-            strtolower((string)($mailbox['domain_address'] ?? '')),
-        ]);
-        foreach ($this->workspaceRepo->getAliasesForUser($uid) as $a) {
-            if (!empty($a['is_active'])) {
-                $allowed[] = strtolower((string)$a['address']);
+        if (array_key_exists('default_from_address', $body)) {
+            $defaultFrom = strtolower(trim((string)$body['default_from_address']));
+            $allowed = array_filter([
+                strtolower((string)($mailbox['address'] ?? '')),
+                strtolower((string)($mailbox['internal_address'] ?? '')),
+                strtolower((string)($mailbox['domain_address'] ?? '')),
+            ]);
+            foreach ($this->workspaceRepo->getAliasesForUser($uid) as $a) {
+                if (!empty($a['is_active'])) {
+                    $allowed[] = strtolower((string)$a['address']);
+                }
             }
-        }
-        if ($defaultFrom !== '' && !in_array($defaultFrom, $allowed, true)) {
-            return Response::error('Selected default From address is not owned by your mailbox.', 422, 'INVALID_FROM');
+            if ($defaultFrom !== '' && !in_array($defaultFrom, $allowed, true)) {
+                return Response::error('Selected default From address is not owned by your mailbox.', 422, 'INVALID_FROM');
+            }
+            $updates['default_from_address'] = $defaultFrom !== '' ? $defaultFrom : $mailbox['address'];
         }
 
-        $updated = $this->mailRepo->updateMailboxSettings($uid, [
-            'default_from_address' => $defaultFrom !== '' ? $defaultFrom : $mailbox['address'],
-            'signature' => mb_substr($signature, 0, 2000),
-        ]);
+        if (array_key_exists('signature', $body)) {
+            $updates['signature'] = mb_substr(trim((string)$body['signature']), 0, 2000);
+        }
+
+        if (array_key_exists('external_sync_interval_seconds', $body)) {
+            $interval = (int)$body['external_sync_interval_seconds'];
+            if (!in_array($interval, self::VALID_EXTERNAL_SYNC_INTERVALS, true)) {
+                return Response::error(
+                    'Invalid auto-refresh interval. Allowed: Off, 30s, 1m, 5m, 10m, 30m, 1h, or 24h.',
+                    422,
+                    'INVALID_SYNC_INTERVAL'
+                );
+            }
+            $settings = is_array($mailbox['settings'] ?? null) ? $mailbox['settings'] : [];
+            $settings['external_sync_interval_seconds'] = $interval;
+            $updates['settings'] = $settings;
+        }
+
+        $updated = !empty($updates) ? $this->mailRepo->updateMailboxSettings($uid, $updates) : $mailbox;
         $this->audit($request, $uid, 'MAIL_SETTINGS_UPDATED', 'mailboxes', $mailbox['id'], null, [
             'default_from_address' => $updated['default_from_address'] ?? '',
+            'external_sync_interval_seconds' => (int)($updated['settings']['external_sync_interval_seconds'] ?? 0),
         ]);
         return Response::json(['mailbox' => $updated], 200, 'Mail settings saved.');
     }

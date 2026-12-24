@@ -45,6 +45,7 @@ class ConsoleKernel
             'cache:clear' => $this->handleCacheClear(),
             'mail:prune-jails' => $this->handlePruneJails(),
             'mail:ingest' => $this->handleMailIngest($arg1),
+            'mail:sync-external' => $this->handleMailSyncExternal(),
             'pm:snapshot-sprints' => $this->handlePmSnapshotSprints(),
             'pm:run-recurring' => $this->handlePmRunRecurring(),
             'pm:reap-leases' => $this->handlePmReapLeases(),
@@ -269,6 +270,75 @@ class ConsoleKernel
         return 67; // EX_NOUSER: Postfix pipe(8) emits RFC 5321 550 User unknown
     }
 
+    private function handleMailSyncExternal(): int
+    {
+        /** @var Database $db */
+        $db = $this->container->make(Database::class);
+        $mailDir = $this->basePath . '/storage/app/private/mail';
+        $mailRepo = new \Nexus\Mail\MailRepository($db, $mailDir);
+        $hasher = new \Nexus\Crypto\Hasher();
+        $session = new \Nexus\Security\Session($db);
+        $userRepo = new \Nexus\Auth\UserRepository($db, $hasher);
+        $roleMgr = new \Nexus\Auth\Rbac\RoleManager($db);
+        $auth = new \Nexus\Auth\Auth($session, $hasher, $db);
+        $view = new \Nexus\View\View($this->basePath . '/resources/views');
+        $csrf = new \Nexus\Security\Csrf((string)\Nexus\Core\Env::get('APP_KEY', ''));
+        $controller = new \Nexus\Mail\MailController(
+            $auth,
+            $userRepo,
+            $roleMgr,
+            $mailRepo,
+            new \Nexus\Mail\MailScanner(),
+            new \Nexus\Mail\MailJail(),
+            $db,
+            $view,
+            $csrf,
+            $session
+        );
+
+        $now = time();
+        $syncedTotal = 0;
+        $accountsChecked = 0;
+
+        foreach ($mailRepo->getAllMailboxes() as $mb) {
+            $interval = (int)($mb['settings']['external_sync_interval_seconds'] ?? 0);
+            if ($interval <= 0) {
+                continue;
+            }
+            $uid = (string)($mb['user_id'] ?? '');
+            if ($uid === '') {
+                continue;
+            }
+            $user = $userRepo->findById($uid);
+            if ($user === null || !$roleMgr->userHasPermission($user, 'mail.access')) {
+                continue;
+            }
+            $effectiveCadence = max(60, $interval);
+            foreach ($mailRepo->getAccounts($uid) as $accSummary) {
+                $lastRaw = (string)($accSummary['last_synced_at'] ?? '');
+                $lastTs = $lastRaw !== '' ? (strtotime($lastRaw . ' UTC') ?: 0) : 0;
+                if ($lastTs > 0 && ($now - $lastTs) < $effectiveCadence) {
+                    continue;
+                }
+                $accId = (string)($accSummary['id'] ?? '');
+                $fullAcc = $accId !== '' ? $mailRepo->getAccountById($uid, $accId, true) : null;
+                if ($fullAcc === null) {
+                    continue;
+                }
+                $accountsChecked++;
+                try {
+                    $res = $controller->syncSingleAccountForUser($user, $mb, $fullAcc);
+                    $syncedTotal += (int)$res['synced_count'];
+                } catch (\Throwable $e) {
+                    echo "\033[0;33m!\033[0m Account {$accId} sync failed: {$e->getMessage()}\n";
+                }
+            }
+        }
+
+        echo "\033[0;32m✔\033[0m Synced {$syncedTotal} new message(s) across {$accountsChecked} due external account(s).\n";
+        return 0;
+    }
+
     private function handlePmSnapshotSprints(): int
     {
         /** @var Database $db */
@@ -491,6 +561,7 @@ class ConsoleKernel
         echo "  \033[0;32mroutes:list\033[0m             Display registered route directory and middleware map\n";
         echo "  \033[0;32mcache:clear\033[0m             Flush application cache store\n";
         echo "  \033[0;32mmail:ingest [addr]\033[0m      Ingest raw RFC 5322 email from STDIN (direct/alias/catch-all)\n";
+        echo "  \033[0;32mmail:sync-external\033[0m      Auto-sync due external mail accounts per user schedule\n";
         echo "  \033[0;32mpm:snapshot-sprints\033[0m     Capture daily burndown snapshots for active sprints\n";
         echo "  \033[0;32mpm:run-recurring\033[0m        Spawn due recurring PM tasks across active projects\n";
         echo "  \033[0;32mpm:reap-leases\033[0m          Release expired AI agent task leases\n";

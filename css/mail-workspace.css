@@ -382,3 +382,32 @@
         white-space: nowrap;
     }
 }
+
+.nx-autosync-status {
+    margin-top: 0.45rem;
+    padding: 0.4rem 0.65rem;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--card2);
+    color: var(--mu);
+    font: 600 0.71rem/1.3 var(--mono);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+}
+
+.nx-autosync-status[hidden] {
+    display: none !important;
+}
+
+.nx-autosync-refresh-btn {
+    border: none;
+    border-radius: 999px;
+    padding: 0.16rem 0.5rem;
+    background: var(--pri);
+    color: #fff;
+    font: 700 0.66rem/1.2 var(--font);
+    cursor: pointer;
+}

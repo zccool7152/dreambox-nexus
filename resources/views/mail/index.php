@@ -259,6 +259,7 @@
                     <button type="button" class="nx-mail-settings-launch-btn" id="btnOpenMailSettings" data-open-mail-settings="general">
                         <span>⚙ Mail Settings</span>
                     </button>
+                    <div id="nxAutoSyncStatus" class="nx-autosync-status" hidden></div>
 
                     <div class="nx-mail-security-card">
                         <div class="nx-mail-sec-title">Zero-Trust Containment</div>
@@ -800,6 +801,7 @@
 
             <!-- Unified Tabbed Mail Settings Hub Modal -->
             <?php
+                $wsExtSyncInterval = (int)($externalSyncInterval ?? ($mailbox['settings']['external_sync_interval_seconds'] ?? 0));
                 $wsJsonPayload = [
                     'tags' => array_values($wsTags),
                     'folders' => array_values($wsFolders),
@@ -807,6 +809,8 @@
                     'filters' => array_values($wsFilters),
                     'domainSettings' => $wsDomainSettings,
                     'permissions' => $wsPerms,
+                    'externalSyncInterval' => $wsExtSyncInterval,
+                    'externalAccountCount' => count($accounts ?? []),
                 ];
                 $wsJson = json_encode($wsJsonPayload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
                 $wsOwnedDefaultFrom = (string)($mailbox['default_from_address'] ?? ($mailbox['address'] ?? ''));
@@ -1033,6 +1037,39 @@
                                     </div>
                                     <button type="button" class="btn btn-primary btn-sm" id="btnOpenAccountsModal">Manage Accounts</button>
                                 </div>
+
+                                <form id="nxExtAutoSyncForm" class="nx-settings-card mb-3">
+                                    <div class="small fw-bold text-muted mb-2">AUTO-REFRESH SCHEDULE</div>
+                                    <div class="nx-settings-inline-row">
+                                        <div class="nx-settings-inline-grow">
+                                            <label for="nxExtSyncInterval" class="nx-mail-label">Refresh Interval</label>
+                                            <select id="nxExtSyncInterval" class="form-input">
+                                                <?php
+                                                    $syncOptions = [
+                                                        0 => 'Off (Manual only)',
+                                                        30 => 'Every 30 seconds',
+                                                        60 => 'Every 1 minute',
+                                                        300 => 'Every 5 minutes',
+                                                        600 => 'Every 10 minutes',
+                                                        1800 => 'Every 30 minutes',
+                                                        3600 => 'Every 1 hour',
+                                                        86400 => 'Every 24 hours',
+                                                    ];
+                                                ?>
+                                                <?php foreach ($syncOptions as $sec => $label): ?>
+                                                    <option value="<?= $sec ?>" <?= $wsExtSyncInterval === $sec ? 'selected' : '' ?>><?= htmlspecialchars($label) ?></option>
+                                                <?php endforeach; ?>
+                                            </select>
+                                        </div>
+                                        <button type="submit" class="btn btn-primary btn-sm">Save Schedule</button>
+                                        <button type="button" class="btn btn-secondary btn-sm" id="btnSyncAllExternalNow">↻ Sync All Now</button>
+                                    </div>
+                                    <div class="small text-muted mt-2">
+                                        Active webmail tabs refresh automatically at this interval (down to 30 seconds). Background server sync also runs every minute when your browser is closed.
+                                    </div>
+                                    <div id="nxExtSyncFeedback" class="nx-settings-feedback mt-2" hidden></div>
+                                </form>
+
                                 <div class="d-flex flex-column gap-2">
                                     <?php if (empty($accounts)): ?>
                                         <div class="nx-settings-card small text-muted">No external accounts connected yet. Click <strong>Manage Accounts</strong> to add one.</div>

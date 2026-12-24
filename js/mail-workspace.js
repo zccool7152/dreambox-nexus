@@ -616,4 +616,151 @@
         composeFromSel.addEventListener('change', syncComposeFrom);
         syncComposeFrom();
     }
+
+    // 10. External Accounts Auto-Refresh Schedule & Active Tab Polling
+    var extSyncForm = document.getElementById('nxExtAutoSyncForm');
+    var extSyncSelect = document.getElementById('nxExtSyncInterval');
+    var extSyncFb = document.getElementById('nxExtSyncFeedback');
+    var extSyncNowBtn = document.getElementById('btnSyncAllExternalNow');
+    var autoSyncStatus = document.getElementById('nxAutoSyncStatus');
+    var extSyncTimer = null;
+    var isExtSyncing = false;
+    var extSyncOverdue = false;
+
+    function formatSyncInterval(sec) {
+        if (sec === 30) return '30s';
+        if (sec === 60) return '1 min';
+        if (sec === 300) return '5 min';
+        if (sec === 600) return '10 min';
+        if (sec === 1800) return '30 min';
+        if (sec === 3600) return '1 hr';
+        if (sec === 86400) return '24 hr';
+        return 'Off';
+    }
+
+    function anyModalOpen() {
+        return ['composeModal', 'mailSettingsModal', 'accountsModal', 'trustedSendersModal'].some(function (id) {
+            var el = document.getElementById(id);
+            return el && el.classList.contains('show');
+        });
+    }
+
+    function setAutoSyncStatus(text, newCount) {
+        if (!autoSyncStatus) return;
+        clearEl(autoSyncStatus);
+        var label = document.createElement('span');
+        label.textContent = text;
+        autoSyncStatus.appendChild(label);
+        if (newCount && newCount > 0) {
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'nx-autosync-refresh-btn';
+            btn.textContent = 'Refresh (' + newCount + ' new)';
+            btn.addEventListener('click', function () {
+                window.location.reload();
+            });
+            autoSyncStatus.appendChild(btn);
+        }
+        autoSyncStatus.hidden = false;
+    }
+
+    async function runExternalAutoSync(manual) {
+        if (isExtSyncing) return;
+        if (!manual && document.hidden) {
+            extSyncOverdue = true;
+            return;
+        }
+        extSyncOverdue = false;
+        isExtSyncing = true;
+        if (extSyncNowBtn && manual) extSyncNowBtn.disabled = true;
+
+        var interval = Number(wsData.externalSyncInterval || 0);
+        if (interval > 0 || manual) {
+            setAutoSyncStatus('↻ Syncing external accounts…', 0);
+        }
+
+        try {
+            var out = await postAction({ _action: 'sync_all_accounts' });
+            var now = new Date();
+            var hh = String(now.getHours()).padStart(2, '0');
+            var mm = String(now.getMinutes()).padStart(2, '0');
+            if (out.res.ok && out.json && out.json.data) {
+                var synced = Number(out.json.data.synced_total || 0);
+                if (manual) {
+                    setFeedback(extSyncFb, true, out.json.message || 'Sync complete.');
+                }
+                if (synced > 0 && !anyModalOpen()) {
+                    window.location.reload();
+                    return;
+                }
+                var baseLabel = interval > 0 ? ('↻ Auto: ' + formatSyncInterval(interval) + ' · ' + hh + ':' + mm) : ('Synced ' + hh + ':' + mm);
+                setAutoSyncStatus(baseLabel, synced);
+            } else {
+                if (manual) {
+                    setFeedback(extSyncFb, false, (out.json && out.json.message) || 'Sync failed.');
+                }
+                if (interval > 0) {
+                    setAutoSyncStatus('↻ Auto: ' + formatSyncInterval(interval) + ' · Sync error', 0);
+                }
+            }
+        } catch (err) {
+            if (manual) {
+                setFeedback(extSyncFb, false, err.message);
+            }
+        } finally {
+            isExtSyncing = false;
+            if (extSyncNowBtn && manual) extSyncNowBtn.disabled = false;
+        }
+    }
+
+    function startExternalAutoSyncTimer() {
+        if (extSyncTimer) {
+            window.clearInterval(extSyncTimer);
+            extSyncTimer = null;
+        }
+        var interval = Number(wsData.externalSyncInterval || 0);
+        var accountCount = Number(wsData.externalAccountCount || 0);
+        if (interval <= 0 || accountCount <= 0) {
+            if (autoSyncStatus) autoSyncStatus.hidden = true;
+            return;
+        }
+        setAutoSyncStatus('↻ Auto-refresh: ' + formatSyncInterval(interval), 0);
+        extSyncTimer = window.setInterval(function () {
+            runExternalAutoSync(false);
+        }, interval * 1000);
+    }
+
+    if (extSyncForm && extSyncSelect) {
+        extSyncForm.addEventListener('submit', async function (e) {
+            e.preventDefault();
+            var nextVal = Number(extSyncSelect.value || 0);
+            try {
+                var out = await postAction({
+                    _action: 'save_settings',
+                    external_sync_interval_seconds: nextVal
+                });
+                setFeedback(extSyncFb, out.res.ok, out.json.message || (out.res.ok ? 'Auto-refresh schedule saved.' : 'Failed.'));
+                if (out.res.ok) {
+                    wsData.externalSyncInterval = nextVal;
+                    startExternalAutoSyncTimer();
+                }
+            } catch (err) {
+                setFeedback(extSyncFb, false, err.message);
+            }
+        });
+    }
+
+    if (extSyncNowBtn) {
+        extSyncNowBtn.addEventListener('click', function () {
+            runExternalAutoSync(true);
+        });
+    }
+
+    document.addEventListener('visibilitychange', function () {
+        if (!document.hidden && extSyncOverdue && Number(wsData.externalSyncInterval || 0) > 0 && Number(wsData.externalAccountCount || 0) > 0) {
+            runExternalAutoSync(false);
+        }
+    });
+
+    startExternalAutoSyncTimer();
 })();

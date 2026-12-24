@@ -355,6 +355,7 @@ $router->post('/mail', function (Request $req) use ($getMailController) {
         'delete_account' => $getMailController()->deleteAccount($req, $req->getString('account_id')),
         'test_account' => $getMailController()->testAccount($req, $req->getString('account_id')),
         'sync_account' => $getMailController()->syncAccount($req, $req->getString('account_id')),
+        'sync_all_accounts' => $getMailController()->syncAllAccounts($req),
         'list_trusted_senders' => $getMailController()->listTrustedSenders($req),
         'add_trusted_sender' => $getMailController()->addTrustedSender($req),
         'remove_trusted_sender' => $getMailController()->removeTrustedSender($req, $req->getString('rule_id')),
@@ -452,6 +453,10 @@ $router->post('/api/v1/mail/accounts/{id}/test', function (Request $req, string 
 $router->post('/api/v1/mail/accounts/test', function (Request $req) use ($getMailController) {
     return $getMailController()->testAccount($req, null);
 }, [], 'mail.api_accounts_test_adhoc');
+
+$router->post('/api/v1/mail/accounts/sync-all', function (Request $req) use ($getMailController) {
+    return $getMailController()->syncAllAccounts($req);
+}, [], 'mail.api_accounts_sync_all');
 
 $router->post('/api/v1/mail/accounts/{id}/sync', function (Request $req, string $id) use ($getMailController) {
     return $getMailController()->syncAccount($req, $id);

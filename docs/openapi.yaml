@@ -3988,7 +3988,7 @@ paths:
                 $ref: '#/components/schemas/StandardErrorResponse'
     post:
       summary: Update Webmail Preferences
-      description: Updates default From address and email signature for the authenticated mailbox.
+      description: Updates default From address, email signature, and/or external account auto-refresh interval for the authenticated mailbox.
       security:
         - SessionCookie: []
         - CsrfToken: []
@@ -4003,6 +4003,9 @@ paths:
                   type: string
                 signature:
                   type: string
+                external_sync_interval_seconds:
+                  type: integer
+                  enum: [0, 30, 60, 300, 600, 1800, 3600, 86400]
       responses:
         '200':
           description: Settings saved.
@@ -4012,6 +4015,27 @@ paths:
                 $ref: '#/components/schemas/StandardSuccessResponse'
         '422':
           description: Validation error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/mail/accounts/sync-all:
+    post:
+      summary: Synchronize All External Mail Accounts
+      description: Pulls new messages across all connected external SMTP/IMAP/POP3 accounts for the authenticated user with per-account error isolation.
+      security:
+        - SessionCookie: []
+        - CsrfToken: []
+      responses:
+        '200':
+          description: Returns synced_total, accounts_checked, per-account results, and synced_at timestamp.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '422':
+          description: Mailbox required.
           content:
             application/json:
               schema:
