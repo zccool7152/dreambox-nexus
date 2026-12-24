@@ -96,18 +96,33 @@ class MailIngestService
 
         $mailbox = $resolved['mailbox'];
         $ownerId = (string)$mailbox['user_id'];
-        $scan = $this->scanner->scan($parsed['subject'], $parsed['body_text'], $parsed['body_html'], []);
+        $parsedAttachments = is_array($parsed['attachments'] ?? null) ? $parsed['attachments'] : [];
+        $scan = $this->scanner->scan($parsed['subject'], $parsed['body_text'], $parsed['body_html'], $parsedAttachments);
+        $isInfected = ($scan['status'] ?? 'clean') === 'infected';
+
+        $safeAttachments = [];
+        foreach ($parsedAttachments as $att) {
+            if (!is_array($att)) {
+                continue;
+            }
+            unset($att['content']);
+            if ($isInfected) {
+                unset($att['preview_data_uri']);
+            }
+            $safeAttachments[] = $att;
+        }
 
         $candidate = [
             'owner_user_id' => $ownerId,
             'mailbox_address' => $mailbox['address'],
-            'folder' => ($scan['status'] ?? 'clean') === 'infected' ? 'trash' : 'inbox',
+            'folder' => $isInfected ? 'trash' : 'inbox',
             'from_name' => $parsed['from_name'],
             'from_address' => $parsed['from_address'],
             'to_address' => $targetAddr !== '' ? $targetAddr : $mailbox['address'],
             'subject' => $parsed['subject'],
             'body_text' => $parsed['body_text'],
             'body_html' => $scan['sanitized_html'],
+            'attachments' => $safeAttachments,
             'is_read' => false,
             'is_starred' => false,
             'tags' => [],
@@ -147,7 +162,9 @@ class MailIngestService
     }
 
     /**
-     * Minimal zero-dependency RFC 5322 parser (handles single-part and multipart MIME).
+     * Zero-dependency recursive RFC 5322 / MIME parser.
+     * Supports nested multipart/mixed -> multipart/related -> multipart/alternative,
+     * inline CID images, RFC 2231 filenames, charset normalization, and verified raster previews.
      *
      * @return array<string, mixed>
      */
@@ -158,16 +175,7 @@ class MailIngestService
         $headerBlock = $parts[0] ?? '';
         $bodyRaw = $parts[1] ?? '';
 
-        // Unfold folded headers
-        $headerBlock = preg_replace('/\n[ \t]+/', ' ', $headerBlock) ?? $headerBlock;
-        $headers = [];
-        foreach (explode("\n", $headerBlock) as $line) {
-            $colon = strpos($line, ':');
-            if ($colon === false) continue;
-            $key = strtolower(trim(substr($line, 0, $colon)));
-            $val = trim(substr($line, $colon + 1));
-            $headers[$key] = isset($headers[$key]) ? ($headers[$key] . ', ' . $val) : $val;
-        }
+        $headers = self::parseHeaderBlock($headerBlock);
 
         [$fromName, $fromAddr] = self::splitAddress($headers['from'] ?? 'unknown@sender.invalid');
         [, $toAddr] = self::splitAddress($headers['to'] ?? '');
@@ -178,49 +186,52 @@ class MailIngestService
 
         $contentType = $headers['content-type'] ?? 'text/plain';
         $encoding = strtolower(trim($headers['content-transfer-encoding'] ?? ''));
+        $disposition = $headers['content-disposition'] ?? '';
+        $contentId = trim((string)($headers['content-id'] ?? ''), "<> \t\r\n");
 
         $bodyText = '';
         $bodyHtml = '';
+        $attachments = [];
+        $inlineImages = [];
+        $previewCount = 0;
+        $previewBytes = 0;
 
-        if (preg_match('/boundary="?([^";]+)"?/i', $contentType, $bm)) {
-            $boundary = '--' . $bm[1];
-            foreach (explode($boundary, $bodyRaw) as $chunk) {
-                $chunk = ltrim($chunk, "\n");
-                if ($chunk === '' || str_starts_with($chunk, '--')) continue;
-                $sub = explode("\n\n", $chunk, 2);
-                if (count($sub) < 2) continue;
-                $subHdr = strtolower($sub[0]);
-                $subBody = $sub[1];
-                $subEnc = '';
-                if (preg_match('/content-transfer-encoding:\s*([^\s;\n]+)/i', $subHdr, $em)) {
-                    $subEnc = strtolower($em[1]);
-                }
-                $decoded = self::decodeTransfer($subBody, $subEnc);
-                if (str_contains($subHdr, 'text/plain') && $bodyText === '') {
-                    $bodyText = trim($decoded);
-                } elseif (str_contains($subHdr, 'text/html') && $bodyHtml === '') {
-                    $bodyHtml = trim($decoded);
-                }
-            }
-        } else {
-            $decoded = self::decodeTransfer($bodyRaw, $encoding);
-            if (stripos($contentType, 'text/html') !== false) {
-                $bodyHtml = trim($decoded);
-                $bodyText = trim(strip_tags($decoded));
-            } else {
-                $bodyText = trim($decoded);
-            }
+        self::extractMimeParts(
+            $contentType,
+            $encoding,
+            $disposition,
+            $contentId,
+            $bodyRaw,
+            $bodyText,
+            $bodyHtml,
+            $attachments,
+            $inlineImages,
+            $previewCount,
+            $previewBytes,
+            0
+        );
+
+        if ($bodyHtml !== '' && !empty($inlineImages)) {
+            $bodyHtml = preg_replace_callback('/\bcid:([^"\'\s>]+)/i', static function (array $m) use ($inlineImages): string {
+                $cid = strtolower(trim($m[1], "<> \t\r\n"));
+                return $inlineImages[$cid] ?? $m[0];
+            }, $bodyHtml) ?? $bodyHtml;
         }
 
         if ($bodyText === '' && $bodyHtml !== '') {
-            $bodyText = trim(strip_tags($bodyHtml));
+            $bodyText = trim(html_entity_decode(strip_tags($bodyHtml), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
         }
 
         $authResults = [];
-        $authHeader = strtolower($headers['authentication-results'] ?? '');
-        foreach (['spf', 'dkim', 'dmarc'] as $proto) {
-            if (preg_match('/\b' . $proto . '=([a-z]+)/', $authHeader, $am)) {
-                $authResults[$proto] = $am[1];
+        $authHeaderList = is_array($headers['authentication-results-list'] ?? null)
+            ? $headers['authentication-results-list']
+            : (isset($headers['authentication-results']) ? [(string)$headers['authentication-results']] : []);
+        foreach ($authHeaderList as $authLine) {
+            $authLower = strtolower($authLine);
+            foreach (['spf', 'dkim', 'dmarc'] as $proto) {
+                if (!isset($authResults[$proto]) && preg_match('/\b' . $proto . '=([a-z]+)/', $authLower, $am)) {
+                    $authResults[$proto] = $am[1];
+                }
             }
         }
 
@@ -231,9 +242,205 @@ class MailIngestService
             'subject' => $subject,
             'body_text' => $bodyText,
             'body_html' => $bodyHtml,
+            'attachments' => $attachments,
             'auth_results' => $authResults,
             'created_at' => $createdAt,
         ];
+    }
+
+    private static function parseHeaderBlock(string $rawHeaders): array
+    {
+        $unfolded = preg_replace('/\n[ \t]+/', ' ', $rawHeaders) ?? $rawHeaders;
+        $headers = [];
+        $authList = [];
+        foreach (explode("\n", $unfolded) as $line) {
+            $colon = strpos($line, ':');
+            if ($colon === false) continue;
+            $key = strtolower(trim(substr($line, 0, $colon)));
+            $val = trim(substr($line, $colon + 1));
+            if ($key === 'authentication-results') {
+                $authList[] = $val;
+                if (!isset($headers[$key])) {
+                    $headers[$key] = $val;
+                }
+                continue;
+            }
+            $headers[$key] = isset($headers[$key]) ? ($headers[$key] . ', ' . $val) : $val;
+        }
+        $headers['authentication-results-list'] = $authList;
+        return $headers;
+    }
+
+    private static function extractMimeParts(
+        string $contentType,
+        string $transferEncoding,
+        string $contentDisposition,
+        string $contentId,
+        string $body,
+        string &$bodyText,
+        string &$bodyHtml,
+        array &$attachments,
+        array &$inlineImages,
+        int &$previewCount,
+        int &$previewBytes,
+        int $depth = 0
+    ): void {
+        if ($depth > 10) {
+            return;
+        }
+
+        if (stripos($contentType, 'multipart/') !== false && preg_match('/boundary\s*=\s*(?:"([^"]+)"|([^\s;]+))/i', $contentType, $bm)) {
+            $boundary = $bm[1] !== '' ? $bm[1] : ($bm[2] ?? '');
+            if ($boundary !== '') {
+                $segments = explode('--' . $boundary, $body);
+                array_shift($segments); // preamble
+                foreach ($segments as $seg) {
+                    $seg = ltrim($seg, "\r\n");
+                    if ($seg === '' || str_starts_with($seg, '--')) {
+                        continue;
+                    }
+                    $sub = explode("\n\n", $seg, 2);
+                    if (count($sub) < 2) {
+                        continue;
+                    }
+                    $pHeaders = self::parseHeaderBlock($sub[0]);
+                    $pBody = rtrim($sub[1], "\r\n");
+                    $pType = $pHeaders['content-type'] ?? 'text/plain';
+                    $pEnc = strtolower(trim($pHeaders['content-transfer-encoding'] ?? ''));
+                    $pDisp = $pHeaders['content-disposition'] ?? '';
+                    $pCid = trim((string)($pHeaders['content-id'] ?? ''), "<> \t\r\n");
+
+                    self::extractMimeParts(
+                        $pType,
+                        $pEnc,
+                        $pDisp,
+                        $pCid,
+                        $pBody,
+                        $bodyText,
+                        $bodyHtml,
+                        $attachments,
+                        $inlineImages,
+                        $previewCount,
+                        $previewBytes,
+                        $depth + 1
+                    );
+                }
+                return;
+            }
+        }
+
+        $decoded = self::decodeTransfer($body, $transferEncoding);
+        $mimeType = strtolower(trim(explode(';', $contentType)[0]));
+
+        // Inline CID image
+        if ($contentId !== '' && str_starts_with($mimeType, 'image/')) {
+            if (str_contains($decoded, MailScanner::EICAR_SIGNATURE)) {
+                $attachments[] = [
+                    'name' => 'cid_' . preg_replace('/[^a-zA-Z0-9._-]/', '_', $contentId) . '.bin',
+                    'size' => strlen($decoded),
+                    'content_type' => $mimeType,
+                    'content' => $decoded,
+                ];
+                return;
+            }
+            if ($mimeType === 'image/svg+xml') {
+                $attachments[] = [
+                    'name' => 'inline_blocked.svg',
+                    'size' => strlen($decoded),
+                    'content_type' => $mimeType,
+                ];
+                return;
+            }
+            $verified = MailScanner::verifyRasterImage($decoded, 2097152);
+            if ($verified !== null) {
+                $inlineImages[strtolower($contentId)] = 'data:' . $verified['mime'] . ';base64,' . base64_encode($verified['bytes']);
+                return;
+            }
+            return;
+        }
+
+        // File / image attachment (RFC 2231 filename*= or standard filename=/name=)
+        $rawName = '';
+        $combinedMeta = $contentDisposition . ';' . $contentType;
+        if (preg_match('/(?:filename|name)\*\s*=\s*([^;\s]+)/i', $combinedMeta, $rm)) {
+            $rfcVal = trim($rm[1], "\"' ");
+            if (preg_match("/^[^']*'[^']*'(.*)$/", $rfcVal, $r2)) {
+                $rawName = rawurldecode($r2[1]);
+            } else {
+                $rawName = rawurldecode($rfcVal);
+            }
+        } elseif (preg_match('/(?:filename|name)\s*=\s*(?:"([^"]+)"|([^;\s]+))/i', $combinedMeta, $fm)) {
+            $rawName = ($fm[1] ?? '') !== '' ? $fm[1] : ($fm[2] ?? '');
+        }
+        $isAttachment = str_contains(strtolower($contentDisposition), 'attachment') || $rawName !== '';
+
+        if ($isAttachment) {
+            $attName = $rawName !== '' ? self::decodeMimeHeader(trim($rawName)) : 'attachment_' . bin2hex(random_bytes(3));
+            $attRecord = [
+                'name' => $attName,
+                'size' => strlen($decoded),
+                'content_type' => $mimeType !== '' ? $mimeType : 'application/octet-stream',
+                'content' => $decoded,
+            ];
+            if (
+                str_starts_with($mimeType, 'image/')
+                && $mimeType !== 'image/svg+xml'
+                && !str_contains($decoded, MailScanner::EICAR_SIGNATURE)
+                && $previewCount < 6
+                && $previewBytes < 6291456
+            ) {
+                $verified = MailScanner::verifyRasterImage($decoded, 2097152);
+                if ($verified !== null && ($previewBytes + strlen($verified['bytes'])) <= 6291456) {
+                    $attRecord['preview_data_uri'] = 'data:' . $verified['mime'] . ';base64,' . base64_encode($verified['bytes']);
+                    $previewCount++;
+                    $previewBytes += strlen($verified['bytes']);
+                }
+            }
+            $attachments[] = $attRecord;
+            return;
+        }
+
+        $charset = '';
+        if (preg_match('/charset\s*=\s*(?:"([^"]+)"|([^;\s]+))/i', $contentType, $cm)) {
+            $charset = trim($cm[1] !== '' ? $cm[1] : ($cm[2] ?? ''));
+        }
+        $utf8 = self::normalizeToUtf8($decoded, $charset);
+
+        if (str_contains($mimeType, 'text/html') && $bodyHtml === '') {
+            $bodyHtml = trim($utf8);
+        } elseif (str_contains($mimeType, 'text/plain') && $bodyText === '') {
+            $bodyText = trim($utf8);
+        }
+    }
+
+    private static function normalizeToUtf8(string $text, string $declaredCharset = ''): string
+    {
+        if ($text === '') {
+            return '';
+        }
+        $charset = strtolower(trim($declaredCharset));
+        if ($charset === 'us-ascii' || $charset === 'ascii' || $charset === 'iso-8859-1' || $charset === 'latin1' || $charset === 'latin-1') {
+            $charset = 'Windows-1252';
+        }
+        if ($charset !== '' && $charset !== 'utf-8' && $charset !== 'utf8') {
+            $converted = @mb_convert_encoding($text, 'UTF-8', $charset);
+            if (is_string($converted) && $converted !== '') {
+                return $converted;
+            }
+            if (function_exists('iconv')) {
+                $ic = @iconv($charset, 'UTF-8//IGNORE', $text);
+                if (is_string($ic) && $ic !== '') {
+                    return $ic;
+                }
+            }
+        }
+        if (!mb_check_encoding($text, 'UTF-8')) {
+            $converted = @mb_convert_encoding($text, 'UTF-8', 'Windows-1252');
+            if (is_string($converted)) {
+                return $converted;
+            }
+        }
+        return $text;
     }
 
     private static function splitAddress(string $raw): array

@@ -609,7 +609,12 @@ class MailRepository
             'subject' => $this->encryptField($plainSubject, $aad),
             'body_text' => $this->encryptField($plainBodyText, $aad),
             'body_html' => $this->encryptField($plainBodyHtml, $aad),
-            'attachments' => MailScanner::normalizeAttachments($message['attachments'] ?? []),
+            'attachments' => array_map(function ($att) use ($aad) {
+                if (is_array($att) && !empty($att['preview_data_uri'])) {
+                    $att['preview_data_uri'] = $this->encryptField((string)$att['preview_data_uri'], $aad);
+                }
+                return $att;
+            }, MailScanner::normalizeAttachments($message['attachments'] ?? [])),
             'is_read' => !empty($message['is_read']),
             'is_starred' => !empty($message['is_starred']),
             'tags' => array_values(array_unique(array_filter(array_map('strval', (array)($message['tags'] ?? []))))),
@@ -904,7 +909,12 @@ class MailRepository
         if (is_string($attachments)) {
             $attachments = json_decode($attachments, true) ?: [];
         }
-        $attachments = MailScanner::normalizeAttachments($attachments);
+        $attachments = array_map(function ($att) use ($aad) {
+            if (is_array($att) && !empty($att['preview_data_uri'])) {
+                $att['preview_data_uri'] = $this->decryptField((string)$att['preview_data_uri'], $aad);
+            }
+            return $att;
+        }, MailScanner::normalizeAttachments($attachments));
 
         $threats = $m['scan_threats'] ?? [];
         if (is_string($threats)) {

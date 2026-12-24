@@ -407,11 +407,36 @@ class ImapClient
         if ($isAttachment) {
             $rawName = ($fm[1] ?? '') !== '' ? $fm[1] : ($fm[2] ?? '');
             $attName = $rawName !== '' ? $this->decodeMimeHeader(trim($rawName)) : 'attachment_' . bin2hex(random_bytes(3));
-            $attachments[] = [
+            $attRecord = [
                 'name' => $attName,
                 'size' => strlen($decodedPart),
                 'content_type' => $mimeType,
+                'content' => $decodedPart,
             ];
+            if (
+                str_starts_with($mimeType, 'image/')
+                && $mimeType !== 'image/svg+xml'
+                && !str_contains($decodedPart, MailScanner::EICAR_SIGNATURE)
+            ) {
+                $existingPreviews = 0;
+                $existingPreviewBytes = 0;
+                foreach ($attachments as $prevAtt) {
+                    if (!empty($prevAtt['preview_data_uri'])) {
+                        $existingPreviews++;
+                        $existingPreviewBytes += strlen((string)$prevAtt['preview_data_uri']);
+                    }
+                }
+                if ($existingPreviews < 6 && $existingPreviewBytes < 6291456) {
+                    $verifiedRaster = MailScanner::verifyRasterImage($decodedPart, 2097152);
+                    if ($verifiedRaster !== null) {
+                        $uri = 'data:' . $verifiedRaster['mime'] . ';base64,' . base64_encode($verifiedRaster['bytes']);
+                        if (($existingPreviewBytes + strlen($uri)) <= 6291456) {
+                            $attRecord['preview_data_uri'] = $uri;
+                        }
+                    }
+                }
+            }
+            $attachments[] = $attRecord;
             return;
         }
 
