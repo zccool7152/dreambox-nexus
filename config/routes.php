@@ -2132,6 +2132,7 @@ $getPanelController = function () use ($app): \Nexus\Panel\PanelController {
     $metricsReader = new \Nexus\Panel\Telemetry\MetricsReader($tenantRepo, $cfTunnelRepo, $appRepo, '/proc', '/sys/fs/cgroup', $tenantsBaseDir);
     $logViewer = new \Nexus\Panel\Telemetry\ScopedLogViewer('/var/log/nginx', $tenantsBaseDir);
     $securitySvc = new \Nexus\Panel\Security\SecurityCenterService($panelDb, $broker, $audit);
+    $backupEngine = new \Nexus\Panel\Backups\BackupEngine($panelDb, $vault, $audit, $dbManager, $vhostRepo, $cfDnsRepo, $mailSvc, $tenantsBaseDir);
 
     return new \Nexus\Panel\PanelController(
         $auth,
@@ -2163,7 +2164,8 @@ $getPanelController = function () use ($app): \Nexus\Panel\PanelController {
         $mailSvc,
         $metricsReader,
         $logViewer,
-        $securitySvc
+        $securitySvc,
+        $backupEngine
     );
 };
 
@@ -2998,3 +3000,61 @@ $router->post('/api/v1/panel/security/host/sysctl', function (Request $req) use 
 $router->post('/api/v1/panel/security/host/packages', function (Request $req) use ($getSecurityController) {
     return $getSecurityController()->hostPackages($req);
 }, [], 'api.panel.security.host.packages');
+
+// ── DBPanel Incremental Backup & Guided Restore Engine (DBPANEL-26) ──────────
+$getBackupController = function () use ($app): \Nexus\Panel\Backups\BackupController {
+    /** @var Database $db */
+    $db = $app->getContainer()->make(Database::class);
+    $session = new \Nexus\Security\Session($db);
+    $hasher = new \Nexus\Crypto\Hasher();
+    $auth = new \Nexus\Auth\Auth($session, $hasher, $db);
+    $csrf = new \Nexus\Security\Csrf((string)\Nexus\Core\Env::get('APP_KEY', ''));
+
+    $basePath = $app->getBasePath();
+    $panelConfigFile = $basePath . '/config/panel.php';
+    $panelConfig = is_file($panelConfigFile) ? (require $panelConfigFile) : [];
+    if (!is_array($panelConfig)) {
+        $panelConfig = [];
+    }
+
+    $tenantsBaseDir = (string)($panelConfig['tenants_base_dir'] ?? \Nexus\Panel\Broker\TenantActionHandler::TENANTS_BASE_DIR);
+    $panelDb = new \Nexus\Panel\PanelDatabase(
+        is_array($panelConfig['database'] ?? null) ? $panelConfig['database'] : null
+    );
+    $audit = new \Nexus\Panel\AuditLedger($panelDb);
+    $vault = new \Nexus\Panel\SecretsVault($panelDb, null, $audit);
+    $dbManager = new \Nexus\Panel\Databases\DatabaseManager($panelDb, $audit);
+    $vhostRepo = new \Nexus\Panel\VhostRepository($panelDb);
+    $cfDnsRepo = new \Nexus\Panel\Edge\Cloudflare\CloudflareDnsRepository($panelDb);
+    $broker = new \Nexus\Panel\Broker\BrokerClient((string)($panelConfig['broker_socket'] ?? '/run/panel/agent.sock'));
+    $mailSvc = new \Nexus\Panel\Mail\MailStackService($panelDb, $vault, $broker, $cfDnsRepo, $audit);
+    $engine = new \Nexus\Panel\Backups\BackupEngine($panelDb, $vault, $audit, $dbManager, $vhostRepo, $cfDnsRepo, $mailSvc, $tenantsBaseDir);
+    $contextMgr = new \Nexus\Panel\ContextManager($panelDb, $audit);
+    $jwtService = new \Nexus\Panel\PanelJwtService();
+
+    return new \Nexus\Panel\Backups\BackupController($auth, $engine, $contextMgr, $jwtService, $csrf, $session);
+};
+
+$router->get('/api/v1/panel/backups', function (Request $req) use ($getBackupController) {
+    return $getBackupController()->index($req);
+}, [], 'api.panel.backups.index');
+
+$router->post('/api/v1/panel/backups', function (Request $req) use ($getBackupController) {
+    return $getBackupController()->create($req);
+}, [], 'api.panel.backups.create');
+
+$router->post('/api/v1/panel/backups/targets', function (Request $req) use ($getBackupController) {
+    return $getBackupController()->saveTarget($req);
+}, [], 'api.panel.backups.targets');
+
+$router->post('/api/v1/panel/backups/schedules', function (Request $req) use ($getBackupController) {
+    return $getBackupController()->saveSchedule($req);
+}, [], 'api.panel.backups.schedules');
+
+$router->post('/api/v1/panel/backups/{id}/verify', function (Request $req, string $id) use ($getBackupController) {
+    return $getBackupController()->verify($req, $id);
+}, [], 'api.panel.backups.verify');
+
+$router->post('/api/v1/panel/backups/{id}/restore', function (Request $req, string $id) use ($getBackupController) {
+    return $getBackupController()->restore($req, $id);
+}, [], 'api.panel.backups.restore');

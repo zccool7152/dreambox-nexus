@@ -1878,4 +1878,128 @@
             }
         });
     }
+
+    // ── Incremental Backup & Guided Restore Engine (DBPANEL-26) ──────────────
+    const bkCreateForm = document.getElementById('dbpBackupCreateForm');
+    const bkSchedForm = document.getElementById('dbpBackupScheduleForm');
+    const bkTargetForm = document.getElementById('dbpBackupTargetForm');
+    const bkRestoreForm = document.getElementById('dbpBackupRestoreForm');
+    const bkBody = document.getElementById('dbpBackupsBody');
+    const bkResult = document.getElementById('dbpBackupResult');
+
+    function selectedComps(form, prefix) {
+        const list = [];
+        ['files', 'databases', 'vhosts', 'dns', 'mail'].forEach((c) => {
+            if (form.querySelector('input[name="' + prefix + c + '"]')?.checked) list.push(c);
+        });
+        return list;
+    }
+
+    if (bkCreateForm) {
+        bkCreateForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fd = new FormData(bkCreateForm);
+            try {
+                await apiFetch('/api/v1/panel/backups', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        tenant_id: String(fd.get('tenant_id') || '').trim(),
+                        mode: String(fd.get('mode') || 'incremental'),
+                        target_id: String(fd.get('target_id') || '') || null,
+                        components: selectedComps(bkCreateForm, 'comp_'),
+                    }),
+                });
+                showToast('Encrypted backup created.');
+                window.location.reload();
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+    if (bkSchedForm) {
+        bkSchedForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fd = new FormData(bkSchedForm);
+            try {
+                await apiFetch('/api/v1/panel/backups/schedules', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        tenant_id: String(fd.get('tenant_id') || '').trim(),
+                        cadence: String(fd.get('cadence') || '@daily'),
+                        mode: String(fd.get('mode') || 'incremental'),
+                        retention_days: Number(fd.get('retention_days') || 30),
+                        components: ['files', 'databases', 'vhosts', 'dns', 'mail'],
+                    }),
+                });
+                showToast('Backup schedule saved.');
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+    if (bkTargetForm) {
+        bkTargetForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fd = new FormData(bkTargetForm);
+            try {
+                await apiFetch('/api/v1/panel/backups/targets', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        name: String(fd.get('name') || '').trim(),
+                        type: String(fd.get('type') || 'local'),
+                        endpoint: String(fd.get('endpoint') || '').trim(),
+                        bucket: String(fd.get('bucket') || '').trim(),
+                        access_key: String(fd.get('access_key') || '').trim(),
+                        secret_key: String(fd.get('secret_key') || ''),
+                    }),
+                });
+                showToast('Storage target saved.');
+                window.location.reload();
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+    if (bkBody) {
+        bkBody.addEventListener('click', async (e) => {
+            const btn = e.target.closest('button[data-dbp-bk-verify]');
+            if (!btn) return;
+            const id = btn.getAttribute('data-dbp-bk-verify') || '';
+            try {
+                const res = await apiFetch('/api/v1/panel/backups/' + encodeURIComponent(id) + '/verify', { method: 'POST', body: '{}' });
+                if (bkResult) {
+                    bkResult.hidden = false;
+                    bkResult.textContent = 'VERIFIED OK: ' + id + ' sha256=' + String(res.data?.archive_sha256 || '');
+                }
+                showToast('Archive SHA-256 & AEAD tag verified.');
+            } catch (err) {
+                if (bkResult) {
+                    bkResult.hidden = false;
+                    bkResult.textContent = 'VERIFICATION FAILED: ' + err.message;
+                }
+                showToast(err.message, true);
+            }
+        });
+    }
+    if (bkRestoreForm) {
+        bkRestoreForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fd = new FormData(bkRestoreForm);
+            const id = String(fd.get('backup_id') || '').trim();
+            if (!id) return;
+            try {
+                const res = await apiFetch('/api/v1/panel/backups/' + encodeURIComponent(id) + '/restore', {
+                    method: 'POST',
+                    body: JSON.stringify({ components: selectedComps(bkRestoreForm, 'r_') }),
+                });
+                if (bkResult) {
+                    bkResult.hidden = false;
+                    bkResult.textContent = 'RESTORED: ' + JSON.stringify(res.data?.restored || {});
+                }
+                showToast('Checksum-verified granular restore complete.');
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
 })();

@@ -14870,3 +14870,109 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/StandardErrorResponse' }
+
+  /api/v1/panel/backups:
+    get:
+      tags: [DBPanel]
+      summary: List Encrypted Backups, Storage Targets & Schedules
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Backups overview retrieved (zero cloud credentials exposed).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardErrorResponse' }
+    post:
+      tags: [DBPanel]
+      summary: Trigger On-Demand Full or Incremental AEAD-Encrypted Backup
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      responses:
+        '201':
+          description: Encrypted backup archive & SHA-256 manifest created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+
+  /api/v1/panel/backups/{id}/verify:
+    post:
+      tags: [DBPanel]
+      summary: Verify Backup Archive SHA-256 Checksum & AEAD Authentication Tag
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Archive integrity verified.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+        '422':
+          description: Archive corrupted or tampered.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardErrorResponse' }
+
+  /api/v1/panel/backups/{id}/restore:
+    post:
+      tags: [DBPanel]
+      summary: Execute Checksum-Verified Granular Restore (files, databases, vhosts, dns, mail)
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Selected components restored cleanly.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+        '422':
+          description: Integrity verification failed or invalid restore selection.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardErrorResponse' }
+
+  /api/v1/panel/backups/targets:
+    post:
+      tags: [DBPanel]
+      summary: Configure Local (0700) or S3/Backblaze B2 Backup Target (Encrypted Credentials)
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      responses:
+        '201':
+          description: Storage target saved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+
+  /api/v1/panel/backups/schedules:
+    post:
+      tags: [DBPanel]
+      summary: Create or Update Scheduled Incremental/Full Backup Policy
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      responses:
+        '201':
+          description: Backup schedule saved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }

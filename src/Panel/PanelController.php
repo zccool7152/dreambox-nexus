@@ -55,6 +55,7 @@ class PanelController
     private ?Telemetry\MetricsReader $metricsReader;
     private ?Telemetry\ScopedLogViewer $logViewer;
     private ?Security\SecurityCenterService $securitySvc;
+    private ?Backups\BackupEngine $backupEngine;
 
     /**
      * @param array<string, mixed> $panelConfig
@@ -89,7 +90,8 @@ class PanelController
         ?Mail\MailStackService $mailSvc = null,
         ?Telemetry\MetricsReader $metricsReader = null,
         ?Telemetry\ScopedLogViewer $logViewer = null,
-        ?Security\SecurityCenterService $securitySvc = null
+        ?Security\SecurityCenterService $securitySvc = null,
+        ?Backups\BackupEngine $backupEngine = null
     ) {
         $this->auth = $auth;
         $this->roleMgr = $roleMgr;
@@ -121,6 +123,7 @@ class PanelController
         $this->metricsReader = $metricsReader;
         $this->logViewer = $logViewer;
         $this->securitySvc = $securitySvc;
+        $this->backupEngine = $backupEngine;
     }
 
     /**
@@ -184,6 +187,9 @@ class PanelController
         $securityOverview = ($this->securitySvc !== null && $activeContext !== null)
             ? $this->securitySvc->getOverview($activeContext)
             : null;
+        $backupsOverview = ($this->backupEngine !== null && $activeContext !== null)
+            ? $this->backupEngine->getOverview($activeContext)
+            : null;
 
         $view = $this->view ?? new View(dirname(__DIR__, 2) . '/resources/views');
         $html = $view->render('panel.index', [
@@ -221,6 +227,7 @@ class PanelController
             'webmailConfig' => $webmailConfig,
             'telemetrySnapshot' => $telemetrySnapshot,
             'securityOverview' => $securityOverview,
+            'backupsOverview' => $backupsOverview,
             'wsActive' => '/panel',
         ]);
 
@@ -258,6 +265,7 @@ class PanelController
             ['id' => 'sec_mail', 'type' => 'section', 'title' => 'Mail Stack (Postfix/Dovecot/Roundcube)', 'subtitle' => 'Mailboxes, quotas, SpamAssassin, DKIM/SPF/DMARC & webmail', 'action' => 'section:mail'],
             ['id' => 'sec_telemetry', 'type' => 'section', 'title' => 'Telemetry & Scoped Logs', 'subtitle' => 'Tier 0 CPU/RAM/disk SVG gauges, cgroup v2 & redacted logs', 'action' => 'section:telemetry'],
             ['id' => 'sec_security', 'type' => 'section', 'title' => 'Security Center & Host Controls', 'subtitle' => 'Fail2Ban, IP Blocker, Hotlink, WAF, SSH Keys & Admin Controls', 'action' => 'section:security'],
+            ['id' => 'sec_backups', 'type' => 'section', 'title' => 'Backups & Guided Restore', 'subtitle' => 'Incremental AES-256-GCM backups, SHA-256 verify & S3/B2 targets', 'action' => 'section:backups'],
             ['id' => 'sec_secrets', 'type' => 'section', 'title' => 'Secrets Vault', 'subtitle' => 'Scoped Bearer tokens encrypted with AES-256-GCM', 'action' => 'section:secrets'],
             ['id' => 'sec_audit', 'type' => 'section', 'title' => 'Audit Ledger', 'subtitle' => 'Immutable hash-chained operational audit trail', 'action' => 'section:audit'],
             ['id' => 'sec_contexts', 'type' => 'section', 'title' => 'Contexts & Access', 'subtitle' => 'Switch active admin / operator / user scope', 'action' => 'section:contexts'],
