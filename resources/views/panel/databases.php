@@ -1,0 +1,137 @@
+<?php
+declare(strict_types=1);
+
+use Nexus\View\View;
+
+$dbsList = is_array($databases ?? null) ? $databases : [];
+$engInfo = is_array($dbEngines ?? null) ? $dbEngines : [];
+$defaultTenant = ($activeRole === 'user' && $activeTenant !== 'global') ? $activeTenant : '';
+?>
+<!-- Tenant Database Management Suite (MySQL/MariaDB & PostgreSQL) -->
+<section id="sec-databases" class="dbp-section" hidden>
+    <div class="dbp-card">
+        <div class="dbp-card-head">
+            <div>
+                <h2>Database Management Suite (MySQL/MariaDB &amp; PostgreSQL)</h2>
+                <p class="dbp-muted dbp-small">Strict tenant-prefixed identifiers (<code>^[a-z0-9_]{1,48}$</code>), least-privilege grants, <code>localhost</code> default allowlist, and <code>0600</code> logical dumps.</p>
+            </div>
+            <div class="dbp-actions-cell">
+                <span class="dbp-pill <?= !empty($engInfo['mysql_client']) ? 'pill-ok' : 'pill-warn' ?>">MySQL/MariaDB: <?= !empty($engInfo['mysql_client']) ? 'READY' : 'N/A' ?></span>
+                <span class="dbp-pill <?= !empty($engInfo['psql_client']) ? 'pill-ok' : 'pill-warn' ?>">PostgreSQL: <?= !empty($engInfo['psql_client']) ? 'READY' : 'N/A' ?></span>
+                <?php if (!empty($engInfo['db_admin_url'])): ?>
+                    <a href="<?= View::escape((string)$engInfo['db_admin_url']) ?>" target="_blank" rel="noopener noreferrer" class="dbp-btn-secondary dbp-btn-sm">DB Admin UI</a>
+                <?php endif; ?>
+            </div>
+        </div>
+
+        <form id="dbpDbCreateForm" class="dbp-form-grid">
+            <select name="engine" class="dbp-select" aria-label="Database engine">
+                <option value="mysql">MySQL / MariaDB</option>
+                <option value="postgres">PostgreSQL</option>
+            </select>
+            <input type="text" name="tenant_slug" placeholder="Tenant slug" value="<?= View::escape($defaultTenant) ?>" required maxlength="32" class="dbp-input">
+            <input type="text" name="name" placeholder="DB name suffix (e.g. app)" required maxlength="36" class="dbp-input">
+            <input type="text" name="username" placeholder="Username suffix (optional)" maxlength="36" class="dbp-input">
+            <input type="text" name="allowlist" value="localhost" placeholder="IP allowlist (default: localhost)" class="dbp-input">
+            <button type="submit" class="dbp-btn-primary">Provision Database</button>
+        </form>
+
+        <div id="dbpDbSecretResult" class="dbp-diff-meta" hidden></div>
+
+        <div class="dbp-table-wrap">
+            <table id="dbpDatabasesTable" class="dbp-table">
+                <thead>
+                    <tr>
+                        <th>Database</th>
+                        <th>Engine</th>
+                        <th>Tenant</th>
+                        <th>User</th>
+                        <th>Allowlist</th>
+                        <th>Dumps</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="dbpDatabasesBody">
+                    <?php if ($dbsList === []): ?>
+                        <tr><td colspan="7" class="dbp-empty">No tenant databases provisioned for this context yet.</td></tr>
+                    <?php else: ?>
+                        <?php foreach ($dbsList as $dbItem): ?>
+                            <?php
+                                $dbId = (string)($dbItem['id'] ?? '');
+                                $dbName = (string)($dbItem['name'] ?? '');
+                                $allowArr = is_array($dbItem['allowlist'] ?? null) ? $dbItem['allowlist'] : ['localhost'];
+                                $dumpsArr = is_array($dbItem['dumps'] ?? null) ? $dbItem['dumps'] : [];
+                            ?>
+                            <tr>
+                                <td class="dbp-mono"><strong><?= View::escape($dbName) ?></strong></td>
+                                <td><span class="dbp-pill pill-info"><?= View::escape(strtoupper((string)($dbItem['engine'] ?? 'mysql'))) ?></span></td>
+                                <td class="dbp-mono"><?= View::escape((string)($dbItem['tenant_slug'] ?? '')) ?></td>
+                                <td class="dbp-mono dbp-small"><?= View::escape((string)($dbItem['username'] ?? '')) ?> (v<?= (int)($dbItem['password_version'] ?? 1) ?>)</td>
+                                <td class="dbp-mono dbp-small"><?= View::escape(implode(', ', $allowArr)) ?></td>
+                                <td class="dbp-mono"><?= count($dumpsArr) ?></td>
+                                <td class="dbp-actions-cell">
+                                    <button type="button" class="dbp-btn-secondary dbp-btn-sm" data-dbp-db-dump="<?= View::escape($dbId) ?>">Dump</button>
+                                    <button type="button" class="dbp-btn-secondary dbp-btn-sm" data-dbp-db-rotate="<?= View::escape($dbId) ?>">Rotate PW</button>
+                                    <button type="button" class="dbp-btn-danger dbp-btn-sm" data-dbp-db-drop="<?= View::escape($dbId) ?>">Drop</button>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    <?php endif; ?>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="dbp-card">
+        <div class="dbp-card-head">
+            <div>
+                <h2>Remote IP Allowlist &amp; Restore</h2>
+                <p class="dbp-muted dbp-small">Wildcards (<code>%</code>, <code>0.0.0.0/0</code>) are unconditionally blocked. Restores are strictly jailed to the tenant's <code>0700</code> backup directory.</p>
+            </div>
+        </div>
+
+        <form id="dbpDbAllowlistForm" class="dbp-form-grid">
+            <select name="db_id" class="dbp-select" required aria-label="Select database">
+                <option value="">Select Database…</option>
+                <?php foreach ($dbsList as $dbItem): ?>
+                    <option value="<?= View::escape((string)($dbItem['id'] ?? '')) ?>"><?= View::escape((string)($dbItem['name'] ?? '')) ?></option>
+                <?php endforeach; ?>
+            </select>
+            <input type="text" name="allowlist" placeholder="localhost, 203.0.113.10/32" required class="dbp-input">
+            <button type="submit" class="dbp-btn-primary">Update Allowlist</button>
+        </form>
+
+        <div class="dbp-table-wrap">
+            <table id="dbpDbDumpsTable" class="dbp-table">
+                <thead>
+                    <tr>
+                        <th>Database</th>
+                        <th>Dump File</th>
+                        <th>Size</th>
+                        <th>Perms</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody id="dbpDbDumpsBody">
+                    <?php $hasDump = false; ?>
+                    <?php foreach ($dbsList as $dbItem): ?>
+                        <?php foreach ((array)($dbItem['dumps'] ?? []) as $dm): $hasDump = true; ?>
+                            <tr>
+                                <td class="dbp-mono dbp-small"><?= View::escape((string)($dbItem['name'] ?? '')) ?></td>
+                                <td class="dbp-mono dbp-small"><?= View::escape((string)($dm['filename'] ?? '')) ?></td>
+                                <td class="dbp-mono dbp-small"><?= (int)($dm['size_bytes'] ?? 0) ?> B</td>
+                                <td><span class="dbp-pill pill-ok"><?= View::escape((string)($dm['perms'] ?? '0600')) ?></span></td>
+                                <td>
+                                    <button type="button" class="dbp-btn-secondary dbp-btn-sm" data-dbp-db-restore="<?= View::escape((string)($dbItem['id'] ?? '')) ?>" data-dbp-dump-file="<?= View::escape((string)($dm['filename'] ?? '')) ?>">Restore</button>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    <?php endforeach; ?>
+                    <?php if (!$hasDump): ?>
+                        <tr><td colspan="5" class="dbp-empty">No logical dumps created yet.</td></tr>
+                    <?php endif; ?>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</section>

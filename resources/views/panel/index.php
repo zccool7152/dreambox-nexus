@@ -30,6 +30,8 @@ $scalingPolicies = is_array($scalingPolicies ?? null) ? $scalingPolicies : [];
 $gitPipelines = is_array($gitPipelines ?? null) ? $gitPipelines : [];
 $stagingEnvs = is_array($stagingEnvs ?? null) ? $stagingEnvs : [];
 $cronJobs = is_array($cronJobs ?? null) ? $cronJobs : [];
+$databases = is_array($databases ?? null) ? $databases : [];
+$dbEngines = is_array($dbEngines ?? null) ? $dbEngines : [];
 
 $cssFile = dirname(__DIR__, 3) . '/css/dbpanel.css';
 $jsFile = dirname(__DIR__, 3) . '/js/dbpanel.js';
@@ -108,11 +110,11 @@ $clientCfgJson = json_encode([
                     <button type="button" class="dbp-tab" data-dbp-tab="domains">Domains, Vhosts &amp; SSL</button>
                     <button type="button" class="dbp-tab" data-dbp-tab="cloudflare">Cloudflare Edge &amp; DNS</button>
                     <button type="button" class="dbp-tab" data-dbp-tab="apps">Rootless Apps &amp; PHP</button>
+                    <button type="button" class="dbp-tab" data-dbp-tab="databases">Databases</button>
                     <button type="button" class="dbp-tab" data-dbp-tab="secrets">Secrets Vault</button>
                     <button type="button" class="dbp-tab" data-dbp-tab="audit">Audit Ledger</button>
                     <button type="button" class="dbp-tab" data-dbp-tab="contexts">Contexts &amp; Access</button>
                     <span class="dbp-tab-divider" aria-hidden="true"></span>
-                    <span class="dbp-tab-roadmap" title="Sprint 4">Databases</span>
                     <span class="dbp-tab-roadmap" title="Sprint 4">File Manager</span>
                     <span class="dbp-tab-roadmap" title="Sprint 5">Mail Stack</span>
                     <span class="dbp-tab-roadmap" title="Sprint 6">Backups &amp; Migrator</span>
@@ -196,6 +198,8 @@ $clientCfgJson = json_encode([
                 <?php include __DIR__ . '/cloudflare.php'; ?>
 
                 <?php include __DIR__ . '/apps.php'; ?>
+
+                <?php include __DIR__ . '/databases.php'; ?>
 
                 <!-- Secrets Vault -->
                 <section id="sec-secrets" class="dbp-section" hidden>

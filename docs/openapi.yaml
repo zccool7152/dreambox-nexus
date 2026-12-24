@@ -14135,3 +14135,125 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+
+  /api/v1/panel/databases:
+    get:
+      tags: [DBPanel]
+      summary: List Tenant-Scoped Databases & Engine Capabilities
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Databases and engines retrieved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardErrorResponse' }
+    post:
+      tags: [DBPanel]
+      summary: Provision Tenant-Prefixed MySQL/MariaDB or PostgreSQL Database & Least-Privilege User
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      responses:
+        '201':
+          description: Database provisioned.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+        '422':
+          description: Validation error, SQLi identifier rejected, or wildcard allowlist blocked.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardErrorResponse' }
+
+  /api/v1/panel/databases/{id}/allowlist:
+    patch:
+      tags: [DBPanel]
+      summary: Update Validated Remote IP Allowlist (Defaults to localhost)
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Allowlist updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+
+  /api/v1/panel/databases/{id}/rotate-password:
+    post:
+      tags: [DBPanel]
+      summary: Rotate Tenant DB User Password (PCI-DSS >= 12 chars)
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Password rotated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+
+  /api/v1/panel/databases/{id}/dump:
+    post:
+      tags: [DBPanel]
+      summary: Trigger On-Demand 0600 Logical DB Dump (mysqldump/pg_dump)
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Logical dump created with 0600 permissions.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+
+  /api/v1/panel/databases/{id}/restore:
+    post:
+      tags: [DBPanel]
+      summary: Restore Validated Tenant-Confined Logical DB Dump
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Dump restored.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+
+  /api/v1/panel/databases/{id}:
+    delete:
+      tags: [DBPanel]
+      summary: Drop Tenant Database & Remove Record
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Database dropped.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }

@@ -1013,4 +1013,99 @@
             }
         });
     }
+
+    // ── Database Management Suite (DBPANEL-21) ────────────────────────────────
+    const dbCreateForm = document.getElementById('dbpDbCreateForm');
+    const dbSecretResult = document.getElementById('dbpDbSecretResult');
+    const dbsBody = document.getElementById('dbpDatabasesBody');
+    const dbAllowForm = document.getElementById('dbpDbAllowlistForm');
+    const dbDumpsBody = document.getElementById('dbpDbDumpsBody');
+
+    if (dbCreateForm) {
+        dbCreateForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fd = new FormData(dbCreateForm);
+            const body = {
+                engine: String(fd.get('engine') || 'mysql'),
+                tenant_slug: String(fd.get('tenant_slug') || '').trim(),
+                name: String(fd.get('name') || '').trim(),
+                username: String(fd.get('username') || '').trim(),
+                allowlist: parseCsv(fd.get('allowlist') || 'localhost'),
+            };
+            try {
+                const res = await apiFetch('/api/v1/panel/databases', { method: 'POST', body: JSON.stringify(body) });
+                if (dbSecretResult && res.data?.generated_password) {
+                    dbSecretResult.hidden = false;
+                    dbSecretResult.textContent = 'Provisioned ' + String(res.data?.database?.name || '') + ' (save one-time password now): ' + String(res.data.generated_password);
+                }
+                showToast('Database provisioned cleanly.');
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+    if (dbsBody) {
+        dbsBody.addEventListener('click', async (e) => {
+            const btn = e.target.closest('button');
+            if (!btn) return;
+            const dumpId = btn.getAttribute('data-dbp-db-dump');
+            const rotId = btn.getAttribute('data-dbp-db-rotate');
+            const dropId = btn.getAttribute('data-dbp-db-drop');
+            try {
+                if (dumpId) {
+                    await apiFetch('/api/v1/panel/databases/' + encodeURIComponent(dumpId) + '/dump', { method: 'POST', body: '{}' });
+                    showToast('0600 logical dump created.');
+                    window.location.reload();
+                } else if (rotId) {
+                    const res = await apiFetch('/api/v1/panel/databases/' + encodeURIComponent(rotId) + '/rotate-password', { method: 'POST', body: '{}' });
+                    if (dbSecretResult && res.data?.generated_password) {
+                        dbSecretResult.hidden = false;
+                        dbSecretResult.textContent = 'Rotated password (save now): ' + String(res.data.generated_password);
+                    }
+                    showToast('Database password rotated.');
+                } else if (dropId) {
+                    await apiFetch('/api/v1/panel/databases/' + encodeURIComponent(dropId), { method: 'DELETE' });
+                    showToast('Database dropped.');
+                    window.location.reload();
+                }
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+    if (dbAllowForm) {
+        dbAllowForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fd = new FormData(dbAllowForm);
+            const id = String(fd.get('db_id') || '').trim();
+            if (!id) return;
+            try {
+                await apiFetch('/api/v1/panel/databases/' + encodeURIComponent(id) + '/allowlist', {
+                    method: 'PATCH',
+                    body: JSON.stringify({ allowlist: parseCsv(fd.get('allowlist')) }),
+                });
+                showToast('Remote IP allowlist updated.');
+                window.location.reload();
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+    if (dbDumpsBody) {
+        dbDumpsBody.addEventListener('click', async (e) => {
+            const btn = e.target.closest('button[data-dbp-db-restore]');
+            if (!btn) return;
+            const id = btn.getAttribute('data-dbp-db-restore') || '';
+            const filename = btn.getAttribute('data-dbp-dump-file') || '';
+            try {
+                await apiFetch('/api/v1/panel/databases/' + encodeURIComponent(id) + '/restore', {
+                    method: 'POST',
+                    body: JSON.stringify({ filename }),
+                });
+                showToast('Logical dump restored: ' + filename);
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
 })();

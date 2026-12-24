@@ -2124,6 +2124,7 @@ $getPanelController = function () use ($app): \Nexus\Panel\PanelController {
     $gitDeploySvc = new \Nexus\Panel\DevTools\GitDeployService($panelDb, $vault, $audit);
     $stagingSvc = new \Nexus\Panel\DevTools\StagingService($panelDb, $broker, $audit);
     $cronSvc = new \Nexus\Panel\DevTools\CronService($panelDb, $audit);
+    $dbManager = new \Nexus\Panel\Databases\DatabaseManager($panelDb, $audit);
 
     return new \Nexus\Panel\PanelController(
         $auth,
@@ -2149,7 +2150,8 @@ $getPanelController = function () use ($app): \Nexus\Panel\PanelController {
         $scalingRepo,
         $gitDeploySvc,
         $stagingSvc,
-        $cronSvc
+        $cronSvc,
+        $dbManager
     );
 };
 
@@ -2682,3 +2684,58 @@ $router->post('/api/v1/panel/devtools/cron', function (Request $req) use ($getDe
 $router->delete('/api/v1/panel/devtools/cron/{id}', function (Request $req, string $id) use ($getDevToolsController) {
     return $getDevToolsController()->deleteCron($req, $id);
 }, [], 'api.panel.devtools.cron.delete');
+
+// ── DBPanel Database Management Suite API (DBPANEL-21) ───────────────────────
+$getDatabaseController = function () use ($app): \Nexus\Panel\Databases\DatabaseController {
+    /** @var Database $db */
+    $db = $app->getContainer()->make(Database::class);
+    $session = new \Nexus\Security\Session($db);
+    $hasher = new \Nexus\Crypto\Hasher();
+    $auth = new \Nexus\Auth\Auth($session, $hasher, $db);
+    $csrf = new \Nexus\Security\Csrf((string)\Nexus\Core\Env::get('APP_KEY', ''));
+
+    $basePath = $app->getBasePath();
+    $panelConfigFile = $basePath . '/config/panel.php';
+    $panelConfig = is_file($panelConfigFile) ? (require $panelConfigFile) : [];
+    if (!is_array($panelConfig)) {
+        $panelConfig = [];
+    }
+
+    $panelDb = new \Nexus\Panel\PanelDatabase(
+        is_array($panelConfig['database'] ?? null) ? $panelConfig['database'] : null
+    );
+    $audit = new \Nexus\Panel\AuditLedger($panelDb);
+    $mgr = new \Nexus\Panel\Databases\DatabaseManager($panelDb, $audit);
+    $contextMgr = new \Nexus\Panel\ContextManager($panelDb, $audit);
+    $jwtService = new \Nexus\Panel\PanelJwtService();
+
+    return new \Nexus\Panel\Databases\DatabaseController($auth, $mgr, $contextMgr, $jwtService, $csrf, $session);
+};
+
+$router->get('/api/v1/panel/databases', function (Request $req) use ($getDatabaseController) {
+    return $getDatabaseController()->index($req);
+}, [], 'api.panel.databases.index');
+
+$router->post('/api/v1/panel/databases', function (Request $req) use ($getDatabaseController) {
+    return $getDatabaseController()->store($req);
+}, [], 'api.panel.databases.store');
+
+$router->patch('/api/v1/panel/databases/{id}/allowlist', function (Request $req, string $id) use ($getDatabaseController) {
+    return $getDatabaseController()->updateAllowlist($req, $id);
+}, [], 'api.panel.databases.allowlist');
+
+$router->post('/api/v1/panel/databases/{id}/rotate-password', function (Request $req, string $id) use ($getDatabaseController) {
+    return $getDatabaseController()->rotatePassword($req, $id);
+}, [], 'api.panel.databases.rotate_password');
+
+$router->post('/api/v1/panel/databases/{id}/dump', function (Request $req, string $id) use ($getDatabaseController) {
+    return $getDatabaseController()->dump($req, $id);
+}, [], 'api.panel.databases.dump');
+
+$router->post('/api/v1/panel/databases/{id}/restore', function (Request $req, string $id) use ($getDatabaseController) {
+    return $getDatabaseController()->restore($req, $id);
+}, [], 'api.panel.databases.restore');
+
+$router->delete('/api/v1/panel/databases/{id}', function (Request $req, string $id) use ($getDatabaseController) {
+    return $getDatabaseController()->destroy($req, $id);
+}, [], 'api.panel.databases.delete');
