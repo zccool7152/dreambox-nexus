@@ -39,6 +39,7 @@ $webmailConfig = is_array($webmailConfig ?? null) ? $webmailConfig : ['client' =
 $telemetrySnapshot = is_array($telemetrySnapshot ?? null) ? $telemetrySnapshot : null;
 $securityOverview = is_array($securityOverview ?? null) ? $securityOverview : null;
 $backupsOverview = is_array($backupsOverview ?? null) ? $backupsOverview : null;
+$migrations = is_array($migrations ?? null) ? $migrations : [];
 
 $cssFile = dirname(__DIR__, 3) . '/css/dbpanel.css';
 $jsFile = dirname(__DIR__, 3) . '/js/dbpanel.js';
@@ -123,11 +124,10 @@ $clientCfgJson = json_encode([
                     <button type="button" class="dbp-tab" data-dbp-tab="telemetry">Telemetry &amp; Logs</button>
                     <button type="button" class="dbp-tab" data-dbp-tab="security">Security Center</button>
                     <button type="button" class="dbp-tab" data-dbp-tab="backups">Backups &amp; Restore</button>
+                    <button type="button" class="dbp-tab" data-dbp-tab="migrator">Migrator</button>
                     <button type="button" class="dbp-tab" data-dbp-tab="secrets">Secrets Vault</button>
                     <button type="button" class="dbp-tab" data-dbp-tab="audit">Audit Ledger</button>
                     <button type="button" class="dbp-tab" data-dbp-tab="contexts">Contexts &amp; Access</button>
-                    <span class="dbp-tab-divider" aria-hidden="true"></span>
-                    <span class="dbp-tab-roadmap" title="Sprint 6">Migrator</span>
                 </nav>
 
                 <!-- Overview & Tier 0 Health -->
@@ -220,6 +220,8 @@ $clientCfgJson = json_encode([
                 <?php include __DIR__ . '/security.php'; ?>
 
                 <?php include __DIR__ . '/backups.php'; ?>
+
+                <?php include __DIR__ . '/migrator.php'; ?>
 
                 <!-- Secrets Vault -->
                 <section id="sec-secrets" class="dbp-section" hidden>

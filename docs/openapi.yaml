@@ -14976,3 +14976,59 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+
+  /api/v1/panel/migrations:
+    get:
+      tags: [DBPanel]
+      summary: Admin-Only List Migration Jobs & Compatibility Reports
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Migration jobs retrieved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+        '403':
+          description: Strictly admin-only.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardErrorResponse' }
+
+  /api/v1/panel/migrations/analyze:
+    post:
+      tags: [DBPanel]
+      summary: Stage 1 Admin-Only Dry-Run Compatibility Report (cPanel / DirectAdmin / Plesk)
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      responses:
+        '201':
+          description: Compatibility report created safely in isolated 0700 temp dir.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+        '422':
+          description: Zip-slip, escaping symlink, XXE, or malformed archive rejected.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardErrorResponse' }
+
+  /api/v1/panel/migrations/{id}/execute:
+    post:
+      tags: [DBPanel]
+      summary: Stage 2 Admin-Only Staged Migration Execution via Allowlisted Broker Actions
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Staged migration completed and audited.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }

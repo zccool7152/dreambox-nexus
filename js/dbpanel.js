@@ -2002,4 +2002,53 @@
             }
         });
     }
+
+    // ── Panel Migration Importer (DBPANEL-27) ────────────────────────────────
+    const migAnalyzeForm = document.getElementById('dbpMigAnalyzeForm');
+    const migReportBox = document.getElementById('dbpMigReportBox');
+    const migJobsBody = document.getElementById('dbpMigJobsBody');
+
+    if (migAnalyzeForm) {
+        migAnalyzeForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fd = new FormData(migAnalyzeForm);
+            const fileObj = migAnalyzeForm.querySelector('input[name="archive_file"]')?.files?.[0] || null;
+            if (!fileObj) return;
+            try {
+                const buf = await fileObj.arrayBuffer();
+                const bytes = new Uint8Array(buf);
+                let bin = '';
+                for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+                const res = await apiFetch('/api/v1/panel/migrations/analyze', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        source_panel: String(fd.get('source_panel') || 'auto'),
+                        filename: fileObj.name,
+                        archive_b64: btoa(bin),
+                    }),
+                });
+                if (migReportBox) {
+                    migReportBox.hidden = false;
+                    migReportBox.textContent = JSON.stringify(res.data?.job || {}, null, 2);
+                }
+                showToast('Stage 1 compatibility report ready.');
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+    if (migJobsBody) {
+        migJobsBody.addEventListener('click', async (e) => {
+            const btn = e.target.closest('button[data-dbp-mig-execute]');
+            if (!btn) return;
+            const id = btn.getAttribute('data-dbp-mig-execute') || '';
+            try {
+                await apiFetch('/api/v1/panel/migrations/' + encodeURIComponent(id) + '/execute', { method: 'POST', body: '{}' });
+                showToast('Stage 2 staged import completed.');
+                window.location.reload();
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
 })();

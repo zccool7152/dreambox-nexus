@@ -2133,6 +2133,7 @@ $getPanelController = function () use ($app): \Nexus\Panel\PanelController {
     $logViewer = new \Nexus\Panel\Telemetry\ScopedLogViewer('/var/log/nginx', $tenantsBaseDir);
     $securitySvc = new \Nexus\Panel\Security\SecurityCenterService($panelDb, $broker, $audit);
     $backupEngine = new \Nexus\Panel\Backups\BackupEngine($panelDb, $vault, $audit, $dbManager, $vhostRepo, $cfDnsRepo, $mailSvc, $tenantsBaseDir);
+    $migrationEngine = new \Nexus\Panel\Migration\MigrationEngine($panelDb, $audit, $broker, $domainRepo, $tenantsBaseDir);
 
     return new \Nexus\Panel\PanelController(
         $auth,
@@ -2165,7 +2166,8 @@ $getPanelController = function () use ($app): \Nexus\Panel\PanelController {
         $metricsReader,
         $logViewer,
         $securitySvc,
-        $backupEngine
+        $backupEngine,
+        $migrationEngine
     );
 };
 
@@ -3058,3 +3060,45 @@ $router->post('/api/v1/panel/backups/{id}/verify', function (Request $req, strin
 $router->post('/api/v1/panel/backups/{id}/restore', function (Request $req, string $id) use ($getBackupController) {
     return $getBackupController()->restore($req, $id);
 }, [], 'api.panel.backups.restore');
+
+// ── DBPanel cPanel / DirectAdmin / Plesk Migration Importer (DBPANEL-27) ─────
+$getMigrationController = function () use ($app): \Nexus\Panel\Migration\MigrationController {
+    /** @var Database $db */
+    $db = $app->getContainer()->make(Database::class);
+    $session = new \Nexus\Security\Session($db);
+    $hasher = new \Nexus\Crypto\Hasher();
+    $auth = new \Nexus\Auth\Auth($session, $hasher, $db);
+    $csrf = new \Nexus\Security\Csrf((string)\Nexus\Core\Env::get('APP_KEY', ''));
+
+    $basePath = $app->getBasePath();
+    $panelConfigFile = $basePath . '/config/panel.php';
+    $panelConfig = is_file($panelConfigFile) ? (require $panelConfigFile) : [];
+    if (!is_array($panelConfig)) {
+        $panelConfig = [];
+    }
+
+    $tenantsBaseDir = (string)($panelConfig['tenants_base_dir'] ?? \Nexus\Panel\Broker\TenantActionHandler::TENANTS_BASE_DIR);
+    $panelDb = new \Nexus\Panel\PanelDatabase(
+        is_array($panelConfig['database'] ?? null) ? $panelConfig['database'] : null
+    );
+    $audit = new \Nexus\Panel\AuditLedger($panelDb);
+    $broker = new \Nexus\Panel\Broker\BrokerClient((string)($panelConfig['broker_socket'] ?? '/run/panel/agent.sock'));
+    $domainRepo = new \Nexus\Panel\DomainRepository($panelDb);
+    $engine = new \Nexus\Panel\Migration\MigrationEngine($panelDb, $audit, $broker, $domainRepo, $tenantsBaseDir);
+    $contextMgr = new \Nexus\Panel\ContextManager($panelDb, $audit);
+    $jwtService = new \Nexus\Panel\PanelJwtService();
+
+    return new \Nexus\Panel\Migration\MigrationController($auth, $engine, $contextMgr, $jwtService, $csrf, $session);
+};
+
+$router->get('/api/v1/panel/migrations', function (Request $req) use ($getMigrationController) {
+    return $getMigrationController()->index($req);
+}, [], 'api.panel.migrations.index');
+
+$router->post('/api/v1/panel/migrations/analyze', function (Request $req) use ($getMigrationController) {
+    return $getMigrationController()->analyze($req);
+}, [], 'api.panel.migrations.analyze');
+
+$router->post('/api/v1/panel/migrations/{id}/execute', function (Request $req, string $id) use ($getMigrationController) {
+    return $getMigrationController()->execute($req, $id);
+}, [], 'api.panel.migrations.execute');
