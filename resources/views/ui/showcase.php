@@ -28,9 +28,38 @@ $cspNonce = (string)($nonce ?? (\Nexus\Security\Headers::getNonce() ?: ''));
 
     <!-- Universal Light-Theme Navigation Top Bar -->
     <?php include dirname(__DIR__) . '/partials/topbar.php'; ?>
+    <?php if (!empty($isLoggedIn)): ?>
+    <div class="nx-admin-shell">
+        <?php
+            $wsSubmenu = [
+                'parent' => '/ui',
+                'heading' => 'Components',
+                'items' => [
+                    ['label' => 'Overview & Quick Start', 'href' => '#overview', 'active' => true],
+                    ['label' => 'Brand Assets & Logos', 'href' => '#branding'],
+                    ['label' => 'Executive Patterns', 'href' => '#executive'],
+                    ['label' => '12-Column Grid', 'href' => '#grid'],
+                    ['label' => 'Typography', 'href' => '#typography'],
+                    ['label' => 'Light Color Tokens', 'href' => '#colors'],
+                    ['label' => 'Buttons & Groups', 'href' => '#buttons'],
+                    ['label' => 'Form Controls', 'href' => '#forms'],
+                    ['label' => 'Cards & Metrics', 'href' => '#cards'],
+                    ['label' => 'Navs & Tabs', 'href' => '#navigation'],
+                    ['label' => 'Tables & Grids', 'href' => '#tables'],
+                    ['label' => 'Alerts & Badges', 'href' => '#alerts'],
+                    ['label' => 'Modals & Offcanvas', 'href' => '#modals'],
+                    ['label' => 'Progress & Spinners', 'href' => '#progress'],
+                    ['label' => 'Utilities', 'href' => '#utilities'],
+                ],
+            ];
+            include dirname(__DIR__) . '/partials/workspace_nav.php';
+        ?>
+        <div class="nx-admin-main">
+    <?php endif; ?>
 
     <div class="showcase-wrapper">
-        <!-- Sticky Documentation Sidebar -->
+        <?php if (empty($isLoggedIn)): ?>
+        <!-- Sticky Documentation Sidebar (public logged-out fallback) -->
         <aside class="showcase-sidebar" aria-label="Framework Sections">
             <div class="showcase-sidebar-title">Getting Started</div>
             <ul class="showcase-nav-list">
@@ -59,6 +88,7 @@ $cspNonce = (string)($nonce ?? (\Nexus\Security\Headers::getNonce() ?: ''));
                 <li class="showcase-nav-item"><a href="#utilities" class="showcase-nav-link">Spacing, Flex &amp; Shadows</a></li>
             </ul>
         </aside>
+        <?php endif; ?>
 
         <!-- Main Showcase Content -->
         <main class="showcase-content">
@@ -1209,6 +1239,10 @@ $cspNonce = (string)($nonce ?? (\Nexus\Security\Headers::getNonce() ?: ''));
 
         </main>
     </div>
+    <?php if (!empty($isLoggedIn)): ?>
+        </div>
+    </div>
+    <?php endif; ?>
 
     <!-- Live Interactive Demo Modal -->
     <div class="modal" id="demoModal" role="dialog" aria-modal="true" aria-labelledby="demoModalTitle">

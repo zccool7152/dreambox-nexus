@@ -72,7 +72,22 @@ $lastScanHash = is_array($lastScan ?? null) ? (string)($lastScan['hash'] ?? '') 
 <body>
     <?php include dirname(__DIR__) . '/partials/topbar.php'; ?>
     <div class="nx-admin-shell">
-        <?php include dirname(__DIR__) . '/partials/workspace_nav.php'; ?>
+        <?php
+            $srvSubItems = [
+                ['label' => 'All Checks', 'class' => 'tab-btn active', 'badge_text' => (string)$totalCount, 'attrs' => ['data-tab' => 'all']],
+            ];
+            foreach ($tabLabels as $catKey => $catShort) {
+                $catScore = (int)($categories[$catKey]['score'] ?? 100);
+                $srvSubItems[] = ['label' => $catShort, 'class' => 'tab-btn', 'badge_text' => $catScore . '%', 'attrs' => ['data-tab' => $catKey]];
+            }
+            $srvSubItems[] = ['label' => 'Remediation Queue', 'class' => 'tab-btn', 'badge_text' => (string)count($remediationQueue), 'attrs' => ['data-tab' => 'remediation']];
+            $wsSubmenu = [
+                'parent' => '/admin/server-security',
+                'heading' => 'Audit Domains',
+                'items' => $srvSubItems,
+            ];
+            include dirname(__DIR__) . '/partials/workspace_nav.php';
+        ?>
         <div class="nx-admin-main">
             <div class="container">
                 <header class="admin-header">
@@ -176,20 +191,6 @@ $lastScanHash = is_array($lastScan ?? null) ? (string)($lastScan['hash'] ?? '') 
                 <div class="score-sub"><?= $publicPortsCount ?> wildcard/public • <?= $loopbackPortsCount ?> loopback</div>
             </div>
         </div>
-
-        <!-- Category Tabs -->
-        <nav class="tabs" aria-label="Server Security Categories">
-            <button type="button" class="tab-btn active" data-tab="all">All Checks (<?= $totalCount ?>)</button>
-            <?php foreach ($tabLabels as $catKey => $catShort): ?>
-                <?php $catScore = (int)($categories[$catKey]['score'] ?? 100); ?>
-                <button type="button" class="tab-btn" data-tab="<?= htmlspecialchars($catKey, ENT_QUOTES, 'UTF-8') ?>">
-                    <?= htmlspecialchars($catShort, ENT_QUOTES, 'UTF-8') ?> (<?= $catScore ?>%)
-                </button>
-            <?php endforeach; ?>
-            <button type="button" class="tab-btn" data-tab="remediation">
-                Remediation Queue (<?= count($remediationQueue) ?>)
-            </button>
-        </nav>
 
         <!-- All Checks Pane -->
         <div id="pane-all" class="tab-pane active">

@@ -14,6 +14,25 @@
 </head>
 <body>
     <?php include dirname(__DIR__) . "/partials/topbar.php"; ?>
+    <div class="nx-admin-shell">
+        <?php
+            $wsActive = '/mail';
+            $wsMailFolder = isset($folder) && is_string($folder) ? $folder : 'inbox';
+            $wsSubmenu = [
+                'parent' => '/mail',
+                'heading' => 'Mailbox',
+                'items' => [
+                    ['label' => 'Inbox', 'href' => '/mail/?folder=inbox', 'active' => $wsMailFolder === 'inbox'],
+                    ['label' => 'Starred', 'href' => '/mail/?folder=starred', 'active' => $wsMailFolder === 'starred'],
+                    ['label' => 'Sent', 'href' => '/mail/?folder=sent', 'active' => $wsMailFolder === 'sent'],
+                    ['label' => 'Drafts', 'href' => '/mail/?folder=drafts', 'active' => $wsMailFolder === 'drafts'],
+                    ['label' => 'Archive', 'href' => '/mail/?folder=archive', 'active' => $wsMailFolder === 'archive'],
+                    ['label' => 'Trash', 'href' => '/mail/?folder=trash', 'active' => $wsMailFolder === 'trash'],
+                ],
+            ];
+            include dirname(__DIR__) . '/partials/workspace_nav.php';
+        ?>
+        <div class="nx-admin-main">
 
     <div class="container nx-mail-wrap">
         <?php if (!empty($error)): ?>
@@ -2439,6 +2458,8 @@
         <script type="application/json" id="nxMailWorkspaceData"><?= $wsJson ?></script>
     <?php endif; ?>
     <script src="<?= htmlspecialchars($appBase) ?>/js/mail-workspace.js?v=<?= file_exists(dirname(__DIR__, 2) . '/js/mail-workspace.js') ? filemtime(dirname(__DIR__, 2) . '/js/mail-workspace.js') : time() ?>" nonce="<?= htmlspecialchars($nonce ?? '') ?>" defer></script>
+        </div>
+    </div>
 </body>
 </html>
 

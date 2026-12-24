@@ -32,6 +32,21 @@ $initialEnvelope = json_encode([
 </head>
 <body>
     <?php include __DIR__ . '/partials/topbar.php'; ?>
+    <?php if (!empty($isLoggedIn)): ?>
+    <div class="nx-admin-shell">
+        <?php
+            $wsSubmenu = [
+                'parent' => '/health',
+                'heading' => 'Probes',
+                'items' => [
+                    ['label' => 'Live Telemetry', 'href' => '/health/', 'active' => true],
+                    ['label' => 'Raw JSON', 'href' => '?format=json'],
+                ],
+            ];
+            include __DIR__ . '/partials/workspace_nav.php';
+        ?>
+        <div class="nx-admin-main">
+    <?php endif; ?>
 
     <main class="resume-wrapper nx-explorer-wrapper">
         <article class="rx-sheet">
@@ -203,6 +218,10 @@ $initialEnvelope = json_encode([
             Dreambox Nexus Core v0.1 Alpha // Zero-Guessing Security Invariant // High-Integrity Health Probe
         </footer>
     </main>
+    <?php if (!empty($isLoggedIn)): ?>
+        </div>
+    </div>
+    <?php endif; ?>
 
     <script nonce="<?= $cspNonce ?>">
     (function () {

@@ -28,6 +28,22 @@ if ($initials === '') $initials = 'U';
 
     <!-- Include Universal Top Bar -->
     <?php include dirname(__DIR__) . '/partials/topbar.php'; ?>
+    <div class="nx-admin-shell">
+        <?php
+            $wsSubmenu = [
+                'parent' => '/account',
+                'heading' => 'Identity',
+                'items' => [
+                    ['label' => 'Security Posture', 'href' => '#account-posture', 'active' => true],
+                    ['label' => 'Activity Heatmap', 'href' => '#account-activity'],
+                    ['label' => 'Profile & Identity', 'href' => '#account-profile'],
+                    ['label' => 'Password Security', 'href' => '#account-password'],
+                    ['label' => '2FA Setup', 'href' => '/auth/2fa/setup/'],
+                ],
+            ];
+            include dirname(__DIR__) . '/partials/workspace_nav.php';
+        ?>
+        <div class="nx-admin-main">
 
     <main class="account-container">
         <!-- Success / Error Notifications -->
@@ -74,7 +90,7 @@ if ($initials === '') $initials = 'U';
 
         <!-- Security Posture Health Strip -->
         <?php $has2fa = !empty($user['is_2fa_enabled']); ?>
-        <section class="nx-security-posture-strip" aria-label="Account Security Posture">
+        <section id="account-posture" class="nx-security-posture-strip" aria-label="Account Security Posture">
             <div class="nx-sec-posture-head">
                 <div>
                     <span class="nx-sec-posture-kicker">SECURITY POSTURE</span>
@@ -125,9 +141,10 @@ if ($initials === '') $initials = 'U';
         ?>
 
         <!-- Account Grid: Profile Details & Password Rotation -->
+        <div id="account-activity"></div>
         <div class="account-grid">
             <!-- 1. Profile Information -->
-            <section class="account-card">
+            <section id="account-profile" class="account-card">
                 <div class="card-header">
                     <div class="card-icon">
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
@@ -183,7 +200,7 @@ if ($initials === '') $initials = 'U';
             </section>
 
             <!-- 2. Password Security (Argon2id) -->
-            <section class="account-card">
+            <section id="account-password" class="account-card">
                 <div class="card-header">
                     <div class="card-icon">
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
@@ -224,6 +241,8 @@ if ($initials === '') $initials = 'U';
             Dreambox Nexus Core v0.1 Alpha • Protected under PCI-DSS Req 8.3 & HIPAA §164.312
         </footer>
     </main>
+        </div>
+    </div>
 
     <?php $acctHmJsVer = is_file(dirname(__DIR__, 3) . '/js/nexus-heatmap.js') ? (int)filemtime(dirname(__DIR__, 3) . '/js/nexus-heatmap.js') : time(); ?>
     <script src="<?= htmlspecialchars($appBase, ENT_QUOTES, 'UTF-8') ?>/js/nexus-heatmap.js?v=<?= $acctHmJsVer ?>"<?= !empty($nonce) ? ' nonce="' . htmlspecialchars((string)$nonce, ENT_QUOTES, 'UTF-8') . '"' : '' ?> defer></script>

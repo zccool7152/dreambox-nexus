@@ -20,6 +20,25 @@ $pageTitle = 'Dreambox Nexus // Telemetry & Observability HUD';
 <body>
 
     <?php include dirname(__DIR__) . '/partials/topbar.php'; ?>
+    <div class="nx-admin-shell">
+        <?php
+            $wsSubmenu = [
+                'parent' => '/nexus/monitor',
+                'heading' => 'Subsystems',
+                'items' => [
+                    ['label' => 'System Vitals', 'class' => 'tab-btn active', 'attrs' => ['data-tab' => 'vitals']],
+                    ['label' => 'Security & SOC', 'class' => 'tab-btn', 'attrs' => ['data-tab' => 'security']],
+                    ['label' => 'Traffic & Ingress', 'class' => 'tab-btn', 'attrs' => ['data-tab' => 'traffic']],
+                    ['label' => 'Database & Schema', 'class' => 'tab-btn', 'attrs' => ['data-tab' => 'database']],
+                    ['label' => 'Queue & Workers', 'class' => 'tab-btn', 'attrs' => ['data-tab' => 'queue']],
+                    ['label' => 'Audit Hash-Chain', 'class' => 'tab-btn', 'attrs' => ['data-tab' => 'audit']],
+                    ['label' => 'Privacy & GDPR', 'class' => 'tab-btn', 'attrs' => ['data-tab' => 'gdpr']],
+                    ['label' => 'Route Registry', 'class' => 'tab-btn', 'attrs' => ['data-tab' => 'routes']],
+                ],
+            ];
+            include dirname(__DIR__) . '/partials/workspace_nav.php';
+        ?>
+        <div class="nx-admin-main">
     <main class="container">
 
     <header class="hud-header">
@@ -41,17 +60,6 @@ $pageTitle = 'Dreambox Nexus // Telemetry & Observability HUD';
             <span>TELEMETRY LIVE</span>
         </div>
     </header>
-
-    <nav class="tabs" aria-label="Telemetry Subsystems">
-        <button type="button" class="tab-btn active" data-tab="vitals">System Vitals</button>
-        <button type="button" class="tab-btn" data-tab="security">Security &amp; SOC</button>
-        <button type="button" class="tab-btn" data-tab="traffic">Traffic &amp; Ingress</button>
-        <button type="button" class="tab-btn" data-tab="database">Database &amp; Schema</button>
-        <button type="button" class="tab-btn" data-tab="queue">Queue &amp; Workers</button>
-        <button type="button" class="tab-btn" data-tab="audit">Audit Hash-Chain</button>
-        <button type="button" class="tab-btn" data-tab="gdpr">Privacy &amp; GDPR</button>
-        <button type="button" class="tab-btn" data-tab="routes">Route Registry</button>
-    </nav>
 
     <!-- 1. System Vitals Tab -->
     <div id="pane-vitals" class="tab-pane active">
@@ -649,6 +657,8 @@ $pageTitle = 'Dreambox Nexus // Telemetry & Observability HUD';
         });
     </script>
 </main>
+        </div>
+    </div>
 </body>
 </html>
 

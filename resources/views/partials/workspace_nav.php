@@ -198,7 +198,12 @@ $wsSubmenuHeading = is_array($wsActiveSubmenu) ? trim((string)($wsActiveSubmenu[
                                             $subAriaCur = $subActive ? ($subHref !== '' ? ' aria-current="page"' : ' aria-selected="true"') : ($subHref === '' ? ' aria-selected="false"' : '');
                                         ?>
                                         <?php if ($subHref !== ''): ?>
-                                            <a href="<?= htmlspecialchars($wsAppBase . $subHref, ENT_QUOTES, 'UTF-8') ?>"<?= $subIdAttr ?> class="<?= htmlspecialchars($subCls, ENT_QUOTES, 'UTF-8') ?>"<?= $subAttrsStr . $subAriaCur . $subHiddenAttr ?>>
+                                            <?php
+                                                $subFullHref = (str_starts_with($subHref, '#') || str_starts_with($subHref, '?') || preg_match('#^https?://#i', $subHref) === 1)
+                                                    ? $subHref
+                                                    : ($wsAppBase . $subHref);
+                                            ?>
+                                            <a href="<?= htmlspecialchars($subFullHref, ENT_QUOTES, 'UTF-8') ?>"<?= $subIdAttr ?> class="<?= htmlspecialchars($subCls, ENT_QUOTES, 'UTF-8') ?>"<?= $subAttrsStr . $subAriaCur . $subHiddenAttr ?>>
                                                 <span class="nx-ws-subitem-label"><?= htmlspecialchars($subLabel, ENT_QUOTES, 'UTF-8') ?><?php if ($subSpanId !== ''): ?> <span id="<?= htmlspecialchars($subSpanId, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($subSpanText, ENT_QUOTES, 'UTF-8') ?></span><?php endif; ?></span>
                                                 <?php if ($subBadgeId !== ''): ?><span class="nx-ws-subbadge" id="<?= htmlspecialchars($subBadgeId, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($subBadgeText, ENT_QUOTES, 'UTF-8') ?></span><?php endif; ?>
                                             </a>

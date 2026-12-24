@@ -21,6 +21,25 @@ $pageTitle = 'Dreambox Nexus // Regulatory Compliance Matrix';
 </head>
 <body>
     <?php include __DIR__ . '/partials/topbar.php'; ?>
+    <?php if (!empty($isLoggedIn)): ?>
+    <div class="nx-admin-shell">
+        <?php
+            $wsSubmenu = [
+                'parent' => '/compliance',
+                'heading' => 'Frameworks',
+                'items' => [
+                    ['label' => 'Live Runtime Audit', 'class' => 'tab-btn active', 'attrs' => ['data-tab' => 'live']],
+                    ['label' => 'PCI-DSS v4.0', 'class' => 'tab-btn', 'attrs' => ['data-tab' => 'pci_dss']],
+                    ['label' => 'HIPAA Security', 'class' => 'tab-btn', 'attrs' => ['data-tab' => 'hipaa']],
+                    ['label' => 'NIST CSF 2.0', 'class' => 'tab-btn', 'attrs' => ['data-tab' => 'nist_csf']],
+                    ['label' => 'EU GDPR', 'class' => 'tab-btn', 'attrs' => ['data-tab' => 'eu_gdpr']],
+                    ['label' => 'OWASP Defense', 'class' => 'tab-btn', 'attrs' => ['data-tab' => 'owasp_top10']],
+                ],
+            ];
+            include __DIR__ . '/partials/workspace_nav.php';
+        ?>
+        <div class="nx-admin-main">
+    <?php endif; ?>
 
     <main>
         <div class="hero">
@@ -134,7 +153,8 @@ $pageTitle = 'Dreambox Nexus // Regulatory Compliance Matrix';
             </div>
         </section>
 
-        <!-- Navigation Tabs -->
+        <?php if (empty($isLoggedIn)): ?>
+        <!-- Navigation Tabs (public logged-out fallback) -->
         <nav class="tabs">
             <button class="tab-btn active" data-tab="live">Live Runtime Audit</button>
             <button class="tab-btn" data-tab="pci_dss">PCI-DSS v4.0</button>
@@ -143,6 +163,7 @@ $pageTitle = 'Dreambox Nexus // Regulatory Compliance Matrix';
             <button class="tab-btn" data-tab="eu_gdpr">EU GDPR</button>
             <button class="tab-btn" data-tab="owasp_top10">OWASP Defense</button>
         </nav>
+        <?php endif; ?>
 
         <!-- 1. Live Runtime Verification Tab -->
         <div id="pane-live" class="tab-pane active">
@@ -273,6 +294,10 @@ $pageTitle = 'Dreambox Nexus // Regulatory Compliance Matrix';
     <footer>
         Dreambox Nexus Core v0.1 Alpha // Zero-Guessing Security Invariant // Built for Extreme Reliability
     </footer>
+    <?php if (!empty($isLoggedIn)): ?>
+        </div>
+    </div>
+    <?php endif; ?>
 
     <script nonce="<?= $nonce ?? '' ?>">
         document.addEventListener('DOMContentLoaded', () => {

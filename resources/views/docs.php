@@ -28,6 +28,21 @@ $initialCsrf = isset($csrfToken) && is_string($csrfToken) ? $csrfToken : '';
 </head>
 <body>
     <?php include __DIR__ . '/partials/topbar.php'; ?>
+    <?php if (!empty($isLoggedIn)): ?>
+    <div class="nx-admin-shell">
+        <?php
+            $wsSubmenu = [
+                'parent' => '/docs',
+                'heading' => 'OpenAPI',
+                'items' => [
+                    ['label' => 'Endpoints Explorer', 'href' => '/docs/', 'active' => true],
+                    ['label' => 'Download YAML', 'href' => '?format=yaml'],
+                ],
+            ];
+            include __DIR__ . '/partials/workspace_nav.php';
+        ?>
+        <div class="nx-admin-main">
+    <?php endif; ?>
 
     <main class="resume-wrapper nx-explorer-wrapper">
         <article class="rx-sheet">
@@ -254,6 +269,10 @@ $initialCsrf = isset($csrfToken) && is_string($csrfToken) ? $csrfToken : '';
             Dreambox Nexus Core v0.1 Alpha // Zero-Guessing Security Invariant // OpenAPI <?= htmlspecialchars($specVersion) ?> Contract Registry
         </footer>
     </main>
+    <?php if (!empty($isLoggedIn)): ?>
+        </div>
+    </div>
+    <?php endif; ?>
 
     <script nonce="<?= $cspNonce ?>">
     (function () {
