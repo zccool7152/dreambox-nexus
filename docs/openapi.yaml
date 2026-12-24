@@ -12567,6 +12567,38 @@ paths:
                 $ref: '#/components/schemas/StandardErrorResponse'
 
   /api/v1/panel/tenants:
+    get:
+      tags:
+        - DBPanel
+      summary: List Managed DBPanel Tenants (Scoped to Active Context)
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Tenants retrieved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '403':
+          description: Forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
     post:
       tags:
         - DBPanel

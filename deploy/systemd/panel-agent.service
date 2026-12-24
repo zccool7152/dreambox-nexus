@@ -16,7 +16,6 @@ WorkingDirectory=/var/www/dreambox-nexus
 
 # Minimal isolation: AF_UNIX for broker socket, AF_INET for local MongoDB AuditLedger
 PrivateTmp=true
-ProtectHome=read-only
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 
 ExecStart=/usr/bin/php /var/www/dreambox-nexus/bin/panel-agent --socket=/run/panel/agent.sock --group=panel-sys --allowed-users=root,panel-sys,www-data

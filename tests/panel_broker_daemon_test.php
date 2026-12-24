@@ -27,20 +27,25 @@ $assert = static function (string $label, bool $condition, string $detail = '') 
 
 echo "\n\033[1;36mDBPanel Tier 2 panel-agent Broker Daemon Test Suite (DBPANEL-11)\033[0m\n\n";
 
-// 1. Static check: zero raw shell execution calls in src/Panel/Broker/
-$forbiddenFuncs = ['shell_exec(', 'exec(', 'system(', 'passthru(', 'proc_open(', 'popen('];
+// 1. Static check: zero raw shell execution calls in src/Panel/Broker/ (array-argv proc_open allowed ONLY in SafeProcessRunner.php)
+$forbiddenFuncs = ['shell_exec(', 'exec(', 'system(', 'passthru(', 'popen('];
 $noShellExec = true;
 $badHit = '';
 foreach (glob($baseDir . '/src/Panel/Broker/*.php') ?: [] as $file) {
     $src = (string)file_get_contents($file);
+    $bn = basename($file);
     foreach ($forbiddenFuncs as $fn) {
         if (str_contains($src, $fn)) {
             $noShellExec = false;
-            $badHit = basename($file) . ':' . $fn;
+            $badHit = $bn . ':' . $fn;
         }
     }
+    if ($bn !== 'SafeProcessRunner.php' && str_contains($src, 'proc_open(')) {
+        $noShellExec = false;
+        $badHit = $bn . ':proc_open(';
+    }
 }
-$assert('Zero raw shell execution calls in src/Panel/Broker/', $noShellExec, $badHit);
+$assert('Zero raw shell execution calls in src/Panel/Broker/ (proc_open isolated to SafeProcessRunner)', $noShellExec, $badHit);
 
 // 2. PeerVerifier
 $myUid = function_exists('posix_geteuid') ? posix_geteuid() : 1000;

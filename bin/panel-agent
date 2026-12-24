@@ -46,6 +46,7 @@ $panelDb = new \Nexus\Panel\PanelDatabase(
 $audit = new \Nexus\Panel\AuditLedger($panelDb);
 $verifier = new \Nexus\Panel\Broker\PeerVerifier([], $allowedUsers);
 $registry = new \Nexus\Panel\Broker\ActionRegistry($audit);
+(new \Nexus\Panel\Broker\TenantActionHandler())->registerOn($registry);
 $daemon = new \Nexus\Panel\Broker\AgentDaemon($socketPath, $verifier, $registry, $audit, $socketGroup);
 
 fwrite(STDOUT, "[panel-agent] starting on {$socketPath} (group={$socketGroup}, allowed=" . implode(',', $allowedUsers) . ")\n");
