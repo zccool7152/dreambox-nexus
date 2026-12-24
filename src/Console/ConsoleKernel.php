@@ -266,7 +266,7 @@ class ConsoleKernel
             return 0;
         }
         echo "\033[0;33m!\033[0m {$res['reason']}\n";
-        return 2;
+        return 67; // EX_NOUSER: Postfix pipe(8) emits RFC 5321 550 User unknown
     }
 
     private function handlePmSnapshotSprints(): int

@@ -563,7 +563,7 @@ class MailController
                         Env::get('MAIL_USERNAME'),
                         Env::get('MAIL_PASSWORD'),
                         Env::get('MAIL_ENCRYPTION'),
-                        $mailbox['address'],
+                        $senderAddress,
                         (string)($user['name'] ?? 'Dreambox Nexus')
                     );
                     $smtpDispatched = $mailer->send($to, $subject, $scan['sanitized_html'], $bodyText);

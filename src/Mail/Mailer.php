@@ -64,8 +64,13 @@ class Mailer
             throw new RuntimeException('SMTP host and port must be configured.');
         }
 
+        $msgDomain = str_contains($this->fromAddress, '@')
+            ? substr((string)strrchr($this->fromAddress, '@'), 1)
+            : 'nexus.local';
         $encodedFromName = '=?UTF-8?B?' . base64_encode($this->fromName) . '?=';
         $headers = [
+            'Date: ' . gmdate('r'),
+            'Message-ID: <' . bin2hex(random_bytes(16)) . '@' . $msgDomain . '>',
             'MIME-Version: 1.0',
             "From: {$encodedFromName} <{$this->fromAddress}>",
             "Reply-To: {$this->fromAddress}",
