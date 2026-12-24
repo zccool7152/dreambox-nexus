@@ -193,6 +193,7 @@ class MailIngestService
         $bodyHtml = '';
         $attachments = [];
         $inlineImages = [];
+        $inlineMeta = [];
         $previewCount = 0;
         $previewBytes = 0;
 
@@ -206,16 +207,37 @@ class MailIngestService
             $bodyHtml,
             $attachments,
             $inlineImages,
+            $inlineMeta,
             $previewCount,
             $previewBytes,
             0
         );
 
+        $usedCids = [];
         if ($bodyHtml !== '' && !empty($inlineImages)) {
-            $bodyHtml = preg_replace_callback('/\bcid:([^"\'\s>]+)/i', static function (array $m) use ($inlineImages): string {
+            $bodyHtml = preg_replace_callback('/\bcid:([^"\'\s>]+)/i', static function (array $m) use ($inlineImages, &$usedCids): string {
                 $cid = strtolower(trim($m[1], "<> \t\r\n"));
-                return $inlineImages[$cid] ?? $m[0];
+                if (isset($inlineImages[$cid])) {
+                    $usedCids[$cid] = true;
+                    return $inlineImages[$cid];
+                }
+                return $m[0];
             }, $bodyHtml) ?? $bodyHtml;
+        }
+
+        // Promote any Content-ID inline image not referenced in HTML into attachments so nothing is dropped
+        foreach ($inlineMeta as $cid => $meta) {
+            if (!empty($usedCids[$cid])) {
+                continue;
+            }
+            $uriLen = strlen((string)($meta['preview_data_uri'] ?? ''));
+            if ($uriLen > 0 && ($previewCount >= 6 || ($previewBytes + $uriLen) > 8388608)) {
+                unset($meta['preview_data_uri']);
+            } elseif ($uriLen > 0) {
+                $previewCount++;
+                $previewBytes += $uriLen;
+            }
+            $attachments[] = $meta;
         }
 
         if ($bodyText === '' && $bodyHtml !== '') {
@@ -281,6 +303,7 @@ class MailIngestService
         string &$bodyHtml,
         array &$attachments,
         array &$inlineImages,
+        array &$inlineMeta,
         int &$previewCount,
         int &$previewBytes,
         int $depth = 0
@@ -320,6 +343,7 @@ class MailIngestService
                         $bodyHtml,
                         $attachments,
                         $inlineImages,
+                        $inlineMeta,
                         $previewCount,
                         $previewBytes,
                         $depth + 1
@@ -332,34 +356,7 @@ class MailIngestService
         $decoded = self::decodeTransfer($body, $transferEncoding);
         $mimeType = strtolower(trim(explode(';', $contentType)[0]));
 
-        // Inline CID image
-        if ($contentId !== '' && str_starts_with($mimeType, 'image/')) {
-            if (str_contains($decoded, MailScanner::EICAR_SIGNATURE)) {
-                $attachments[] = [
-                    'name' => 'cid_' . preg_replace('/[^a-zA-Z0-9._-]/', '_', $contentId) . '.bin',
-                    'size' => strlen($decoded),
-                    'content_type' => $mimeType,
-                    'content' => $decoded,
-                ];
-                return;
-            }
-            if ($mimeType === 'image/svg+xml') {
-                $attachments[] = [
-                    'name' => 'inline_blocked.svg',
-                    'size' => strlen($decoded),
-                    'content_type' => $mimeType,
-                ];
-                return;
-            }
-            $verified = MailScanner::verifyRasterImage($decoded, 2097152);
-            if ($verified !== null) {
-                $inlineImages[strtolower($contentId)] = 'data:' . $verified['mime'] . ';base64,' . base64_encode($verified['bytes']);
-                return;
-            }
-            return;
-        }
-
-        // File / image attachment (RFC 2231 filename*= or standard filename=/name=)
+        // Extract filename early (RFC 2231 filename*= or standard filename=/name=)
         $rawName = '';
         $combinedMeta = $contentDisposition . ';' . $contentType;
         if (preg_match('/(?:filename|name)\*\s*=\s*([^;\s]+)/i', $combinedMeta, $rm)) {
@@ -372,7 +369,45 @@ class MailIngestService
         } elseif (preg_match('/(?:filename|name)\s*=\s*(?:"([^"]+)"|([^;\s]+))/i', $combinedMeta, $fm)) {
             $rawName = ($fm[1] ?? '') !== '' ? $fm[1] : ($fm[2] ?? '');
         }
-        $isAttachment = str_contains(strtolower($contentDisposition), 'attachment') || $rawName !== '';
+        $isExplicitAttachment = str_contains(strtolower($contentDisposition), 'attachment');
+
+        // Inline CID image (only when NOT explicitly marked Content-Disposition: attachment — Gmail attaches Content-ID even on file attachments)
+        if ($contentId !== '' && str_starts_with($mimeType, 'image/') && !$isExplicitAttachment) {
+            if (str_contains($decoded, MailScanner::EICAR_SIGNATURE)) {
+                $attachments[] = [
+                    'name' => $rawName !== '' ? self::decodeMimeHeader(trim($rawName)) : ('cid_' . preg_replace('/[^a-zA-Z0-9._-]/', '_', $contentId) . '.bin'),
+                    'size' => strlen($decoded),
+                    'content_type' => $mimeType,
+                    'content' => $decoded,
+                ];
+                return;
+            }
+            if ($mimeType === 'image/svg+xml') {
+                $attachments[] = [
+                    'name' => $rawName !== '' ? self::decodeMimeHeader(trim($rawName)) : 'inline_blocked.svg',
+                    'size' => strlen($decoded),
+                    'content_type' => $mimeType,
+                ];
+                return;
+            }
+            $verified = MailScanner::verifyRasterImage($decoded, 4194304);
+            if ($verified !== null) {
+                $dataUri = 'data:' . $verified['mime'] . ';base64,' . base64_encode($verified['bytes']);
+                $cidKey = strtolower($contentId);
+                $inlineImages[$cidKey] = $dataUri;
+                $inlineMeta[$cidKey] = [
+                    'name' => $rawName !== '' ? self::decodeMimeHeader(trim($rawName)) : ('image_' . preg_replace('/[^a-zA-Z0-9._-]/', '_', $contentId)),
+                    'size' => strlen($decoded),
+                    'content_type' => $verified['mime'],
+                    'content' => $decoded,
+                    'preview_data_uri' => $dataUri,
+                ];
+                return;
+            }
+            return;
+        }
+
+        $isAttachment = $isExplicitAttachment || $rawName !== '';
 
         if ($isAttachment) {
             $attName = $rawName !== '' ? self::decodeMimeHeader(trim($rawName)) : 'attachment_' . bin2hex(random_bytes(3));
@@ -387,13 +422,16 @@ class MailIngestService
                 && $mimeType !== 'image/svg+xml'
                 && !str_contains($decoded, MailScanner::EICAR_SIGNATURE)
                 && $previewCount < 6
-                && $previewBytes < 6291456
+                && $previewBytes < 8388608
             ) {
-                $verified = MailScanner::verifyRasterImage($decoded, 2097152);
-                if ($verified !== null && ($previewBytes + strlen($verified['bytes'])) <= 6291456) {
-                    $attRecord['preview_data_uri'] = 'data:' . $verified['mime'] . ';base64,' . base64_encode($verified['bytes']);
-                    $previewCount++;
-                    $previewBytes += strlen($verified['bytes']);
+                $verified = MailScanner::verifyRasterImage($decoded, 4194304);
+                if ($verified !== null) {
+                    $uri = 'data:' . $verified['mime'] . ';base64,' . base64_encode($verified['bytes']);
+                    if (($previewBytes + strlen($uri)) <= 8388608) {
+                        $attRecord['preview_data_uri'] = $uri;
+                        $previewCount++;
+                        $previewBytes += strlen($uri);
+                    }
                 }
             }
             $attachments[] = $attRecord;

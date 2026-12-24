@@ -271,15 +271,44 @@ class ImapClient
         $bodyHtml = '';
         $attachments = [];
         $inlineImages = [];
+        $inlineMeta = [];
         $contentIdHeader = trim((string)($headers['content-id'] ?? ''), "<> \t\r\n");
 
-        $this->extractMimeParts($contentType, $transferEncoding, '', $contentIdHeader, $rawBody, $bodyText, $bodyHtml, $attachments, $inlineImages);
+        $this->extractMimeParts($contentType, $transferEncoding, '', $contentIdHeader, $rawBody, $bodyText, $bodyHtml, $attachments, $inlineImages, $inlineMeta);
 
+        $usedCids = [];
         if ($bodyHtml !== '' && !empty($inlineImages)) {
-            $bodyHtml = preg_replace_callback('/\bcid:([^"\'\s>]+)/i', static function (array $m) use ($inlineImages): string {
+            $bodyHtml = preg_replace_callback('/\bcid:([^"\'\s>]+)/i', static function (array $m) use ($inlineImages, &$usedCids): string {
                 $cid = strtolower(trim($m[1], "<> \t\r\n"));
-                return $inlineImages[$cid] ?? $m[0];
+                if (isset($inlineImages[$cid])) {
+                    $usedCids[$cid] = true;
+                    return $inlineImages[$cid];
+                }
+                return $m[0];
             }, $bodyHtml) ?? $bodyHtml;
+        }
+
+        // Promote unreferenced Content-ID inline images into attachments so Gmail attachments are never dropped
+        $prevCount = 0;
+        $prevBytes = 0;
+        foreach ($attachments as $pa) {
+            if (!empty($pa['preview_data_uri'])) {
+                $prevCount++;
+                $prevBytes += strlen((string)$pa['preview_data_uri']);
+            }
+        }
+        foreach ($inlineMeta as $cid => $meta) {
+            if (!empty($usedCids[$cid])) {
+                continue;
+            }
+            $uLen = strlen((string)($meta['preview_data_uri'] ?? ''));
+            if ($uLen > 0 && ($prevCount >= 6 || ($prevBytes + $uLen) > 8388608)) {
+                unset($meta['preview_data_uri']);
+            } elseif ($uLen > 0) {
+                $prevCount++;
+                $prevBytes += $uLen;
+            }
+            $attachments[] = $meta;
         }
 
         if ($bodyHtml === '' && $bodyText !== '') {
@@ -335,6 +364,7 @@ class ImapClient
         string &$bodyHtml,
         array &$attachments,
         array &$inlineImages,
+        array &$inlineMeta,
         int $depth = 0
     ): void {
         if ($depth > 10) {
@@ -368,7 +398,7 @@ class ImapClient
                 $pDisp = $pHeaders['content-disposition'] ?? '';
                 $pCid = trim((string)($pHeaders['content-id'] ?? ''), "<> \t\r\n");
 
-                $this->extractMimeParts($pType, $pEnc, $pDisp, $pCid, $partBody, $bodyText, $bodyHtml, $attachments, $inlineImages, $depth + 1);
+                $this->extractMimeParts($pType, $pEnc, $pDisp, $pCid, $partBody, $bodyText, $bodyHtml, $attachments, $inlineImages, $inlineMeta, $depth + 1);
             }
             return;
         }
@@ -376,24 +406,37 @@ class ImapClient
         $decodedPart = $this->decodeBodyContent($body, $transferEncoding);
         $mimeType = strtolower(trim(explode(';', $contentType)[0]));
 
-        if ($contentId !== '' && str_starts_with($mimeType, 'image/')) {
+        $hasFilename = (bool)preg_match('/(?:filename|name)\s*=\s*(?:"([^"]+)"|([^;\s]+))/i', $contentDisposition . ';' . $contentType, $fm);
+        $rawNameEarly = ($fm[1] ?? '') !== '' ? $fm[1] : ($fm[2] ?? '');
+        $isExplicitAttachment = str_contains(strtolower($contentDisposition), 'attachment');
+
+        if ($contentId !== '' && str_starts_with($mimeType, 'image/') && !$isExplicitAttachment) {
             if (str_contains($decodedPart, MailScanner::EICAR_SIGNATURE)) {
                 $attachments[] = [
-                    'name' => 'cid_' . preg_replace('/[^a-zA-Z0-9._-]/', '_', $contentId) . '.bin',
+                    'name' => $rawNameEarly !== '' ? $this->decodeMimeHeader(trim($rawNameEarly)) : ('cid_' . preg_replace('/[^a-zA-Z0-9._-]/', '_', $contentId) . '.bin'),
                     'size' => strlen($decodedPart),
                     'content_type' => $mimeType,
                     'content' => $decodedPart,
                 ];
                 return;
             }
-            $verifiedRaster = MailScanner::verifyRasterImage($decodedPart);
+            $verifiedRaster = MailScanner::verifyRasterImage($decodedPart, 4194304);
             if ($verifiedRaster !== null) {
-                $inlineImages[strtolower($contentId)] = 'data:' . $verifiedRaster['mime'] . ';base64,' . base64_encode($verifiedRaster['bytes']);
+                $dataUri = 'data:' . $verifiedRaster['mime'] . ';base64,' . base64_encode($verifiedRaster['bytes']);
+                $cidKey = strtolower($contentId);
+                $inlineImages[$cidKey] = $dataUri;
+                $inlineMeta[$cidKey] = [
+                    'name' => $rawNameEarly !== '' ? $this->decodeMimeHeader(trim($rawNameEarly)) : ('image_' . preg_replace('/[^a-zA-Z0-9._-]/', '_', $contentId)),
+                    'size' => strlen($decodedPart),
+                    'content_type' => $verifiedRaster['mime'],
+                    'content' => $decodedPart,
+                    'preview_data_uri' => $dataUri,
+                ];
                 return;
             }
             if ($mimeType === 'image/svg+xml') {
                 $attachments[] = [
-                    'name' => 'inline_blocked.svg',
+                    'name' => $rawNameEarly !== '' ? $this->decodeMimeHeader(trim($rawNameEarly)) : 'inline_blocked.svg',
                     'size' => strlen($decodedPart),
                     'content_type' => $mimeType,
                 ];
@@ -401,11 +444,10 @@ class ImapClient
             return;
         }
 
-        $hasFilename = (bool)preg_match('/(?:filename|name)\s*=\s*(?:"([^"]+)"|([^;\s]+))/i', $contentDisposition . ';' . $contentType, $fm);
-        $isAttachment = str_contains(strtolower($contentDisposition), 'attachment') || $hasFilename;
+        $isAttachment = $isExplicitAttachment || $hasFilename;
 
         if ($isAttachment) {
-            $rawName = ($fm[1] ?? '') !== '' ? $fm[1] : ($fm[2] ?? '');
+            $rawName = $rawNameEarly;
             $attName = $rawName !== '' ? $this->decodeMimeHeader(trim($rawName)) : 'attachment_' . bin2hex(random_bytes(3));
             $attRecord = [
                 'name' => $attName,
@@ -426,11 +468,11 @@ class ImapClient
                         $existingPreviewBytes += strlen((string)$prevAtt['preview_data_uri']);
                     }
                 }
-                if ($existingPreviews < 6 && $existingPreviewBytes < 6291456) {
-                    $verifiedRaster = MailScanner::verifyRasterImage($decodedPart, 2097152);
+                if ($existingPreviews < 6 && $existingPreviewBytes < 8388608) {
+                    $verifiedRaster = MailScanner::verifyRasterImage($decodedPart, 4194304);
                     if ($verifiedRaster !== null) {
                         $uri = 'data:' . $verifiedRaster['mime'] . ';base64,' . base64_encode($verifiedRaster['bytes']);
-                        if (($existingPreviewBytes + strlen($uri)) <= 6291456) {
+                        if (($existingPreviewBytes + strlen($uri)) <= 8388608) {
                             $attRecord['preview_data_uri'] = $uri;
                         }
                     }
