@@ -457,6 +457,13 @@
                                     <?php endif; ?>
                                 ></iframe>
                             </div>
+                            <div class="nx-mail-att-tray" id="nxReaderAttachmentsTray" hidden>
+                                <div class="nx-mail-att-tray-head">
+                                    <span class="nx-mail-att-tray-title" id="nxAttTrayTitle">Attachments</span>
+                                    <span class="nx-mail-att-tray-badge">Scanned by Nexus AV</span>
+                                </div>
+                                <div class="nx-mail-att-grid" id="nxReaderAttachmentsGrid"></div>
+                            </div>
                         </div>
 
                         <div class="nx-mail-tab-panel nx-mail-security-panel hidden"
@@ -811,6 +818,8 @@
                     'permissions' => $wsPerms,
                     'externalSyncInterval' => $wsExtSyncInterval,
                     'externalAccountCount' => count($accounts ?? []),
+                    'initialAttachments' => $activeMessage !== null ? array_values((array)($activeMessage['attachments'] ?? [])) : [],
+                    'initialScanStatus' => $activeMessage !== null ? (string)($activeMessage['scan_status'] ?? 'clean') : 'clean',
                 ];
                 $wsJson = json_encode($wsJsonPayload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
                 $wsOwnedDefaultFrom = (string)($mailbox['default_from_address'] ?? ($mailbox['address'] ?? ''));
@@ -1242,6 +1251,30 @@
                     </div>
                 </div>
             </div>
+
+            <!-- Gmail-Style Attachment Lightbox Modal -->
+            <div class="nx-att-lightbox" id="nxAttachmentLightbox" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="nxLightboxTitle">
+                <div class="nx-att-lightbox-bar">
+                    <div class="nx-att-lightbox-info">
+                        <div class="nx-att-lightbox-title" id="nxLightboxTitle">Attachment</div>
+                        <div class="nx-att-lightbox-meta" id="nxLightboxMeta"></div>
+                    </div>
+                    <div class="nx-att-lightbox-controls">
+                        <button type="button" class="nx-att-lb-btn" id="nxLightboxZoomOut" title="Zoom out (-)" aria-label="Zoom out">−</button>
+                        <button type="button" class="nx-att-lb-btn" id="nxLightboxZoomReset" title="Reset zoom (0)" aria-label="Reset zoom">100%</button>
+                        <button type="button" class="nx-att-lb-btn" id="nxLightboxZoomIn" title="Zoom in (+)" aria-label="Zoom in">+</button>
+                        <a class="nx-att-lb-btn nx-att-lb-download" id="nxLightboxDownload" href="#" download="attachment">↓ Download</a>
+                        <button type="button" class="nx-att-lb-btn nx-att-lb-close" id="nxLightboxClose" title="Close (Esc)" aria-label="Close preview">✕</button>
+                    </div>
+                </div>
+                <div class="nx-att-lightbox-stage" id="nxLightboxStage">
+                    <button type="button" class="nx-att-lightbox-nav nx-att-lightbox-prev" id="nxLightboxPrev" aria-label="Previous image">‹</button>
+                    <div class="nx-att-lightbox-viewport">
+                        <img id="nxLightboxImg" src="" alt="">
+                    </div>
+                    <button type="button" class="nx-att-lightbox-nav nx-att-lightbox-next" id="nxLightboxNext" aria-label="Next image">›</button>
+                </div>
+            </div>
         <?php endif; ?>
     </div>
 
@@ -1593,6 +1626,9 @@
 
             const sandboxHtml = payload.jail.sandbox_html || '';
             mountSandboxFrame(sandboxHtml);
+            document.dispatchEvent(new CustomEvent('nx:mail-opened', {
+                detail: { message: activeMessage, scanStatus: scanStatus }
+            }));
         }
 
         function setLoaderStage(stageIndex, subText) {
@@ -1721,6 +1757,7 @@
                 if (placeholderEl) placeholderEl.classList.remove('hidden');
 
                 document.querySelectorAll('.nx-mail-row.is-active').forEach(r => r.classList.remove('is-active'));
+                document.dispatchEvent(new CustomEvent('nx:mail-closed'));
             }
 
             try {

@@ -424,3 +424,294 @@
 .btn.hidden {
     display: none !important;
 }
+
+/* Gmail-Style Attachment Thumbnail Tray */
+.nx-mail-att-tray {
+    flex: none;
+    border-top: 1px solid var(--line);
+    padding: 0.85rem 1.15rem 1rem;
+    background: var(--card);
+}
+
+.nx-mail-att-tray[hidden] {
+    display: none !important;
+}
+
+.nx-mail-att-tray-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.65rem;
+}
+
+.nx-mail-att-tray-title {
+    font: 700 0.82rem/1.2 var(--font);
+    color: var(--tx);
+}
+
+.nx-mail-att-tray-badge {
+    font: 600 0.68rem/1 var(--mono);
+    color: #087068;
+    background: color-mix(in srgb, #087068 10%, transparent);
+    border: 1px solid color-mix(in srgb, #087068 25%, transparent);
+    padding: 0.22rem 0.5rem;
+    border-radius: 999px;
+}
+
+.nx-mail-att-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+}
+
+.nx-att-card {
+    width: 184px;
+    height: 142px;
+    padding: 0;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--card2);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    text-align: left;
+    transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.nx-att-card-image {
+    cursor: pointer;
+}
+
+.nx-att-card-image:hover {
+    transform: translateY(-2px);
+    border-color: var(--pri);
+    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.12);
+}
+
+.nx-att-card-file.is-quarantined {
+    border-color: #fda4af;
+    background: #fff1f2;
+}
+
+.nx-att-thumb-wrap {
+    position: relative;
+    height: 100px;
+    width: 100%;
+    background: rgba(15, 23, 42, 0.05);
+    overflow: hidden;
+}
+
+.nx-att-thumb-wrap img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.nx-att-thumb-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(15, 23, 42, 0.58);
+    color: #ffffff;
+    font: 700 0.74rem/1 var(--font);
+    opacity: 0;
+    transition: opacity 0.16s ease;
+}
+
+.nx-att-card-image:hover .nx-att-thumb-overlay,
+.nx-att-card-image:focus-visible .nx-att-thumb-overlay {
+    opacity: 1;
+}
+
+.nx-att-file-icon-box {
+    height: 100px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(15, 23, 42, 0.04);
+}
+
+.nx-att-card-footer {
+    height: 42px;
+    padding: 0 0.6rem;
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    background: var(--card);
+    border-top: 1px solid var(--line);
+}
+
+.nx-att-ext-badge {
+    flex: none;
+    padding: 0.18rem 0.36rem;
+    border-radius: 5px;
+    background: color-mix(in srgb, var(--pri) 14%, transparent);
+    color: var(--pri);
+    font: 800 0.62rem/1 var(--mono);
+    letter-spacing: 0.03em;
+}
+
+.nx-att-ext-badge.is-large {
+    padding: 0.42rem 0.65rem;
+    font-size: 0.78rem;
+}
+
+.nx-att-file-meta {
+    min-width: 0;
+    flex: 1;
+}
+
+.nx-att-file-name {
+    font: 700 0.72rem/1.25 var(--font);
+    color: var(--tx);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.nx-att-file-size {
+    font: 500 0.65rem/1.2 var(--mono);
+    color: var(--mu);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Full-Screen Attachment Lightbox */
+.nx-att-lightbox {
+    position: fixed;
+    inset: 0;
+    z-index: 10050;
+    display: none;
+    flex-direction: column;
+    background: rgba(15, 23, 42, 0.92);
+    backdrop-filter: blur(6px);
+}
+
+.nx-att-lightbox.show {
+    display: flex;
+}
+
+.nx-att-lightbox-bar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.85rem 1.25rem;
+    color: #f8fafc;
+    background: rgba(15, 23, 42, 0.65);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.nx-att-lightbox-info {
+    min-width: 0;
+}
+
+.nx-att-lightbox-title {
+    font: 700 0.92rem/1.25 var(--font);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.nx-att-lightbox-meta {
+    font: 500 0.72rem/1.2 var(--mono);
+    color: rgba(248, 250, 252, 0.72);
+    margin-top: 0.15rem;
+}
+
+.nx-att-lightbox-controls {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex: none;
+}
+
+.nx-att-lb-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 34px;
+    height: 34px;
+    padding: 0 0.7rem;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    background: rgba(255, 255, 255, 0.1);
+    color: #ffffff;
+    font: 700 0.8rem/1 var(--font);
+    text-decoration: none;
+    cursor: pointer;
+    transition: background 0.15s ease;
+}
+
+.nx-att-lb-btn:hover {
+    background: rgba(255, 255, 255, 0.22);
+}
+
+.nx-att-lb-close:hover {
+    background: #dc2626;
+    border-color: #dc2626;
+}
+
+.nx-att-lightbox-stage {
+    flex: 1 1 auto;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: auto;
+    padding: 1.5rem;
+}
+
+.nx-att-lightbox-viewport {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    min-height: 0;
+}
+
+#nxLightboxImg {
+    max-width: 90vw;
+    max-height: 80vh;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    border-radius: 8px;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55);
+    transition: transform 0.18s ease;
+    transform-origin: center center;
+}
+
+.nx-att-lightbox-nav {
+    position: fixed;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 46px;
+    height: 46px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    background: rgba(15, 23, 42, 0.72);
+    color: #ffffff;
+    font-size: 1.7rem;
+    line-height: 1;
+    cursor: pointer;
+    z-index: 2;
+}
+
+.nx-att-lightbox-nav[hidden] {
+    display: none !important;
+}
+
+.nx-att-lightbox-prev {
+    left: 1rem;
+}
+
+.nx-att-lightbox-next {
+    right: 1rem;
+}

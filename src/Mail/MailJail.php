@@ -591,50 +591,6 @@ class MailJail
                 . '</div>';
         }
 
-        $attachments = (array)($message['attachments'] ?? []);
-        $attHtml = '';
-        if (!empty($attachments)) {
-            $pills = [];
-            $gallery = [];
-            foreach ($attachments as $att) {
-                if (is_object($att)) {
-                    $att = (array)$att;
-                }
-                $name = is_array($att) ? (string)($att['name'] ?? 'attachment') : (is_scalar($att) ? (string)$att : 'attachment');
-                $sizeBytes = is_array($att) ? (int)($att['size'] ?? 0) : 0;
-                $sizeLabel = $sizeBytes >= 1048576
-                    ? number_format($sizeBytes / 1048576, 1) . ' MB'
-                    : ($sizeBytes >= 1024 ? round($sizeBytes / 1024) . ' KB' : ($sizeBytes > 0 ? $sizeBytes . ' B' : ''));
-                $escapedName = htmlspecialchars($name, ENT_QUOTES | ENT_HTML5, 'UTF-8');
-                $preview = is_array($att) ? (string)($att['preview_data_uri'] ?? '') : '';
-
-                if (
-                    $status !== 'infected'
-                    && $preview !== ''
-                    && preg_match('/^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+\/=]+$/', $preview) === 1
-                ) {
-                    $metaText = $escapedName . ($sizeLabel !== '' ? ' · ' . $sizeLabel : '');
-                    $gallery[] = '<figure class="nx-att-image-card">'
-                        . '<img src="' . $preview . '" alt="' . $escapedName . '">'
-                        . '<figcaption>' . $metaText . '</figcaption>'
-                        . '</figure>';
-                } else {
-                    $metaText = $escapedName . ($sizeLabel !== '' ? ' · ' . $sizeLabel : '') . ' (Execution Blocked)';
-                    $pills[] = '<span style="display:inline-block;padding:4px 10px;border-radius:999px;background:#f1f5f9;border:1px solid #cbd5e1;font-size:12px;color:#334155;">'
-                        . $metaText . '</span>';
-                }
-            }
-            $attHtml = '<div style="margin-top:18px;padding-top:12px;border-top:1px solid #e2e8f0;">';
-            if (!empty($gallery)) {
-                $attHtml .= '<div class="nx-att-gallery">' . implode('', $gallery) . '</div>';
-            }
-            if (!empty($pills)) {
-                $attHtml .= '<div style="display:flex;gap:8px;flex-wrap:wrap;' . (!empty($gallery) ? 'margin-top:10px;' : '') . '">'
-                    . implode(' ', $pills) . '</div>';
-            }
-            $attHtml .= '</div>';
-        }
-
         return '<!DOCTYPE html><html lang="en"><head>'
             . '<meta charset="UTF-8">'
             . '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src \'self\' data:; base-uri \'none\'; form-action \'none\';">'
@@ -650,14 +606,9 @@ class MailJail
             . '.nx-mail-content table{border-collapse:collapse;max-width:100%;}'
             . '.nx-remote-img-chip{display:inline-flex;align-items:center;padding:3px 9px;margin:2px 0;border-radius:6px;background:#f8fafc;border:1px dashed #cbd5e1;color:#64748b;font-size:12px;}'
             . '.nx-tracking-pixel{display:none;}'
-            . '.nx-att-gallery{display:flex;flex-wrap:wrap;gap:12px;}'
-            . '.nx-att-image-card{margin:0;padding:8px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;max-width:100%;}'
-            . '.nx-att-image-card img{display:block;max-width:100%;max-height:520px;width:auto;height:auto;border-radius:6px;}'
-            . '.nx-att-image-card figcaption{margin-top:6px;font-size:12px;color:#475569;}'
             . '</style></head><body>'
             . $warningHtml
             . '<div class="nx-mail-content">' . $sanitizedBody . '</div>'
-            . $attHtml
             . '</body></html>';
     }
 

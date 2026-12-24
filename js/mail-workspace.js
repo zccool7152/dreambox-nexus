@@ -763,4 +763,246 @@
     });
 
     startExternalAutoSyncTimer();
+
+    // 11. Gmail-Style Attachment Preview Tray & Click-to-Enlarge Lightbox
+    var attTray = document.getElementById('nxReaderAttachmentsTray');
+    var attTrayTitle = document.getElementById('nxAttTrayTitle');
+    var attGrid = document.getElementById('nxReaderAttachmentsGrid');
+    var lbModal = document.getElementById('nxAttachmentLightbox');
+    var lbTitle = document.getElementById('nxLightboxTitle');
+    var lbMeta = document.getElementById('nxLightboxMeta');
+    var lbImg = document.getElementById('nxLightboxImg');
+    var lbStage = document.getElementById('nxLightboxStage');
+    var lbDownload = document.getElementById('nxLightboxDownload');
+    var lbPrev = document.getElementById('nxLightboxPrev');
+    var lbNext = document.getElementById('nxLightboxNext');
+    var lbZoomIn = document.getElementById('nxLightboxZoomIn');
+    var lbZoomOut = document.getElementById('nxLightboxZoomOut');
+    var lbZoomReset = document.getElementById('nxLightboxZoomReset');
+    var lbClose = document.getElementById('nxLightboxClose');
+
+    var SAFE_IMG_URI_RE = /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+\/=]+$/;
+    var lightboxImages = [];
+    var lightboxIndex = 0;
+    var lightboxZoom = 1;
+
+    function isSafeImageDataUri(uri) {
+        return typeof uri === 'string' && SAFE_IMG_URI_RE.test(uri);
+    }
+
+    function formatBytes(bytes) {
+        var n = Number(bytes || 0);
+        if (!Number.isFinite(n) || n <= 0) return '';
+        if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
+        if (n >= 1024) return Math.round(n / 1024) + ' KB';
+        return n + ' B';
+    }
+
+    function getFileExt(name, mime) {
+        var s = String(name || '');
+        var dot = s.lastIndexOf('.');
+        if (dot > 0 && dot < s.length - 1) {
+            return s.slice(dot + 1, dot + 6).toUpperCase();
+        }
+        var m = String(mime || '').split('/')[1] || 'FILE';
+        return m.replace('+xml', '').slice(0, 5).toUpperCase();
+    }
+
+    function applyLightboxZoom(z) {
+        lightboxZoom = Math.max(0.5, Math.min(3, Math.round(z * 100) / 100));
+        if (lbImg) {
+            lbImg.style.transform = 'scale(' + lightboxZoom + ')';
+        }
+        if (lbZoomReset) {
+            lbZoomReset.textContent = Math.round(lightboxZoom * 100) + '%';
+        }
+    }
+
+    function showLightboxSlide(idx) {
+        if (!lightboxImages.length) return;
+        lightboxIndex = ((idx % lightboxImages.length) + lightboxImages.length) % lightboxImages.length;
+        var item = lightboxImages[lightboxIndex];
+        if (lbImg) {
+            lbImg.src = item.uri;
+            lbImg.alt = item.name;
+        }
+        if (lbTitle) lbTitle.textContent = item.name;
+        if (lbMeta) {
+            var parts = [];
+            if (item.sizeLabel) parts.push(item.sizeLabel);
+            if (lightboxImages.length > 1) parts.push((lightboxIndex + 1) + ' of ' + lightboxImages.length);
+            lbMeta.textContent = parts.join(' · ');
+        }
+        if (lbDownload) {
+            lbDownload.href = item.uri;
+            lbDownload.setAttribute('download', item.name);
+        }
+        var showNav = lightboxImages.length > 1;
+        if (lbPrev) lbPrev.hidden = !showNav;
+        if (lbNext) lbNext.hidden = !showNav;
+        applyLightboxZoom(1);
+    }
+
+    function openLightbox(idx) {
+        if (!lbModal || !lightboxImages.length) return;
+        showLightboxSlide(idx);
+        lbModal.classList.add('show');
+        lbModal.setAttribute('aria-hidden', 'false');
+    }
+
+    function closeLightbox() {
+        if (!lbModal) return;
+        lbModal.classList.remove('show');
+        lbModal.setAttribute('aria-hidden', 'true');
+        if (lbImg) lbImg.removeAttribute('src');
+        applyLightboxZoom(1);
+    }
+
+    function renderAttachmentTray(attachments, scanStatus) {
+        if (!attTray || !attGrid) return;
+        clearEl(attGrid);
+        lightboxImages = [];
+
+        var list = Array.isArray(attachments) ? attachments : [];
+        if (list.length === 0) {
+            attTray.hidden = true;
+            return;
+        }
+
+        var isInfected = String(scanStatus || 'clean').toLowerCase() === 'infected';
+        if (attTrayTitle) {
+            attTrayTitle.textContent = list.length === 1 ? '1 attachment' : (list.length + ' attachments');
+        }
+
+        list.forEach(function (rawAtt) {
+            var att = (rawAtt && typeof rawAtt === 'object') ? rawAtt : { name: String(rawAtt || 'attachment') };
+            var name = String(att.name || 'attachment');
+            var sizeLabel = formatBytes(att.size);
+            var mime = String(att.content_type || '');
+            var preview = String(att.preview_data_uri || '');
+            var ext = getFileExt(name, mime);
+
+            if (!isInfected && isSafeImageDataUri(preview)) {
+                var slideIndex = lightboxImages.length;
+                lightboxImages.push({ name: name, uri: preview, sizeLabel: sizeLabel });
+
+                var cardBtn = document.createElement('button');
+                cardBtn.type = 'button';
+                cardBtn.className = 'nx-att-card nx-att-card-image';
+                cardBtn.setAttribute('aria-label', 'Preview attachment ' + name);
+
+                var thumbWrap = document.createElement('div');
+                thumbWrap.className = 'nx-att-thumb-wrap';
+                var img = document.createElement('img');
+                img.src = preview;
+                img.alt = name;
+                var overlay = document.createElement('span');
+                overlay.className = 'nx-att-thumb-overlay';
+                overlay.textContent = 'Click to enlarge';
+                thumbWrap.appendChild(img);
+                thumbWrap.appendChild(overlay);
+
+                var footer = document.createElement('div');
+                footer.className = 'nx-att-card-footer';
+                var badge = document.createElement('span');
+                badge.className = 'nx-att-ext-badge';
+                badge.textContent = ext;
+                var meta = document.createElement('div');
+                meta.className = 'nx-att-file-meta';
+                var nm = document.createElement('div');
+                nm.className = 'nx-att-file-name';
+                nm.textContent = name;
+                var sz = document.createElement('div');
+                sz.className = 'nx-att-file-size';
+                sz.textContent = sizeLabel || 'Image';
+                meta.appendChild(nm);
+                meta.appendChild(sz);
+                footer.appendChild(badge);
+                footer.appendChild(meta);
+
+                cardBtn.appendChild(thumbWrap);
+                cardBtn.appendChild(footer);
+                cardBtn.addEventListener('click', function () {
+                    openLightbox(slideIndex);
+                });
+                attGrid.appendChild(cardBtn);
+            } else {
+                var fileCard = document.createElement('div');
+                fileCard.className = 'nx-att-card nx-att-card-file' + (isInfected ? ' is-quarantined' : '');
+
+                var iconBox = document.createElement('div');
+                iconBox.className = 'nx-att-file-icon-box';
+                var iconBadge = document.createElement('span');
+                iconBadge.className = 'nx-att-ext-badge is-large';
+                iconBadge.textContent = ext;
+                iconBox.appendChild(iconBadge);
+
+                var fFooter = document.createElement('div');
+                fFooter.className = 'nx-att-card-footer';
+                var fMeta = document.createElement('div');
+                fMeta.className = 'nx-att-file-meta';
+                var fName = document.createElement('div');
+                fName.className = 'nx-att-file-name';
+                fName.textContent = name;
+                var fSub = document.createElement('div');
+                fSub.className = 'nx-att-file-size';
+                fSub.textContent = (sizeLabel ? sizeLabel + ' · ' : '') + (isInfected ? 'Quarantined' : 'Blocked');
+                fMeta.appendChild(fName);
+                fMeta.appendChild(fSub);
+                fFooter.appendChild(fMeta);
+
+                fileCard.appendChild(iconBox);
+                fileCard.appendChild(fFooter);
+                attGrid.appendChild(fileCard);
+            }
+        });
+
+        attTray.hidden = false;
+    }
+
+    if (lbClose) lbClose.addEventListener('click', closeLightbox);
+    if (lbPrev) lbPrev.addEventListener('click', function () { showLightboxSlide(lightboxIndex - 1); });
+    if (lbNext) lbNext.addEventListener('click', function () { showLightboxSlide(lightboxIndex + 1); });
+    if (lbZoomIn) lbZoomIn.addEventListener('click', function () { applyLightboxZoom(lightboxZoom + 0.25); });
+    if (lbZoomOut) lbZoomOut.addEventListener('click', function () { applyLightboxZoom(lightboxZoom - 0.25); });
+    if (lbZoomReset) lbZoomReset.addEventListener('click', function () { applyLightboxZoom(1); });
+    if (lbStage) {
+        lbStage.addEventListener('click', function (e) {
+            if (e.target === lbStage || (e.target && e.target.classList && e.target.classList.contains('nx-att-lightbox-viewport'))) {
+                closeLightbox();
+            }
+        });
+    }
+
+    document.addEventListener('keydown', function (e) {
+        if (!lbModal || !lbModal.classList.contains('show')) return;
+        if (e.key === 'Escape') {
+            closeLightbox();
+        } else if (e.key === 'ArrowLeft') {
+            showLightboxSlide(lightboxIndex - 1);
+        } else if (e.key === 'ArrowRight') {
+            showLightboxSlide(lightboxIndex + 1);
+        } else if (e.key === '+' || e.key === '=') {
+            applyLightboxZoom(lightboxZoom + 0.25);
+        } else if (e.key === '-') {
+            applyLightboxZoom(lightboxZoom - 0.25);
+        } else if (e.key === '0') {
+            applyLightboxZoom(1);
+        }
+    });
+
+    document.addEventListener('nx:mail-opened', function (e) {
+        var detail = (e && e.detail) ? e.detail : {};
+        var msg = detail.message || {};
+        renderAttachmentTray(msg.attachments || [], detail.scanStatus || msg.scan_status || 'clean');
+    });
+
+    document.addEventListener('nx:mail-closed', function () {
+        closeLightbox();
+        renderAttachmentTray([], 'clean');
+    });
+
+    if (Array.isArray(wsData.initialAttachments) && wsData.initialAttachments.length > 0) {
+        renderAttachmentTray(wsData.initialAttachments, wsData.initialScanStatus || 'clean');
+    }
 })();
