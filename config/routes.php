@@ -2131,6 +2131,7 @@ $getPanelController = function () use ($app): \Nexus\Panel\PanelController {
     $tenantsBaseDir = (string)($panelConfig['tenants_base_dir'] ?? \Nexus\Panel\Broker\TenantActionHandler::TENANTS_BASE_DIR);
     $metricsReader = new \Nexus\Panel\Telemetry\MetricsReader($tenantRepo, $cfTunnelRepo, $appRepo, '/proc', '/sys/fs/cgroup', $tenantsBaseDir);
     $logViewer = new \Nexus\Panel\Telemetry\ScopedLogViewer('/var/log/nginx', $tenantsBaseDir);
+    $securitySvc = new \Nexus\Panel\Security\SecurityCenterService($panelDb, $broker, $audit);
 
     return new \Nexus\Panel\PanelController(
         $auth,
@@ -2161,7 +2162,8 @@ $getPanelController = function () use ($app): \Nexus\Panel\PanelController {
         $sftpSvc,
         $mailSvc,
         $metricsReader,
-        $logViewer
+        $logViewer,
+        $securitySvc
     );
 };
 
@@ -2936,3 +2938,63 @@ $router->get('/api/v1/panel/telemetry/logs', function (Request $req) use ($getTe
 $router->get('/api/v1/panel/telemetry/sources', function (Request $req) use ($getTelemetryController) {
     return $getTelemetryController()->sources($req);
 }, [], 'api.panel.telemetry.sources');
+
+// ── DBPanel Security Center & Admin-Only Host Controls (DBPANEL-25) ──────────
+$getSecurityController = function () use ($app): \Nexus\Panel\Security\SecurityController {
+    /** @var Database $db */
+    $db = $app->getContainer()->make(Database::class);
+    $session = new \Nexus\Security\Session($db);
+    $hasher = new \Nexus\Crypto\Hasher();
+    $auth = new \Nexus\Auth\Auth($session, $hasher, $db);
+    $csrf = new \Nexus\Security\Csrf((string)\Nexus\Core\Env::get('APP_KEY', ''));
+
+    $basePath = $app->getBasePath();
+    $panelConfigFile = $basePath . '/config/panel.php';
+    $panelConfig = is_file($panelConfigFile) ? (require $panelConfigFile) : [];
+    if (!is_array($panelConfig)) {
+        $panelConfig = [];
+    }
+
+    $panelDb = new \Nexus\Panel\PanelDatabase(
+        is_array($panelConfig['database'] ?? null) ? $panelConfig['database'] : null
+    );
+    $audit = new \Nexus\Panel\AuditLedger($panelDb);
+    $broker = new \Nexus\Panel\Broker\BrokerClient((string)($panelConfig['broker_socket'] ?? '/run/panel/agent.sock'));
+    $secSvc = new \Nexus\Panel\Security\SecurityCenterService($panelDb, $broker, $audit);
+    $contextMgr = new \Nexus\Panel\ContextManager($panelDb, $audit);
+    $jwtService = new \Nexus\Panel\PanelJwtService();
+
+    return new \Nexus\Panel\Security\SecurityController($auth, $secSvc, $contextMgr, $jwtService, $csrf, $session);
+};
+
+$router->get('/api/v1/panel/security', function (Request $req) use ($getSecurityController) {
+    return $getSecurityController()->index($req);
+}, [], 'api.panel.security.index');
+
+$router->put('/api/v1/panel/security/domains/{domain}/rules', function (Request $req, string $domain) use ($getSecurityController) {
+    return $getSecurityController()->saveDomainRules($req, $domain);
+}, [], 'api.panel.security.domain_rules');
+
+$router->post('/api/v1/panel/security/ssh-keys', function (Request $req) use ($getSecurityController) {
+    return $getSecurityController()->addSshKey($req);
+}, [], 'api.panel.security.ssh_keys.add');
+
+$router->delete('/api/v1/panel/security/ssh-keys/{id}', function (Request $req, string $id) use ($getSecurityController) {
+    return $getSecurityController()->revokeSshKey($req, $id);
+}, [], 'api.panel.security.ssh_keys.revoke');
+
+$router->post('/api/v1/panel/security/fail2ban', function (Request $req) use ($getSecurityController) {
+    return $getSecurityController()->fail2ban($req);
+}, [], 'api.panel.security.fail2ban');
+
+$router->post('/api/v1/panel/security/host/firewall', function (Request $req) use ($getSecurityController) {
+    return $getSecurityController()->hostFirewall($req);
+}, [], 'api.panel.security.host.firewall');
+
+$router->post('/api/v1/panel/security/host/sysctl', function (Request $req) use ($getSecurityController) {
+    return $getSecurityController()->hostSysctl($req);
+}, [], 'api.panel.security.host.sysctl');
+
+$router->post('/api/v1/panel/security/host/packages', function (Request $req) use ($getSecurityController) {
+    return $getSecurityController()->hostPackages($req);
+}, [], 'api.panel.security.host.packages');

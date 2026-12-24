@@ -1730,4 +1730,152 @@
             }
         });
     }
+
+    // ── Security Center & Admin-Only Host Controls (DBPANEL-25) ──────────────
+    const secRulesForm = document.getElementById('dbpSecDomainRulesForm');
+    const secNginxPreview = document.getElementById('dbpSecNginxPreview');
+    const secSshKeyForm = document.getElementById('dbpSecSshKeyForm');
+    const secSshKeysBody = document.getElementById('dbpSecSshKeysBody');
+    const secF2bForm = document.getElementById('dbpSecF2bForm');
+    const secFwForm = document.getElementById('dbpSecFirewallForm');
+    const secSysctlForm = document.getElementById('dbpSecSysctlForm');
+    const secPkgBtn = document.getElementById('dbpSecPackagesBtn');
+
+    if (secRulesForm) {
+        secRulesForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fd = new FormData(secRulesForm);
+            const domain = String(fd.get('domain') || '').trim();
+            if (!domain) return;
+            try {
+                const res = await apiFetch('/api/v1/panel/security/domains/' + encodeURIComponent(domain) + '/rules', {
+                    method: 'PUT',
+                    body: JSON.stringify({
+                        tenant_slug: String(fd.get('tenant_slug') || '').trim(),
+                        deny_ips: parseCsv(fd.get('deny_ips')),
+                        allow_ips: parseCsv(fd.get('allow_ips')),
+                        hotlink_protection: {
+                            enabled: secRulesForm.querySelector('input[name="hotlink_enabled"]')?.checked === true,
+                            allowed_referers: parseCsv(fd.get('allowed_referers')),
+                        },
+                    }),
+                });
+                if (secNginxPreview && res.data?.rule?.nginx_snippet) {
+                    secNginxPreview.hidden = false;
+                    secNginxPreview.textContent = String(res.data.rule.nginx_snippet);
+                }
+                showToast('Domain security rules saved.');
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+    if (secSshKeyForm) {
+        secSshKeyForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fd = new FormData(secSshKeyForm);
+            try {
+                await apiFetch('/api/v1/panel/security/ssh-keys', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        tenant_slug: String(fd.get('tenant_slug') || '').trim(),
+                        label: String(fd.get('label') || '').trim(),
+                        public_key: String(fd.get('public_key') || '').trim(),
+                    }),
+                });
+                showToast('SSH key added.');
+                window.location.reload();
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+    if (secSshKeysBody) {
+        secSshKeysBody.addEventListener('click', async (e) => {
+            const btn = e.target.closest('button[data-dbp-sec-revoke-key]');
+            if (!btn) return;
+            const id = btn.getAttribute('data-dbp-sec-revoke-key') || '';
+            try {
+                await apiFetch('/api/v1/panel/security/ssh-keys/' + encodeURIComponent(id), { method: 'DELETE' });
+                showToast('SSH key revoked.');
+                window.location.reload();
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+    if (secF2bForm) {
+        secF2bForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fd = new FormData(secF2bForm);
+            try {
+                await apiFetch('/api/v1/panel/security/fail2ban', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        action: String(fd.get('action') || 'status'),
+                        jail: String(fd.get('jail') || 'sshd').trim(),
+                        ip: String(fd.get('ip') || '').trim(),
+                    }),
+                });
+                showToast('Fail2Ban action executed.');
+                window.location.reload();
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+    if (secFwForm) {
+        secFwForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fd = new FormData(secFwForm);
+            try {
+                const portRaw = String(fd.get('port') || '').trim();
+                await apiFetch('/api/v1/panel/security/host/firewall', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        action: String(fd.get('action') || 'allow'),
+                        cidr: String(fd.get('cidr') || '').trim(),
+                        port: portRaw ? Number(portRaw) : undefined,
+                    }),
+                });
+                showToast('Firewall rule applied with rollback snapshot.');
+                window.location.reload();
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+    if (secSysctlForm) {
+        secSysctlForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fd = new FormData(secSysctlForm);
+            try {
+                await apiFetch('/api/v1/panel/security/host/sysctl', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        key: String(fd.get('key') || ''),
+                        value: Number(fd.get('value') || 0),
+                    }),
+                });
+                showToast('sysctl updated with rollback snapshot.');
+                window.location.reload();
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+    if (secPkgBtn) {
+        secPkgBtn.addEventListener('click', async () => {
+            try {
+                await apiFetch('/api/v1/panel/security/host/packages', {
+                    method: 'POST',
+                    body: JSON.stringify({ action: 'status', dry_run: true }),
+                });
+                showToast('Package update status checked & snapshotted.');
+                window.location.reload();
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
 })();

@@ -54,6 +54,7 @@ class PanelController
     private ?Mail\MailStackService $mailSvc;
     private ?Telemetry\MetricsReader $metricsReader;
     private ?Telemetry\ScopedLogViewer $logViewer;
+    private ?Security\SecurityCenterService $securitySvc;
 
     /**
      * @param array<string, mixed> $panelConfig
@@ -87,7 +88,8 @@ class PanelController
         ?Files\SftpAccountService $sftpSvc = null,
         ?Mail\MailStackService $mailSvc = null,
         ?Telemetry\MetricsReader $metricsReader = null,
-        ?Telemetry\ScopedLogViewer $logViewer = null
+        ?Telemetry\ScopedLogViewer $logViewer = null,
+        ?Security\SecurityCenterService $securitySvc = null
     ) {
         $this->auth = $auth;
         $this->roleMgr = $roleMgr;
@@ -118,6 +120,7 @@ class PanelController
         $this->mailSvc = $mailSvc;
         $this->metricsReader = $metricsReader;
         $this->logViewer = $logViewer;
+        $this->securitySvc = $securitySvc;
     }
 
     /**
@@ -178,6 +181,9 @@ class PanelController
         $telemetrySnapshot = ($this->metricsReader !== null && $activeContext !== null)
             ? $this->metricsReader->buildSnapshot($activeContext)
             : null;
+        $securityOverview = ($this->securitySvc !== null && $activeContext !== null)
+            ? $this->securitySvc->getOverview($activeContext)
+            : null;
 
         $view = $this->view ?? new View(dirname(__DIR__, 2) . '/resources/views');
         $html = $view->render('panel.index', [
@@ -214,6 +220,7 @@ class PanelController
             'mailDomains' => $mailDomains,
             'webmailConfig' => $webmailConfig,
             'telemetrySnapshot' => $telemetrySnapshot,
+            'securityOverview' => $securityOverview,
             'wsActive' => '/panel',
         ]);
 
@@ -250,6 +257,7 @@ class PanelController
             ['id' => 'sec_files', 'type' => 'section', 'title' => 'File Manager & SFTP', 'subtitle' => 'realpath()-jailed files, Trash, Disk Usage & chrooted SFTP', 'action' => 'section:files'],
             ['id' => 'sec_mail', 'type' => 'section', 'title' => 'Mail Stack (Postfix/Dovecot/Roundcube)', 'subtitle' => 'Mailboxes, quotas, SpamAssassin, DKIM/SPF/DMARC & webmail', 'action' => 'section:mail'],
             ['id' => 'sec_telemetry', 'type' => 'section', 'title' => 'Telemetry & Scoped Logs', 'subtitle' => 'Tier 0 CPU/RAM/disk SVG gauges, cgroup v2 & redacted logs', 'action' => 'section:telemetry'],
+            ['id' => 'sec_security', 'type' => 'section', 'title' => 'Security Center & Host Controls', 'subtitle' => 'Fail2Ban, IP Blocker, Hotlink, WAF, SSH Keys & Admin Controls', 'action' => 'section:security'],
             ['id' => 'sec_secrets', 'type' => 'section', 'title' => 'Secrets Vault', 'subtitle' => 'Scoped Bearer tokens encrypted with AES-256-GCM', 'action' => 'section:secrets'],
             ['id' => 'sec_audit', 'type' => 'section', 'title' => 'Audit Ledger', 'subtitle' => 'Immutable hash-chained operational audit trail', 'action' => 'section:audit'],
             ['id' => 'sec_contexts', 'type' => 'section', 'title' => 'Contexts & Access', 'subtitle' => 'Switch active admin / operator / user scope', 'action' => 'section:contexts'],

@@ -37,6 +37,7 @@ $mailboxes = is_array($mailboxes ?? null) ? $mailboxes : [];
 $mailDomains = is_array($mailDomains ?? null) ? $mailDomains : [];
 $webmailConfig = is_array($webmailConfig ?? null) ? $webmailConfig : ['client' => 'Roundcube', 'launch_url' => '/webmail/'];
 $telemetrySnapshot = is_array($telemetrySnapshot ?? null) ? $telemetrySnapshot : null;
+$securityOverview = is_array($securityOverview ?? null) ? $securityOverview : null;
 
 $cssFile = dirname(__DIR__, 3) . '/css/dbpanel.css';
 $jsFile = dirname(__DIR__, 3) . '/js/dbpanel.js';
@@ -119,6 +120,7 @@ $clientCfgJson = json_encode([
                     <button type="button" class="dbp-tab" data-dbp-tab="files">File Manager &amp; SFTP</button>
                     <button type="button" class="dbp-tab" data-dbp-tab="mail">Mail Stack</button>
                     <button type="button" class="dbp-tab" data-dbp-tab="telemetry">Telemetry &amp; Logs</button>
+                    <button type="button" class="dbp-tab" data-dbp-tab="security">Security Center</button>
                     <button type="button" class="dbp-tab" data-dbp-tab="secrets">Secrets Vault</button>
                     <button type="button" class="dbp-tab" data-dbp-tab="audit">Audit Ledger</button>
                     <button type="button" class="dbp-tab" data-dbp-tab="contexts">Contexts &amp; Access</button>
@@ -212,6 +214,8 @@ $clientCfgJson = json_encode([
                 <?php include __DIR__ . '/mail.php'; ?>
 
                 <?php include __DIR__ . '/telemetry.php'; ?>
+
+                <?php include __DIR__ . '/security.php'; ?>
 
                 <!-- Secrets Vault -->
                 <section id="sec-secrets" class="dbp-section" hidden>

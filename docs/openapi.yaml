@@ -14717,3 +14717,156 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+
+  /api/v1/panel/security:
+    get:
+      tags: [DBPanel]
+      summary: Retrieve Security Center Overview (IP Rules, SSH Keys, WAF & Admin Host Snapshots)
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Security overview retrieved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardErrorResponse' }
+
+  /api/v1/panel/security/domains/{domain}/rules:
+    put:
+      tags: [DBPanel]
+      summary: Save Declarative IP Blocker & Hotlink Protection Rules for Domain
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - { in: path, name: domain, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Rules saved and compiled to Nginx include block.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+        '422':
+          description: Invalid IP/CIDR or injection rejected.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardErrorResponse' }
+
+  /api/v1/panel/security/ssh-keys:
+    post:
+      tags: [DBPanel]
+      summary: Add Labeled SSH Authorized Key for Tenant Account
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      responses:
+        '201':
+          description: SSH key added with SHA-256 fingerprint.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+
+  /api/v1/panel/security/ssh-keys/{id}:
+    delete:
+      tags: [DBPanel]
+      summary: Revoke SSH Authorized Key
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: SSH key revoked.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+
+  /api/v1/panel/security/fail2ban:
+    post:
+      tags: [DBPanel]
+      summary: Admin-Only Fail2Ban / BFM Action (status, ban, unban)
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      responses:
+        '200':
+          description: Fail2Ban action executed and audited.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+        '403':
+          description: Strictly admin-only; operator and tenant roles rejected.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardErrorResponse' }
+
+  /api/v1/panel/security/host/firewall:
+    post:
+      tags: [DBPanel]
+      summary: Admin-Only Allowlisted Host Firewall Rule with Pre-Change Rollback Snapshot
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      responses:
+        '200':
+          description: Firewall rule processed with rollback snapshot.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+        '403':
+          description: Strictly admin-only.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardErrorResponse' }
+
+  /api/v1/panel/security/host/sysctl:
+    post:
+      tags: [DBPanel]
+      summary: Admin-Only Allowlisted Kernel sysctl Tuning with Pre-Change Rollback Snapshot
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      responses:
+        '200':
+          description: sysctl tuning processed with rollback snapshot.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+        '403':
+          description: Strictly admin-only.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardErrorResponse' }
+
+  /api/v1/panel/security/host/packages:
+    post:
+      tags: [DBPanel]
+      summary: Admin-Only Host Package Update Status & Security Patching with Rollback Snapshot
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      responses:
+        '200':
+          description: Package operation completed with rollback snapshot.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+        '403':
+          description: Strictly admin-only.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardErrorResponse' }

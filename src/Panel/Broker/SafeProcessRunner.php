@@ -26,6 +26,11 @@ class SafeProcessRunner
         '/usr/sbin/postmap',
         '/usr/sbin/postfix',
         '/usr/bin/doveadm',
+        '/usr/bin/fail2ban-client',
+        '/usr/sbin/ufw',
+        '/usr/sbin/nft',
+        '/usr/sbin/sysctl',
+        '/usr/bin/apt-get',
     ];
 
     /** @var callable|null */

@@ -76,6 +76,20 @@ class ActionRegistry
         }
 
         $def = $this->actions[$method];
+        if (!empty($def['admin_only']) && isset($meta['context_role']) && strtolower((string)$meta['context_role']) !== 'admin') {
+            $this->recordAudit(
+                $actor,
+                "broker.{$method}.admin_denied",
+                "broker:{$method}",
+                ['context_role' => (string)$meta['context_role']],
+                'n/a',
+                403,
+                $traceId,
+                $peerCred
+            );
+            return $this->errorResponse($id, -32003, "Forbidden: admin-only broker action '{$method}' denied.");
+        }
+
         $validation = SchemaValidator::validate($params, $def['schema']);
         if (!$validation['valid']) {
             $this->recordAudit(
