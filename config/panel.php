@@ -7,7 +7,7 @@ $panelDbName = (string)Env::get('DBPANEL_MONGO_DATABASE', 'dbpanel');
 
 return [
     'enabled' => filter_var(Env::get('DBPANEL_ENABLED', 'true'), FILTER_VALIDATE_BOOLEAN),
-    'version' => '0.1.0-alpha',
+    'version' => '1.0.0',
     'runtime_user' => (string)Env::get('DBPANEL_RUNTIME_USER', 'panel-sys'),
     'broker_socket' => (string)Env::get('DBPANEL_BROKER_SOCKET', '/run/panel/agent.sock'),
     'broker_group' => (string)Env::get('DBPANEL_BROKER_GROUP', 'panel-sys'),
