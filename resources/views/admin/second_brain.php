@@ -19,6 +19,10 @@ $upstreamError = (string)($overview['error'] ?? '');
 $nonceAttr = View::escape((string)($nonce ?? Headers::getNonce()));
 $baseEsc = View::escape($appBase);
 $csrfTokenStr = (string)($csrfToken ?? '');
+$sbCssFile = dirname(__DIR__, 3) . '/css/second-brain-admin.css';
+$sbJsFile = dirname(__DIR__, 3) . '/js/second-brain-admin.js';
+$sbCssVer = is_file($sbCssFile) ? (string)filemtime($sbCssFile) : (string)time();
+$sbJsVer = is_file($sbJsFile) ? (string)filemtime($sbJsFile) : (string)time();
 
 $formatBytes = static function (int|float $bytes): string {
     if ($bytes < 1024) {
@@ -57,7 +61,7 @@ $clientCfgJson = json_encode([
     <link rel="icon" type="image/png" sizes="32x32" href="<?= $baseEsc ?>/brand/favicon-32x32.png">
     <link rel="icon" type="image/png" sizes="16x16" href="<?= $baseEsc ?>/brand/favicon-16x16.png">
     <link rel="stylesheet" href="<?= $baseEsc ?>/css/theme.css">
-    <link rel="stylesheet" href="<?= $baseEsc ?>/css/second-brain-admin.css">
+    <link rel="stylesheet" href="<?= $baseEsc ?>/css/second-brain-admin.css?v=<?= View::escape($sbCssVer) ?>">
 </head>
 <body>
     <?php include dirname(__DIR__) . '/partials/topbar.php'; ?>
@@ -380,6 +384,6 @@ $clientCfgJson = json_encode([
     <div id="sbToast" class="sb-toast" role="status" aria-live="polite"></div>
 
     <script type="application/json" id="nxBrainConfig" nonce="<?= $nonceAttr ?>"><?= $clientCfgJson ?></script>
-    <script src="<?= $baseEsc ?>/js/second-brain-admin.js" defer nonce="<?= $nonceAttr ?>"></script>
+    <script src="<?= $baseEsc ?>/js/second-brain-admin.js?v=<?= View::escape($sbJsVer) ?>" defer nonce="<?= $nonceAttr ?>"></script>
 </body>
 </html>
