@@ -10,6 +10,11 @@ return [
     'version' => '0.1.0-alpha',
     'runtime_user' => (string)Env::get('DBPANEL_RUNTIME_USER', 'panel-sys'),
     'broker_socket' => (string)Env::get('DBPANEL_BROKER_SOCKET', '/run/panel/agent.sock'),
+    'broker_group' => (string)Env::get('DBPANEL_BROKER_GROUP', 'panel-sys'),
+    'broker_allowed_users' => array_values(array_filter(array_map(
+        'trim',
+        explode(',', (string)Env::get('DBPANEL_BROKER_ALLOWED_USERS', 'root,panel-sys,www-data'))
+    ))),
     'storage_path' => dirname(__DIR__) . '/storage/app/private/panel',
 
     'database' => [

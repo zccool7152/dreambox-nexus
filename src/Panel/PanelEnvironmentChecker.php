@@ -271,15 +271,45 @@ class PanelEnvironmentChecker
         $perms = fileperms($socketPath) & 0777;
         $octal = sprintf('%04o', $perms);
         $passed = ($perms & 0007) === 0;
+        if (!$passed) {
+            return [
+                'id' => 'broker_socket',
+                'name' => 'Tier 2 Broker Socket (/run/panel/agent.sock)',
+                'passed' => false,
+                'severity' => 'required',
+                'details' => "Insecure broker socket permissions ({$octal}) on {$socketPath}; world access is strictly forbidden (expected 0660).",
+            ];
+        }
+
+        if (@filetype($socketPath) === 'socket') {
+            try {
+                $client = new \Nexus\Panel\Broker\BrokerClient($socketPath);
+                $ping = $client->ping('panel-env-check');
+                $actionCount = count((array)($ping['actions'] ?? []));
+                return [
+                    'id' => 'broker_socket',
+                    'name' => 'Tier 2 Broker Socket (/run/panel/agent.sock)',
+                    'passed' => true,
+                    'severity' => 'required',
+                    'details' => "Connected to live panel-agent v" . (string)($ping['version'] ?? '?') . " (pid=" . (string)($ping['pid'] ?? '?') . ", perms={$octal}, actions={$actionCount}).",
+                ];
+            } catch (\Throwable $e) {
+                return [
+                    'id' => 'broker_socket',
+                    'name' => 'Tier 2 Broker Socket (/run/panel/agent.sock)',
+                    'passed' => false,
+                    'severity' => 'required',
+                    'details' => "Broker socket exists ({$octal}) but ping failed: " . $e->getMessage(),
+                ];
+            }
+        }
 
         return [
             'id' => 'broker_socket',
             'name' => 'Tier 2 Broker Socket (/run/panel/agent.sock)',
-            'passed' => $passed,
+            'passed' => true,
             'severity' => 'required',
-            'details' => $passed
-                ? "Broker socket permissions verified ({$octal}, no world access): {$socketPath}."
-                : "Insecure broker socket permissions ({$octal}) on {$socketPath}; world access is strictly forbidden (expected 0660).",
+            'details' => "Broker socket permissions verified ({$octal}, no world access): {$socketPath}.",
         ];
     }
 

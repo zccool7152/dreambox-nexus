@@ -1,23 +1,25 @@
-# DBPanel Tier 2 Allowlisted Broker Daemon (panel-agent) — Systemd Template
-# Activated in Sprint 2 (DBPANEL-11). Listens solely on /run/panel/agent.sock (0660 root:panel-sys).
+# DBPanel Tier 2 Allowlisted Broker Daemon (panel-agent)
+# Listens solely on /run/panel/agent.sock (0660 root:panel-sys), kernel SCM_CREDENTIALS verified.
 [Unit]
 Description=DBPanel Tier 2 Allowlisted JSON-RPC Broker Daemon (panel-agent)
-After=network.target
+After=network.target mongod.service
+Wants=mongod.service
 
 [Service]
 Type=simple
 User=root
 Group=panel-sys
+UMask=0007
 RuntimeDirectory=panel
 RuntimeDirectoryMode=0750
 WorkingDirectory=/var/www/dreambox-nexus
 
-# Strict isolation while retaining targeted broker socket setup
+# Minimal isolation: AF_UNIX for broker socket, AF_INET for local MongoDB AuditLedger
 PrivateTmp=true
 ProtectHome=read-only
-RestrictAddressFamilies=AF_UNIX
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 
-ExecStart=/usr/bin/php /var/www/dreambox-nexus/bin/panel-agent --socket=/run/panel/agent.sock
+ExecStart=/usr/bin/php /var/www/dreambox-nexus/bin/panel-agent --socket=/run/panel/agent.sock --group=panel-sys --allowed-users=root,panel-sys,www-data
 Restart=on-failure
 RestartSec=3
 

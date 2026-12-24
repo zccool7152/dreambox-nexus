@@ -1,0 +1,53 @@
+#!/usr/bin/env php
+<?php
+declare(strict_types=1);
+
+if (PHP_SAPI !== 'cli') {
+    http_response_code(403);
+    exit("Forbidden: CLI execution only.\n");
+}
+
+$baseDir = dirname(__DIR__);
+require_once $baseDir . '/src/Core/Autoloader.php';
+$autoloader = new \Nexus\Core\Autoloader($baseDir);
+$autoloader->addNamespace('Nexus', $baseDir . '/src');
+$autoloader->register();
+
+$envFile = $baseDir . '/.env';
+if (is_file($envFile)) {
+    \Nexus\Core\Env::load($envFile);
+}
+
+$panelConfigFile = $baseDir . '/config/panel.php';
+$panelConfig = is_file($panelConfigFile) ? (require $panelConfigFile) : [];
+if (!is_array($panelConfig)) {
+    $panelConfig = [];
+}
+
+$socketPath = (string)($panelConfig['broker_socket'] ?? '/run/panel/agent.sock');
+$socketGroup = (string)($panelConfig['broker_group'] ?? 'panel-sys');
+$allowedUsers = is_array($panelConfig['broker_allowed_users'] ?? null)
+    ? $panelConfig['broker_allowed_users']
+    : ['root', 'panel-sys', 'www-data'];
+
+foreach (array_slice($argv, 1) as $arg) {
+    if (str_starts_with($arg, '--socket=')) {
+        $socketPath = substr($arg, 9);
+    } elseif (str_starts_with($arg, '--group=')) {
+        $socketGroup = substr($arg, 8);
+    } elseif (str_starts_with($arg, '--allowed-users=')) {
+        $allowedUsers = array_values(array_filter(array_map('trim', explode(',', substr($arg, 16)))));
+    }
+}
+
+$panelDb = new \Nexus\Panel\PanelDatabase(
+    is_array($panelConfig['database'] ?? null) ? $panelConfig['database'] : null
+);
+$audit = new \Nexus\Panel\AuditLedger($panelDb);
+$verifier = new \Nexus\Panel\Broker\PeerVerifier([], $allowedUsers);
+$registry = new \Nexus\Panel\Broker\ActionRegistry($audit);
+$daemon = new \Nexus\Panel\Broker\AgentDaemon($socketPath, $verifier, $registry, $audit, $socketGroup);
+
+fwrite(STDOUT, "[panel-agent] starting on {$socketPath} (group={$socketGroup}, allowed=" . implode(',', $allowedUsers) . ")\n");
+$daemon->serveForever();
+fwrite(STDOUT, "[panel-agent] stopped cleanly.\n");
