@@ -50,7 +50,10 @@ mkdir($nginxDir, 0700, true);
 mkdir($certsDir . '/t1md.com', 0700, true);
 mkdir($certsDir . '/brain.t1md.com', 0700, true);
 mkdir($certsDir . '/mail.t1md.com', 0700, true);
+$cronDir = $tmpDir . '/cron.d';
 mkdir($sqliteDir, 0700, true);
+mkdir($cronDir, 0700, true);
+file_put_contents($cronDir . '/dreambox-nexus', "# comment line\n* * * * * www-data /usr/bin/php /var/www/dreambox-nexus/bin/nexus schedule:run\n");
 
 // 1. Write fixture Nginx configs mimicking usvds9001
 file_put_contents($nginxDir . '/dreambox-nexus', <<<'NGX'
@@ -135,7 +138,19 @@ if (class_exists(\SQLite3::class)) {
 // ── Test Tier 2 DiscoveryActionHandler ───────────────────────────────────────
 $audit = new AuditLedger(null, $tmpDir . '/audit.jsonl');
 $registry = new ActionRegistry($audit);
-$handler = new DiscoveryActionHandler([$certsDir], [$tmpDir . '/opt/*/data/*.db']);
+$mockRunner = new \Nexus\Panel\Broker\SafeProcessRunner(static function (array $argv): array {
+    if ($argv === ['/usr/bin/fail2ban-client', 'status']) {
+        return ['exit_code' => 0, 'stdout' => "Status\n|- Number of jail:\t2\n`- Jail list:\tpostfix, sshd\n", 'stderr' => ''];
+    }
+    if ($argv === ['/usr/bin/fail2ban-client', 'status', 'sshd']) {
+        return ['exit_code' => 0, 'stdout' => "Status for the jail: sshd\n|- Currently failed: 1\n|- Total failed: 264\n|- Currently banned: 1\n|- Total banned: 36\n`- Banned IP list: 203.0.113.42\n", 'stderr' => ''];
+    }
+    if ($argv === ['/usr/bin/fail2ban-client', 'status', 'postfix']) {
+        return ['exit_code' => 0, 'stdout' => "Status for the jail: postfix\n|- Currently failed: 0\n|- Total failed: 12\n|- Currently banned: 0\n|- Total banned: 1\n`- Banned IP list: \n", 'stderr' => ''];
+    }
+    return ['exit_code' => 1, 'stdout' => '', 'stderr' => 'unknown'];
+});
+$handler = new DiscoveryActionHandler([$certsDir], [$tmpDir . '/opt/*/data/*.db'], $mockRunner);
 $handler->registerOn($registry);
 
 $peer = ['pid' => getmypid(), 'uid' => 0, 'gid' => 0];
@@ -163,6 +178,11 @@ $assert('Tier 2 discover_host_inventory succeeds for admin', isset($okRes['resul
 $assert('Tier 2 returns 3 parsed public TLS certs', count($okRes['result']['certificates'] ?? []) === 3);
 $assert('Tier 2 NEVER leaks privkey.pem contents', !str_contains($okJson, $privSecretMarker) && !str_contains($okJson, 'PRIVATE KEY'));
 $assert('Tier 2 discovers SQLite brain.db', count($okRes['result']['databases'] ?? []) === 1 && ($okRes['result']['databases'][0]['name'] ?? '') === 'brain.db');
+$assert('Tier 2 parses live Fail2Ban jails & banned IPs',
+    ($okRes['result']['fail2ban']['active'] ?? false) === true
+    && count($okRes['result']['fail2ban']['jails'] ?? []) === 2
+    && ($okRes['result']['fail2ban']['jails'][1]['banned_ips'] ?? []) === ['203.0.113.42']
+);
 
 // ── Test Tier 0 HostInventoryService ─────────────────────────────────────────
 $svc = new HostInventoryService(
@@ -173,7 +193,8 @@ $svc = new HostInventoryService(
     null,
     [$nginxDir],
     [$certsDir],
-    [$tmpDir . '/opt/*/data/*.db']
+    [$tmpDir . '/opt/*/data/*.db'],
+    [$cronDir]
 );
 
 $nonAdminBlocked = false;
@@ -297,6 +318,16 @@ $assert('Admin /panel renders live server databases card & brain.db',
     && str_contains($htmlAdmin, 'brain.db')
     && str_contains($htmlAdmin, 'PROTECTED · READ-ONLY')
 );
+$assert('Admin /panel SSL table (#dbpSslTable) displays discovered Let\'s Encrypt certs',
+    str_contains($htmlAdmin, 'HOST · PROTECTED')
+    && str_contains($htmlAdmin, 'SAN: t1md.com, www.t1md.com')
+    && str_contains($htmlAdmin, '3 certs')
+);
+$assert('Admin /panel renders live Mail, Apps/Cron cards',
+    str_contains($htmlAdmin, 'dbpHostMailCard')
+    && str_contains($htmlAdmin, 'dbpHostAppsCard')
+    && str_contains($htmlAdmin, 'bin/nexus schedule:run')
+);
 $assert('Rendered HTML has zero inline JS event handlers', preg_match('/\bon(?:click|change|submit|load|error)\s*=/i', $htmlAdmin) !== 1);
 
 $searchAdmin = json_decode($panelCtrlAdmin->search(new Request('GET', '/api/v1/panel/search', ['q' => 'brain']))->getBody(), true);
@@ -323,7 +354,12 @@ $panelCtrlUser = new PanelController(
 );
 $htmlUser = $panelCtrlUser->index(new Request('GET', '/panel'))->getBody();
 $assert('Tenant /panel omits live host discovery cards completely',
-    !str_contains($htmlUser, 'dbpHostDomainsCard') && !str_contains($htmlUser, 'dbpHostDatabasesCard')
+    !str_contains($htmlUser, 'dbpHostDomainsCard')
+    && !str_contains($htmlUser, 'dbpHostDatabasesCard')
+    && !str_contains($htmlUser, 'dbpHostMailCard')
+    && !str_contains($htmlUser, 'dbpHostAppsCard')
+    && !str_contains($htmlUser, 'dbpHostFail2BanTable')
+    && !str_contains($htmlUser, 'HOST · PROTECTED')
 );
 
 // Cleanup

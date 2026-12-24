@@ -55,16 +55,20 @@ class DiscoveryActionHandler
     /** @var list<string> */
     private array $sqliteScanGlobs;
 
+    private SafeProcessRunner $runner;
+
     /**
      * @param list<string> $certDirs
      * @param list<string> $sqliteScanGlobs
      */
     public function __construct(
         array $certDirs = self::DEFAULT_CERT_DIRS,
-        array $sqliteScanGlobs = self::DEFAULT_SQLITE_GLOBS
+        array $sqliteScanGlobs = self::DEFAULT_SQLITE_GLOBS,
+        ?SafeProcessRunner $runner = null
     ) {
         $this->certDirs = $certDirs;
         $this->sqliteScanGlobs = $sqliteScanGlobs;
+        $this->runner = $runner ?? new SafeProcessRunner();
     }
 
     public function registerOn(ActionRegistry $registry): void
@@ -74,6 +78,8 @@ class DiscoveryActionHandler
             [
                 'include_certs' => ['type' => 'bool', 'required' => false],
                 'include_databases' => ['type' => 'bool', 'required' => false],
+                'include_fail2ban' => ['type' => 'bool', 'required' => false],
+                'include_services' => ['type' => 'bool', 'required' => false],
             ],
             fn (array $params): array => $this->discover($params),
             true
@@ -90,14 +96,20 @@ class DiscoveryActionHandler
     {
         $includeCerts = array_key_exists('include_certs', $params) ? (bool)$params['include_certs'] : true;
         $includeDatabases = array_key_exists('include_databases', $params) ? (bool)$params['include_databases'] : true;
+        $includeFail2Ban = array_key_exists('include_fail2ban', $params) ? (bool)$params['include_fail2ban'] : true;
+        $includeServices = array_key_exists('include_services', $params) ? (bool)$params['include_services'] : true;
 
         $certificates = $includeCerts ? $this->scanCertificates() : [];
         $databases = $includeDatabases ? $this->scanDatabases() : [];
+        $fail2ban = $includeFail2Ban ? $this->scanFail2Ban() : ['active' => false, 'jails' => []];
+        $services = $includeServices ? $this->scanHostServices() : [];
 
         return [
             'target' => 'host:inventory',
             'certificates' => $certificates,
             'databases' => $databases,
+            'fail2ban' => $fail2ban,
+            'services' => $services,
             'syntax_check' => 'n/a',
             'exit_code' => 0,
         ];
@@ -371,6 +383,164 @@ class DiscoveryActionHandler
         }
 
         return $dbs;
+    }
+
+    /**
+     * Query Fail2Ban jails read-only via allowlisted SafeProcessRunner (`/usr/bin/fail2ban-client`).
+     *
+     * @return array{active: bool, jails: list<array<string, mixed>>}
+     */
+    public function scanFail2Ban(): array
+    {
+        $bin = '/usr/bin/fail2ban-client';
+        if (!$this->runner->isMocked() && !is_file($bin)) {
+            return ['active' => false, 'jails' => []];
+        }
+        try {
+            $res = $this->runner->run([$bin, 'status'], false);
+            if (($res['exit_code'] ?? 1) !== 0) {
+                return ['active' => false, 'jails' => []];
+            }
+            $stdout = (string)($res['stdout'] ?? '');
+            if (preg_match('/Jail list:\s*(.+)/i', $stdout, $m) !== 1) {
+                return ['active' => true, 'jails' => []];
+            }
+            $jailNames = array_values(array_filter(array_map('trim', explode(',', $m[1]))));
+            $jails = [];
+            foreach ($jailNames as $jail) {
+                if (preg_match('/^[a-z0-9._-]{1,40}$/i', $jail) !== 1) {
+                    continue;
+                }
+                $jr = $this->runner->run([$bin, 'status', $jail], false);
+                if (($jr['exit_code'] ?? 1) !== 0) {
+                    continue;
+                }
+                $jOut = (string)($jr['stdout'] ?? '');
+                $jails[] = [
+                    'name' => $jail,
+                    'currently_failed' => preg_match('/Currently failed:\s*(\d+)/i', $jOut, $cm) === 1 ? (int)$cm[1] : 0,
+                    'total_failed' => preg_match('/Total failed:\s*(\d+)/i', $jOut, $tm) === 1 ? (int)$tm[1] : 0,
+                    'currently_banned' => preg_match('/Currently banned:\s*(\d+)/i', $jOut, $cb) === 1 ? (int)$cb[1] : 0,
+                    'total_banned' => preg_match('/Total banned:\s*(\d+)/i', $jOut, $tb) === 1 ? (int)$tb[1] : 0,
+                    'banned_ips' => preg_match('/Banned IP list:\s*(.*)/i', $jOut, $bi) === 1
+                        ? array_values(array_filter(preg_split('/\s+/', trim($bi[1])) ?: []))
+                        : [],
+                ];
+            }
+            return ['active' => true, 'jails' => $jails];
+        } catch (Throwable) {
+            return ['active' => false, 'jails' => []];
+        }
+    }
+
+    /**
+     * Pure-PHP read-only detection of core host services and their privilege tiers (zero shell calls).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function scanHostServices(): array
+    {
+        $services = [];
+
+        $nginxActive = file_exists('/run/nginx.pid') || file_exists('/var/run/nginx.pid');
+        if ($nginxActive || is_dir('/etc/nginx/sites-enabled')) {
+            $services[] = [
+                'name' => 'nginx',
+                'runtime' => 'Web Server / Reverse Proxy',
+                'run_user' => 'www-data (workers)',
+                'privilege_tier' => 'Tier 0 (Master binds 80/443)',
+                'endpoint' => '80/443',
+                'status' => $nginxActive ? 'active' : 'installed',
+            ];
+        }
+
+        $phpSockets = @glob('/run/php/php*-fpm.sock', GLOB_NOSORT);
+        if (is_array($phpSockets) && $phpSockets !== []) {
+            sort($phpSockets);
+            foreach ($phpSockets as $sock) {
+                $bn = basename($sock, '.sock');
+                $services[] = [
+                    'name' => $bn,
+                    'runtime' => 'PHP FastCGI Pool',
+                    'run_user' => 'www-data',
+                    'privilege_tier' => 'Tier 0 Unprivileged',
+                    'endpoint' => $sock,
+                    'status' => 'active',
+                ];
+            }
+        }
+
+        if (file_exists('/run/panel/agent.sock')) {
+            $services[] = [
+                'name' => 'panel-agent',
+                'runtime' => 'DBPanel JSON-RPC Broker',
+                'run_user' => 'root:panel-sys',
+                'privilege_tier' => 'Tier 2 Isolated Broker',
+                'endpoint' => '/run/panel/agent.sock (0660)',
+                'status' => 'active',
+            ];
+        }
+
+        if (is_file('/etc/mongod.conf')) {
+            $mongoActive = file_exists('/var/run/mongodb/mongod.pid') || file_exists('/run/mongodb/mongod.pid');
+            if (!$mongoActive) {
+                $fp = @fsockopen('127.0.0.1', 27017, $errno, $errstr, 0.5);
+                if (is_resource($fp)) {
+                    $mongoActive = true;
+                    fclose($fp);
+                }
+            }
+            $services[] = [
+                'name' => 'mongod',
+                'runtime' => 'MongoDB Document Store',
+                'run_user' => 'mongodb',
+                'privilege_tier' => 'Unprivileged Daemon',
+                'endpoint' => '127.0.0.1:27017',
+                'status' => $mongoActive ? 'active' : 'stopped',
+            ];
+        }
+
+        if (is_file('/etc/postfix/main.cf')) {
+            $postfixActive = file_exists('/var/spool/postfix/pid/master.pid');
+            $services[] = [
+                'name' => 'postfix',
+                'runtime' => 'SMTP Mail Transport Agent',
+                'run_user' => 'postfix (workers)',
+                'privilege_tier' => 'Tier 2 Managed Config',
+                'endpoint' => '25/587',
+                'status' => $postfixActive ? 'active' : 'installed',
+            ];
+        }
+
+        if (file_exists('/run/fail2ban/fail2ban.sock') || is_file('/usr/bin/fail2ban-client')) {
+            $services[] = [
+                'name' => 'fail2ban',
+                'runtime' => 'Intrusion Prevention Daemon',
+                'run_user' => 'root',
+                'privilege_tier' => 'Tier 2 Host Control',
+                'endpoint' => '/run/fail2ban/fail2ban.sock',
+                'status' => file_exists('/run/fail2ban/fail2ban.sock') ? 'active' : 'stopped',
+            ];
+        }
+
+        if (is_file('/opt/second-brain-mcp/data/brain.db') || is_file('/etc/systemd/system/second-brain-mcp.service')) {
+            $sbActive = false;
+            $fp = @fsockopen('127.0.0.1', 8080, $errno, $errstr, 0.5);
+            if (is_resource($fp)) {
+                $sbActive = true;
+                fclose($fp);
+            }
+            $services[] = [
+                'name' => 'second-brain-mcp',
+                'runtime' => 'Python FastMCP + SQLite',
+                'run_user' => 'secondbrain',
+                'privilege_tier' => 'Rootless User Service',
+                'endpoint' => '127.0.0.1:8080',
+                'status' => $sbActive ? 'active' : 'stopped',
+            ];
+        }
+
+        return $services;
     }
 
     private function countSqliteTables(string $path): ?int

@@ -115,11 +115,48 @@ $defaultTenant = ($activeRole === 'user' && $activeTenant !== 'global') ? $activ
                 <h2>ModSecurity / WAF Visibility &amp; Fail2Ban Monitor</h2>
                 <p class="dbp-muted dbp-small">WAF events are automatically redacted through the Tier 0 secret scrubber.</p>
             </div>
+            <?php
+                $hF2b = (!empty($isAdminCtx) && is_array($hostInventory['fail2ban'] ?? null)) ? $hostInventory['fail2ban'] : null;
+                $hF2bJails = is_array($hF2b['jails'] ?? null) ? $hF2b['jails'] : [];
+                $f2bOk = ($hF2b !== null && !empty($hF2b['active'])) || !empty($f2b['installed']);
+                $f2bLabel = ($hF2b !== null && !empty($hF2b['active']))
+                    ? 'ACTIVE (' . count($hF2bJails) . ' jails)'
+                    : (!empty($f2b['installed']) ? 'READY' : 'N/A');
+            ?>
             <div class="dbp-actions-cell">
                 <span class="dbp-pill <?= ($waf['status'] ?? '') === 'active' ? 'pill-ok' : 'pill-warn' ?>">WAF: <?= View::escape(strtoupper((string)($waf['status'] ?? 'not_installed'))) ?></span>
-                <span class="dbp-pill <?= !empty($f2b['installed']) ? 'pill-ok' : 'pill-warn' ?>">Fail2Ban: <?= !empty($f2b['installed']) ? 'READY' : 'N/A' ?></span>
+                <span class="dbp-pill <?= $f2bOk ? 'pill-ok' : 'pill-warn' ?>">Fail2Ban: <?= View::escape($f2bLabel) ?></span>
             </div>
         </div>
+        <?php if ($hF2bJails !== []): ?>
+            <div class="dbp-table-wrap">
+                <table id="dbpHostFail2BanTable" class="dbp-table">
+                    <thead>
+                        <tr>
+                            <th>Jail</th>
+                            <th>Currently Failed</th>
+                            <th>Total Failed</th>
+                            <th>Currently Banned</th>
+                            <th>Total Banned</th>
+                            <th>Banned IPs</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($hF2bJails as $j): ?>
+                            <?php $ips = is_array($j['banned_ips'] ?? null) ? $j['banned_ips'] : []; ?>
+                            <tr>
+                                <td class="dbp-mono"><strong><?= View::escape((string)($j['name'] ?? '')) ?></strong></td>
+                                <td class="dbp-mono dbp-small"><?= (int)($j['currently_failed'] ?? 0) ?></td>
+                                <td class="dbp-mono dbp-small"><?= (int)($j['total_failed'] ?? 0) ?></td>
+                                <td><span class="dbp-pill <?= ((int)($j['currently_banned'] ?? 0)) > 0 ? 'pill-warn' : 'pill-ok' ?>"><?= (int)($j['currently_banned'] ?? 0) ?></span></td>
+                                <td class="dbp-mono dbp-small"><?= (int)($j['total_banned'] ?? 0) ?></td>
+                                <td class="dbp-mono dbp-small"><?= $ips !== [] ? View::escape(implode(', ', $ips)) : '—' ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        <?php endif; ?>
         <?php $wafEvents = (array)($waf['recent_events'] ?? []); ?>
         <?php if ($wafEvents === []): ?>
             <p class="dbp-muted dbp-small">No recent ModSecurity blocked events recorded.</p>

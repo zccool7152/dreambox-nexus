@@ -352,6 +352,31 @@ class PanelController
                             'action' => 'section:databases',
                         ];
                     }
+                    $hMail = is_array($inv['mail'] ?? null) ? $inv['mail'] : [];
+                    foreach ((array)($hMail['mailboxes'] ?? []) as $hm) {
+                        $addr = (string)($hm['address'] ?? '');
+                        if ($addr !== '') {
+                            $candidates[] = ['id' => 'hmb_' . $addr, 'type' => 'host_mail', 'title' => $addr, 'subtitle' => 'LIVE MAILBOX · ' . (string)($hm['domain'] ?? ''), 'action' => 'section:mail'];
+                        }
+                    }
+                    foreach ((array)($hMail['accounts'] ?? []) as $ha) {
+                        $addr = (string)($ha['email_address'] ?? '');
+                        if ($addr !== '') {
+                            $candidates[] = ['id' => 'hma_' . $addr, 'type' => 'host_mail', 'title' => $addr, 'subtitle' => 'LIVE ACCOUNT · ' . (string)($ha['incoming_host'] ?? ''), 'action' => 'section:mail'];
+                        }
+                    }
+                    foreach ((array)($inv['git_repos'] ?? []) as $hr) {
+                        $rName = (string)($hr['full_name'] ?? $hr['name'] ?? '');
+                        if ($rName !== '') {
+                            $candidates[] = ['id' => 'hrepo_' . $rName, 'type' => 'host_repo', 'title' => $rName, 'subtitle' => 'LIVE GIT · ' . strtoupper((string)($hr['provider'] ?? 'git')), 'action' => 'section:apps'];
+                        }
+                    }
+                    foreach ((array)($inv['fail2ban']['jails'] ?? []) as $fj) {
+                        $jName = (string)($fj['name'] ?? '');
+                        if ($jName !== '') {
+                            $candidates[] = ['id' => 'hf2b_' . $jName, 'type' => 'host_fail2ban', 'title' => 'Fail2Ban: ' . $jName, 'subtitle' => (int)($fj['currently_banned'] ?? 0) . ' banned · ' . (int)($fj['total_failed'] ?? 0) . ' failed', 'action' => 'section:security'];
+                        }
+                    }
                 } catch (\Throwable) {
                     // Non-fatal
                 }

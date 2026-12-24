@@ -236,6 +236,18 @@ foreach ($sslList as $sc) {
         </div>
     </div>
 
+    <?php
+        $hostCertsForTable = (!empty($isAdminCtx) && is_array($hostInventory['certificates'] ?? null))
+            ? $hostInventory['certificates']
+            : [];
+        $extraHostCerts = [];
+        foreach ($hostCertsForTable as $hc) {
+            $hDom = strtolower((string)($hc['domain'] ?? ''));
+            if ($hDom !== '' && !isset($sslByDomain[$hDom])) {
+                $extraHostCerts[] = $hc;
+            }
+        }
+    ?>
     <!-- 3. SSL / TLS Certificates (AutoSSL & Manual Upload) -->
     <div class="dbp-card">
         <div class="dbp-card-head">
@@ -243,7 +255,7 @@ foreach ($sslList as $sc) {
                 <h2>SSL / TLS Certificates (AutoSSL &amp; Manual Upload)</h2>
                 <p class="dbp-muted dbp-small">Let's Encrypt webroot issuance via allowlisted <code>certbot</code> or validated manual PEM pairs. Private keys are stored strictly <code>0600</code> in Tier 2 and never returned to the browser.</p>
             </div>
-            <span class="dbp-pill pill-info"><?= count($sslList) ?> certs</span>
+            <span class="dbp-pill pill-info"><?= count($sslList) + count($extraHostCerts) ?> certs</span>
         </div>
 
         <form id="dbpSslForm" class="dbp-ssl-form">
@@ -294,9 +306,34 @@ foreach ($sslList as $sc) {
                     </tr>
                 </thead>
                 <tbody id="dbpSslBody">
-                    <?php if ($sslList === []): ?>
+                    <?php if ($sslList === [] && $extraHostCerts === []): ?>
                         <tr><td colspan="7" class="dbp-empty">No SSL certificates issued for this context yet.</td></tr>
                     <?php else: ?>
+                        <?php foreach ($extraHostCerts as $hc): ?>
+                            <?php
+                                $hcDom = (string)($hc['domain'] ?? '');
+                                $hcExp = (string)($hc['expiry_status'] ?? 'unknown');
+                                $hcDays = $hc['days_remaining'] ?? null;
+                                $hcClass = $hcExp === 'expired' ? 'pill-bad' : ($hcExp === 'expiring_soon' ? 'pill-warn' : 'pill-ok');
+                                $hcLabel = strtoupper($hcExp) . ($hcDays !== null ? ' (' . (int)$hcDays . 'd)' : '');
+                                $hcSans = is_array($hc['san_domains'] ?? null) ? implode(', ', $hc['san_domains']) : '';
+                                $hcExpDate = !empty($hc['valid_to']) ? substr((string)$hc['valid_to'], 0, 10) : '—';
+                            ?>
+                            <tr>
+                                <td class="dbp-mono">
+                                    <strong><?= View::escape($hcDom) ?></strong>
+                                    <?php if ($hcSans !== ''): ?>
+                                        <div class="dbp-muted dbp-small">SAN: <?= View::escape($hcSans) ?></div>
+                                    <?php endif; ?>
+                                </td>
+                                <td class="dbp-small"><?= View::escape((string)($hc['issuer'] ?? "Let's Encrypt")) ?></td>
+                                <td class="dbp-mono dbp-small"><?= View::escape($hcExpDate) ?></td>
+                                <td><span class="dbp-pill <?= $hcClass ?>"><?= View::escape($hcLabel) ?></span></td>
+                                <td class="dbp-mono dbp-small"><?= View::escape(substr((string)($hc['fingerprint_sha256'] ?? ''), 0, 12)) ?>…</td>
+                                <td>Certbot</td>
+                                <td><span class="dbp-pill pill-warn">HOST · PROTECTED</span></td>
+                            </tr>
+                        <?php endforeach; ?>
                         <?php foreach ($sslList as $sc): ?>
                             <?php
                                 $sDom = (string)($sc['domain'] ?? '');

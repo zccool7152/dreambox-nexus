@@ -7,6 +7,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use MongoDB\Driver\Command as MongoCommand;
 use MongoDB\Driver\Manager as MongoManager;
+use MongoDB\Driver\Query as MongoQuery;
 use Nexus\Core\Env;
 use Nexus\Database\Database;
 use Nexus\Panel\Broker\BrokerClient;
@@ -67,11 +68,14 @@ class HostInventoryService
     private array $certDirs;
     /** @var list<string> */
     private array $sqliteScanGlobs;
+    /** @var list<string> */
+    private array $cronDirs;
 
     /**
      * @param list<string> $nginxDirs
      * @param list<string> $certDirs
      * @param list<string> $sqliteScanGlobs
+     * @param list<string> $cronDirs
      */
     public function __construct(
         ?PanelDatabase $panelDb = null,
@@ -81,7 +85,8 @@ class HostInventoryService
         ?DatabaseManager $dbManager = null,
         array $nginxDirs = ['/etc/nginx/sites-enabled', '/etc/nginx/dbpanel-vhosts/enabled'],
         array $certDirs = DiscoveryActionHandler::DEFAULT_CERT_DIRS,
-        array $sqliteScanGlobs = DiscoveryActionHandler::DEFAULT_SQLITE_GLOBS
+        array $sqliteScanGlobs = DiscoveryActionHandler::DEFAULT_SQLITE_GLOBS,
+        array $cronDirs = ['/etc/cron.d']
     ) {
         $this->panelDb = $panelDb;
         $this->coreDb = $coreDb;
@@ -91,6 +96,7 @@ class HostInventoryService
         $this->nginxDirs = $nginxDirs;
         $this->certDirs = $certDirs;
         $this->sqliteScanGlobs = $sqliteScanGlobs;
+        $this->cronDirs = $cronDirs;
     }
 
     /**
@@ -111,13 +117,20 @@ class HostInventoryService
         $brokerEnriched = false;
         $certificates = [];
         $brokerDbs = [];
+        $fail2ban = ['active' => false, 'jails' => []];
+        $services = [];
 
-        // 1. Prefer Tier 2 `discover_host_inventory` so root-only /etc/letsencrypt/live certs can be inspected
+        // 1. Prefer Tier 2 `discover_host_inventory` so root-only /etc/letsencrypt/live certs & Fail2Ban can be inspected
         if ($this->broker !== null) {
             try {
                 $rpcRes = $this->broker->call(
                     'discover_host_inventory',
-                    ['include_certs' => true, 'include_databases' => true],
+                    [
+                        'include_certs' => true,
+                        'include_databases' => true,
+                        'include_fail2ban' => true,
+                        'include_services' => true,
+                    ],
                     $actor,
                     $traceId,
                     5
@@ -131,6 +144,12 @@ class HostInventoryService
                     $brokerDbs = is_array($rpcPayload['databases'] ?? null)
                         ? array_values($rpcPayload['databases'])
                         : [];
+                    $fail2ban = is_array($rpcPayload['fail2ban'] ?? null)
+                        ? $rpcPayload['fail2ban']
+                        : ['active' => false, 'jails' => []];
+                    $services = is_array($rpcPayload['services'] ?? null)
+                        ? array_values($rpcPayload['services'])
+                        : [];
                 }
             } catch (Throwable) {
                 // Gracefully fall back to direct readable-path scan (tests / local dev / offline broker)
@@ -141,13 +160,20 @@ class HostInventoryService
             $fallback = (new DiscoveryActionHandler($this->certDirs, $this->sqliteScanGlobs))->discover([
                 'include_certs' => true,
                 'include_databases' => true,
+                'include_fail2ban' => true,
+                'include_services' => true,
             ]);
             $certificates = is_array($fallback['certificates'] ?? null) ? $fallback['certificates'] : [];
             $brokerDbs = is_array($fallback['databases'] ?? null) ? $fallback['databases'] : [];
+            $fail2ban = is_array($fallback['fail2ban'] ?? null) ? $fallback['fail2ban'] : ['active' => false, 'jails' => []];
+            $services = is_array($fallback['services'] ?? null) ? $fallback['services'] : [];
         }
 
         $domains = $this->discoverNginxDomains($certificates);
         $databases = $this->discoverDatabases($brokerDbs);
+        $mail = $this->discoverNexusMail();
+        $gitRepos = $this->discoverGitRepos();
+        $cronJobs = $this->discoverHostCron();
 
         $engines = [];
         foreach ($databases as $dbItem) {
@@ -157,17 +183,34 @@ class HostInventoryService
             }
         }
 
+        $f2bJails = is_array($fail2ban['jails'] ?? null) ? $fail2ban['jails'] : [];
+        $f2bBanned = 0;
+        foreach ($f2bJails as $j) {
+            $f2bBanned += (int)($j['currently_banned'] ?? 0);
+        }
+
         return [
             'generated_at' => (new DateTimeImmutable('now', new DateTimeZone('UTC')))->format('Y-m-d\TH:i:s\Z'),
             'broker_enriched' => $brokerEnriched,
             'domains' => $domains,
             'certificates' => $certificates,
             'databases' => $databases,
+            'mail' => $mail,
+            'git_repos' => $gitRepos,
+            'cron_jobs' => $cronJobs,
+            'services' => $services,
+            'fail2ban' => $fail2ban,
             'counts' => [
                 'domains' => count($domains),
                 'certificates' => count($certificates),
                 'databases' => count($databases),
                 'protected_domains' => count(array_filter($domains, static fn (array $d): bool => !empty($d['protected']))),
+                'mail_items' => count($mail['mailboxes']) + count($mail['accounts']) + count($mail['aliases']),
+                'git_repos' => count($gitRepos),
+                'cron_jobs' => count($cronJobs),
+                'services' => count($services),
+                'fail2ban_jails' => count($f2bJails),
+                'fail2ban_banned' => $f2bBanned,
                 'engines' => $engines,
             ],
         ];
@@ -489,6 +532,252 @@ class HostInventoryService
         }
 
         return $out;
+    }
+
+    /**
+     * Read-only discovery of live Nexus Core Mail (mailboxes, accounts, aliases, message count).
+     * Strictly excludes all password/secret fields via explicit MongoDB projection.
+     *
+     * @return array{mailboxes: list<array<string, mixed>>, accounts: list<array<string, mixed>>, aliases: list<array<string, mixed>>, messages_count: int}
+     */
+    public function discoverNexusMail(): array
+    {
+        $empty = ['mailboxes' => [], 'accounts' => [], 'aliases' => [], 'messages_count' => 0];
+        $conn = $this->openCoreMongo();
+        if ($conn === null) {
+            return $empty;
+        }
+        [$mgr, $dbName] = $conn;
+
+        $mailboxes = [];
+        $accounts = [];
+        $aliases = [];
+        $messagesCount = 0;
+
+        try {
+            $q = new MongoQuery([], [
+                'projection' => ['_id' => 0, 'address' => 1, 'domain' => 1, 'created_at' => 1],
+                'limit' => 50,
+            ]);
+            foreach ($mgr->executeQuery("{$dbName}.mailboxes", $q) as $doc) {
+                $arr = (array)$doc;
+                $mailboxes[] = [
+                    'address' => (string)($arr['address'] ?? ''),
+                    'domain' => (string)($arr['domain'] ?? ''),
+                    'type' => 'nexus_mailbox',
+                    'status' => 'active',
+                    'created_at' => (string)($arr['created_at'] ?? ''),
+                ];
+            }
+        } catch (Throwable) {
+            // Non-fatal
+        }
+
+        try {
+            $q = new MongoQuery([], [
+                'projection' => [
+                    '_id' => 0,
+                    'name' => 1,
+                    'email_address' => 1,
+                    'smtp_host' => 1,
+                    'smtp_port' => 1,
+                    'incoming_protocol' => 1,
+                    'incoming_host' => 1,
+                    'incoming_port' => 1,
+                    'is_default' => 1,
+                    'last_synced_at' => 1,
+                ],
+                'limit' => 50,
+            ]);
+            foreach ($mgr->executeQuery("{$dbName}.mail_accounts", $q) as $doc) {
+                $arr = (array)$doc;
+                $accounts[] = [
+                    'name' => (string)($arr['name'] ?? ''),
+                    'email_address' => (string)($arr['email_address'] ?? ''),
+                    'smtp_host' => (string)($arr['smtp_host'] ?? ''),
+                    'smtp_port' => isset($arr['smtp_port']) ? (int)$arr['smtp_port'] : null,
+                    'incoming_protocol' => strtoupper((string)($arr['incoming_protocol'] ?? 'IMAP')),
+                    'incoming_host' => (string)($arr['incoming_host'] ?? ''),
+                    'incoming_port' => isset($arr['incoming_port']) ? (int)$arr['incoming_port'] : null,
+                    'is_default' => !empty($arr['is_default']),
+                    'last_synced_at' => (string)($arr['last_synced_at'] ?? ''),
+                ];
+            }
+        } catch (Throwable) {
+            // Non-fatal
+        }
+
+        try {
+            $q = new MongoQuery([], [
+                'projection' => ['_id' => 0, 'address' => 1, 'domain' => 1, 'is_active' => 1],
+                'limit' => 100,
+            ]);
+            foreach ($mgr->executeQuery("{$dbName}.mail_aliases", $q) as $doc) {
+                $arr = (array)$doc;
+                $aliases[] = [
+                    'address' => (string)($arr['address'] ?? ''),
+                    'domain' => (string)($arr['domain'] ?? ''),
+                    'is_active' => !empty($arr['is_active']),
+                ];
+            }
+        } catch (Throwable) {
+            // Non-fatal
+        }
+
+        try {
+            $res = $mgr->executeCommand($dbName, new MongoCommand(['count' => 'mail_messages']))->toArray();
+            $messagesCount = (int)($res[0]->n ?? 0);
+        } catch (Throwable) {
+            $messagesCount = 0;
+        }
+
+        return [
+            'mailboxes' => $mailboxes,
+            'accounts' => $accounts,
+            'aliases' => $aliases,
+            'messages_count' => $messagesCount,
+        ];
+    }
+
+    /**
+     * Read-only discovery of connected Git repositories in Nexus Core (`git_repositories`).
+     * Strictly excludes tokens/credentials via explicit projection.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function discoverGitRepos(): array
+    {
+        $conn = $this->openCoreMongo();
+        if ($conn === null) {
+            return [];
+        }
+        [$mgr, $dbName] = $conn;
+
+        $repos = [];
+        try {
+            $q = new MongoQuery([], [
+                'projection' => [
+                    '_id' => 0,
+                    'name' => 1,
+                    'full_name' => 1,
+                    'provider' => 1,
+                    'default_branch' => 1,
+                    'html_url' => 1,
+                    'is_private' => 1,
+                ],
+                'limit' => 100,
+            ]);
+            foreach ($mgr->executeQuery("{$dbName}.git_repositories", $q) as $doc) {
+                $arr = (array)$doc;
+                $htmlUrl = (string)($arr['html_url'] ?? '');
+                // Strip any accidental userinfo credentials from URLs
+                if ($htmlUrl !== '' && str_contains($htmlUrl, '@')) {
+                    $htmlUrl = (string)preg_replace('#^(https?://)[^@/]+@#i', '$1', $htmlUrl);
+                }
+                $repos[] = [
+                    'name' => (string)($arr['name'] ?? ''),
+                    'full_name' => (string)($arr['full_name'] ?? $arr['name'] ?? ''),
+                    'provider' => strtolower((string)($arr['provider'] ?? 'git')),
+                    'default_branch' => (string)($arr['default_branch'] ?? 'main'),
+                    'html_url' => $htmlUrl,
+                    'visibility' => !empty($arr['is_private']) ? 'private' : 'public',
+                ];
+            }
+        } catch (Throwable) {
+            return [];
+        }
+
+        return $repos;
+    }
+
+    /**
+     * Parse system cron entries from `/etc/cron.d/*` (read-only, zero shell calls).
+     *
+     * @return list<array<string, string>>
+     */
+    public function discoverHostCron(): array
+    {
+        $jobs = [];
+        foreach ($this->cronDirs as $dir) {
+            $dir = rtrim($dir, '/');
+            if ($dir === '' || !is_dir($dir)) {
+                continue;
+            }
+            $entries = @scandir($dir);
+            if (!is_array($entries)) {
+                continue;
+            }
+            sort($entries);
+            foreach ($entries as $entry) {
+                if ($entry === '.' || $entry === '..' || str_starts_with($entry, '.')) {
+                    continue;
+                }
+                $path = $dir . '/' . $entry;
+                if (!is_file($path) || !is_readable($path)) {
+                    continue;
+                }
+                $lines = @file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+                if (!is_array($lines)) {
+                    continue;
+                }
+                foreach ($lines as $line) {
+                    $trim = trim($line);
+                    if ($trim === '' || str_starts_with($trim, '#') || preg_match('/^[A-Za-z_][A-Za-z0-9_]*=/', $trim) === 1) {
+                        continue;
+                    }
+                    $parts = preg_split('/\s+/', $trim, 7);
+                    if (!is_array($parts) || count($parts) < 7) {
+                        continue;
+                    }
+                    $schedule = implode(' ', array_slice($parts, 0, 5));
+                    $user = (string)$parts[5];
+                    $command = substr((string)$parts[6], 0, 140);
+                    $jobs[] = [
+                        'file' => $entry,
+                        'schedule' => $schedule,
+                        'user' => $user,
+                        'command' => $command,
+                    ];
+                }
+            }
+        }
+        return $jobs;
+    }
+
+    /**
+     * Open a short-lived read-only MongoDB Manager for Nexus Core using `.env` `MONGO_*`.
+     *
+     * @return array{0: MongoManager, 1: string}|null
+     */
+    private function openCoreMongo(): ?array
+    {
+        $dbName = trim((string)Env::get('MONGO_DATABASE', ''));
+        if ($dbName === '' || !class_exists(MongoManager::class)) {
+            return null;
+        }
+        $host = trim((string)Env::get('MONGO_HOST', '127.0.0.1'));
+        if ($host === '') {
+            $host = '127.0.0.1';
+        }
+        $port = (int)Env::get('MONGO_PORT', 27017);
+        if ($port <= 0) {
+            $port = 27017;
+        }
+        $user = (string)Env::get('MONGO_USERNAME', '');
+        $pass = (string)Env::get('MONGO_PASSWORD', '');
+        $authSource = trim((string)Env::get('MONGO_AUTH_SOURCE', $dbName));
+        if ($authSource === '') {
+            $authSource = $dbName;
+        }
+        try {
+            $uri = $user !== ''
+                ? 'mongodb://' . rawurlencode($user) . ':' . rawurlencode($pass) . "@{$host}:{$port}/{$authSource}?authSource=" . rawurlencode($authSource)
+                : "mongodb://{$host}:{$port}";
+            $mgr = new MongoManager($uri, ['serverSelectionTimeoutMS' => 2000, 'connectTimeoutMS' => 2000]);
+            return [$mgr, $dbName];
+        } catch (Throwable) {
+            return null;
+        }
     }
 
     /**

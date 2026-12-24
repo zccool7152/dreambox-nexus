@@ -169,6 +169,16 @@ $clientCfgJson = json_encode([
                                 <strong id="dbpStatHostDbs" class="dbp-stat-value is-ok"><?= (int)($invCounts['databases'] ?? 0) ?></strong>
                                 <span class="dbp-stat-hint"><?= View::escape($invEngines) ?></span>
                             </div>
+                            <div class="dbp-stat-card">
+                                <span class="dbp-stat-label">Live Mail &amp; Aliases</span>
+                                <strong id="dbpStatHostMail" class="dbp-stat-value is-ok"><?= (int)($invCounts['mail_items'] ?? 0) ?></strong>
+                                <span class="dbp-stat-hint"><?= (int)($hostInventory['mail']['messages_count'] ?? 0) ?> messages</span>
+                            </div>
+                            <div class="dbp-stat-card">
+                                <span class="dbp-stat-label">Host Services / Fail2Ban</span>
+                                <strong id="dbpStatHostServices" class="dbp-stat-value is-ok"><?= (int)($invCounts['services'] ?? 0) ?></strong>
+                                <span class="dbp-stat-hint"><?= (int)($invCounts['fail2ban_jails'] ?? 0) ?> jails · <?= (int)($invCounts['fail2ban_banned'] ?? 0) ?> banned</span>
+                            </div>
                         <?php endif; ?>
                     </div>
 

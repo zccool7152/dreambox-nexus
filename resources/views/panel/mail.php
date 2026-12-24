@@ -11,6 +11,77 @@ $wmLaunch = (string)($wm['launch_url'] ?? '/webmail/');
 ?>
 <!-- Tier 2 Mail Stack (Postfix / Dovecot / Roundcube / SpamAssassin / DKIM/SPF/DMARC) -->
 <section id="sec-mail" class="dbp-section" hidden>
+    <?php if (!empty($isAdminCtx) && is_array($hostInventory['mail'] ?? null)): ?>
+        <?php
+            $hMail = $hostInventory['mail'];
+            $hMbx = is_array($hMail['mailboxes'] ?? null) ? $hMail['mailboxes'] : [];
+            $hAcc = is_array($hMail['accounts'] ?? null) ? $hMail['accounts'] : [];
+            $hAliases = is_array($hMail['aliases'] ?? null) ? $hMail['aliases'] : [];
+            $hMsgCount = (int)($hMail['messages_count'] ?? 0);
+        ?>
+        <div id="dbpHostMailCard" class="dbp-card">
+            <div class="dbp-card-head">
+                <div>
+                    <h2>Live Nexus Mailboxes, Accounts &amp; Aliases (Discovered)</h2>
+                    <p class="dbp-muted dbp-small">Read-only inventory from <code>dreambox_nexus</code>. All SMTP/IMAP passwords and secrets are strictly excluded.</p>
+                </div>
+                <div class="dbp-actions-cell">
+                    <span class="dbp-pill pill-ok"><?= count($hMbx) ?> mailboxes</span>
+                    <span class="dbp-pill pill-info"><?= count($hAcc) ?> accounts</span>
+                    <span class="dbp-pill pill-info"><?= count($hAliases) ?> aliases</span>
+                    <span class="dbp-pill pill-info"><?= $hMsgCount ?> msgs</span>
+                    <a href="<?= View::escape($appBase . '/mail/') ?>" class="dbp-btn-primary dbp-btn-sm">Open Native Webmail (/mail/)</a>
+                </div>
+            </div>
+            <div class="dbp-table-wrap">
+                <table class="dbp-table">
+                    <thead>
+                        <tr>
+                            <th>Type</th>
+                            <th>Address / Name</th>
+                            <th>Server / Domain</th>
+                            <th>Status / Protection</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php if ($hMbx === [] && $hAcc === [] && $hAliases === []): ?>
+                            <tr><td colspan="4" class="dbp-empty">No live Nexus Mail records found.</td></tr>
+                        <?php else: ?>
+                            <?php foreach ($hMbx as $hm): ?>
+                                <tr>
+                                    <td><span class="dbp-pill pill-ok">MAILBOX</span></td>
+                                    <td class="dbp-mono"><strong><?= View::escape((string)($hm['address'] ?? '')) ?></strong></td>
+                                    <td class="dbp-mono dbp-small"><?= View::escape((string)($hm['domain'] ?? '')) ?></td>
+                                    <td><span class="dbp-pill pill-warn">LIVE · PROTECTED</span></td>
+                                </tr>
+                            <?php endforeach; ?>
+                            <?php foreach ($hAcc as $ha): ?>
+                                <?php
+                                    $ep = trim((string)($ha['incoming_protocol'] ?? 'IMAP') . ' ' . (string)($ha['incoming_host'] ?? '') . ':' . (string)($ha['incoming_port'] ?? ''));
+                                    $smtp = trim('SMTP ' . (string)($ha['smtp_host'] ?? '') . ':' . (string)($ha['smtp_port'] ?? ''));
+                                ?>
+                                <tr>
+                                    <td><span class="dbp-pill pill-info">ACCOUNT</span></td>
+                                    <td class="dbp-mono"><strong><?= View::escape((string)($ha['email_address'] ?? '')) ?></strong><?php if (!empty($ha['name'])): ?> <span class="dbp-muted dbp-small">(<?= View::escape((string)$ha['name']) ?>)</span><?php endif; ?></td>
+                                    <td class="dbp-mono dbp-small"><?= View::escape($ep . ' · ' . $smtp) ?></td>
+                                    <td><span class="dbp-pill pill-warn">LIVE · PROTECTED</span></td>
+                                </tr>
+                            <?php endforeach; ?>
+                            <?php foreach ($hAliases as $hal): ?>
+                                <tr>
+                                    <td><span class="dbp-pill pill-info">ALIAS</span></td>
+                                    <td class="dbp-mono"><strong><?= View::escape((string)($hal['address'] ?? '')) ?></strong></td>
+                                    <td class="dbp-mono dbp-small"><?= View::escape((string)($hal['domain'] ?? '')) ?></td>
+                                    <td><span class="dbp-pill <?= !empty($hal['is_active']) ? 'pill-ok' : 'pill-warn' ?>"><?= !empty($hal['is_active']) ? 'ACTIVE' : 'PAUSED' ?></span></td>
+                                </tr>
+                            <?php endforeach; ?>
+                        <?php endif; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    <?php endif; ?>
+
     <div class="dbp-card">
         <div class="dbp-card-head">
             <div>

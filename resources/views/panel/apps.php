@@ -9,6 +9,119 @@ $defaultTenant = ($activeRole === 'user' && $activeTenant !== 'global') ? $activ
 ?>
 <!-- Tier 1 User-Space Applications, Rootless Containers & Multi-PHP -->
 <section id="sec-apps" class="dbp-section" hidden>
+    <?php if (!empty($isAdminCtx) && is_array($hostInventory ?? null)): ?>
+        <?php
+            $hServices = is_array($hostInventory['services'] ?? null) ? $hostInventory['services'] : [];
+            $hRepos = is_array($hostInventory['git_repos'] ?? null) ? $hostInventory['git_repos'] : [];
+            $hCron = is_array($hostInventory['cron_jobs'] ?? null) ? $hostInventory['cron_jobs'] : [];
+        ?>
+        <div id="dbpHostAppsCard" class="dbp-card">
+            <div class="dbp-card-head">
+                <div>
+                    <h2>Live Server Services, Connected Git Repos &amp; Host Cron (Discovered)</h2>
+                    <p class="dbp-muted dbp-small">Read-only overview of running host daemons, their privilege tiers (root vs unprivileged), connected Nexus Git repositories (zero tokens), and <code>/etc/cron.d</code> schedules.</p>
+                </div>
+                <div class="dbp-actions-cell">
+                    <span class="dbp-pill pill-ok"><?= count($hServices) ?> services</span>
+                    <span class="dbp-pill pill-info"><?= count($hRepos) ?> repos</span>
+                    <span class="dbp-pill pill-info"><?= count($hCron) ?> cron jobs</span>
+                </div>
+            </div>
+
+            <h3>Active Host Services &amp; Privilege Tiers</h3>
+            <div class="dbp-table-wrap">
+                <table class="dbp-table">
+                    <thead>
+                        <tr>
+                            <th>Service</th>
+                            <th>Role</th>
+                            <th>Run User</th>
+                            <th>Privilege Tier</th>
+                            <th>Endpoint</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php if ($hServices === []): ?>
+                            <tr><td colspan="6" class="dbp-empty">No host services detected.</td></tr>
+                        <?php else: ?>
+                            <?php foreach ($hServices as $hs): ?>
+                                <tr>
+                                    <td class="dbp-mono"><strong><?= View::escape((string)($hs['name'] ?? '')) ?></strong></td>
+                                    <td class="dbp-small"><?= View::escape((string)($hs['runtime'] ?? '')) ?></td>
+                                    <td class="dbp-mono dbp-small"><?= View::escape((string)($hs['run_user'] ?? '')) ?></td>
+                                    <td><span class="dbp-pill <?= str_contains((string)($hs['privilege_tier'] ?? ''), 'Tier 2') ? 'pill-warn' : 'pill-info' ?>"><?= View::escape((string)($hs['privilege_tier'] ?? '')) ?></span></td>
+                                    <td class="dbp-mono dbp-small"><?= View::escape((string)($hs['endpoint'] ?? '')) ?></td>
+                                    <td><span class="dbp-pill <?= ($hs['status'] ?? '') === 'active' ? 'pill-ok' : 'pill-warn' ?>"><?= View::escape(strtoupper((string)($hs['status'] ?? 'unknown'))) ?></span></td>
+                                </tr>
+                            <?php endforeach; ?>
+                        <?php endif; ?>
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="dbp-divider-top">
+                <h3>Connected Nexus Git Repositories</h3>
+                <div class="dbp-table-wrap">
+                    <table class="dbp-table">
+                        <thead>
+                            <tr>
+                                <th>Repository</th>
+                                <th>Provider</th>
+                                <th>Branch</th>
+                                <th>Visibility</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php if ($hRepos === []): ?>
+                                <tr><td colspan="4" class="dbp-empty">No connected Git repositories found.</td></tr>
+                            <?php else: ?>
+                                <?php foreach ($hRepos as $hr): ?>
+                                    <tr>
+                                        <td class="dbp-mono"><strong><?= View::escape((string)($hr['full_name'] ?? $hr['name'] ?? '')) ?></strong></td>
+                                        <td><span class="dbp-pill pill-info"><?= View::escape(strtoupper((string)($hr['provider'] ?? 'GIT'))) ?></span></td>
+                                        <td class="dbp-mono dbp-small"><?= View::escape((string)($hr['default_branch'] ?? 'main')) ?></td>
+                                        <td class="dbp-small"><?= View::escape(strtoupper((string)($hr['visibility'] ?? 'private'))) ?></td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            <?php endif; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="dbp-divider-top">
+                <h3>Active Host Cron Jobs (<code>/etc/cron.d</code>)</h3>
+                <div class="dbp-table-wrap">
+                    <table class="dbp-table">
+                        <thead>
+                            <tr>
+                                <th>File</th>
+                                <th>Schedule</th>
+                                <th>User</th>
+                                <th>Command</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php if ($hCron === []): ?>
+                                <tr><td colspan="4" class="dbp-empty">No cron entries found in <code>/etc/cron.d</code>.</td></tr>
+                            <?php else: ?>
+                                <?php foreach ($hCron as $hcj): ?>
+                                    <tr>
+                                        <td class="dbp-mono dbp-small"><?= View::escape((string)($hcj['file'] ?? '')) ?></td>
+                                        <td class="dbp-mono dbp-small"><?= View::escape((string)($hcj['schedule'] ?? '')) ?></td>
+                                        <td class="dbp-mono dbp-small"><?= View::escape((string)($hcj['user'] ?? '')) ?></td>
+                                        <td class="dbp-mono dbp-small"><?= View::escape((string)($hcj['command'] ?? '')) ?></td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            <?php endif; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    <?php endif; ?>
+
     <!-- 1. Tier 1 Capabilities & Managed Apps -->
     <div class="dbp-card">
         <div class="dbp-card-head">
