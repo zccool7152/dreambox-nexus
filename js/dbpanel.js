@@ -722,4 +722,122 @@
             }
         });
     }
+
+    // ── Tier 1 User-Space Apps & Multi-PHP (DBPANEL-18) ───────────────────────
+    const appForm = document.getElementById('dbpAppForm');
+    const appsBody = document.getElementById('dbpAppsBody');
+    const appUnitPreview = document.getElementById('dbpAppUnitPreview');
+    const appLogsBox = document.getElementById('dbpAppLogsBox');
+    const phpIniForm = document.getElementById('dbpPhpIniForm');
+
+    if (appForm) {
+        appForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fd = new FormData(appForm);
+            const runtime = String(fd.get('runtime') || 'php');
+            const body = {
+                slug: String(fd.get('slug') || '').trim(),
+                tenant_slug: String(fd.get('tenant_slug') || '').trim(),
+                runtime,
+                port: Number(fd.get('port') || 8080),
+                memory_max_mb: Number(fd.get('memory_max_mb') || 256),
+                cpu_quota_pct: Number(fd.get('cpu_quota_pct') || 100),
+                tasks_max: Number(fd.get('tasks_max') || 128),
+            };
+            const wd = String(fd.get('working_dir') || '').trim();
+            if (wd) body.working_dir = wd;
+            if (runtime === 'php') body.php_version = String(fd.get('php_version') || '8.4');
+            if (runtime === 'node' || runtime === 'python') {
+                const ep = String(fd.get('entrypoint') || '').trim();
+                if (ep) body.entrypoint = ep;
+            }
+            if (runtime === 'container') {
+                body.image = String(fd.get('image') || '').trim();
+                const cp = String(fd.get('container_port') || '').trim();
+                if (cp) body.container_port = Number(cp);
+            }
+            try {
+                const res = await apiFetch('/api/v1/panel/apps', { method: 'POST', body: JSON.stringify(body) });
+                if (appUnitPreview && res.data?.app?.unit_content) {
+                    appUnitPreview.textContent = String(res.data.app.unit_content);
+                    appUnitPreview.hidden = false;
+                }
+                showToast('Tier 1 app unit compiled and saved.');
+                window.location.reload();
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+
+    if (appsBody) {
+        appsBody.addEventListener('click', async (e) => {
+            const btn = e.target.closest('button');
+            if (!btn) return;
+            const action = btn.getAttribute('data-dbp-app-action');
+            const appId = btn.getAttribute('data-dbp-app-id');
+            const delId = btn.getAttribute('data-dbp-del-app');
+
+            if (action && appId) {
+                try {
+                    const res = await apiFetch('/api/v1/panel/apps/' + encodeURIComponent(appId) + '/action', {
+                        method: 'POST',
+                        body: JSON.stringify({ action, dry_run: false }),
+                    });
+                    if (action === 'logs' && appLogsBox) {
+                        appLogsBox.textContent = String(res.data?.output || '(no log output)');
+                        appLogsBox.hidden = false;
+                    } else {
+                        showToast('Executed ' + action + ' on app.');
+                        window.location.reload();
+                    }
+                } catch (err) {
+                    showToast(err.message, true);
+                }
+            } else if (delId) {
+                try {
+                    await apiFetch('/api/v1/panel/apps/' + encodeURIComponent(delId), { method: 'DELETE' });
+                    showToast('Application removed.');
+                    window.location.reload();
+                } catch (err) {
+                    showToast(err.message, true);
+                }
+            }
+        });
+    }
+
+    if (phpIniForm) {
+        phpIniForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fd = new FormData(phpIniForm);
+            const appId = String(fd.get('app_id') || '').trim();
+            if (!appId) {
+                showToast('Select a PHP app first.', true);
+                return;
+            }
+            const body = {
+                php_version: String(fd.get('php_version') || '8.4'),
+                directives: {
+                    memory_limit: String(fd.get('memory_limit') || '256M').trim(),
+                    upload_max_filesize: String(fd.get('upload_max_filesize') || '32M').trim(),
+                    post_max_size: String(fd.get('post_max_size') || '32M').trim(),
+                    max_execution_time: Number(fd.get('max_execution_time') || 60),
+                    max_input_vars: Number(fd.get('max_input_vars') || 2000),
+                    'date.timezone': String(fd.get('date_timezone') || 'UTC').trim(),
+                    display_errors: String(fd.get('display_errors') || 'Off'),
+                    'opcache.enable': Number(fd.get('opcache_enable') ?? 1),
+                },
+            };
+            try {
+                await apiFetch('/api/v1/panel/apps/' + encodeURIComponent(appId) + '/php-ini', {
+                    method: 'PATCH',
+                    body: JSON.stringify(body),
+                });
+                showToast('PHP version and allowlisted .user.ini updated.');
+                window.location.reload();
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
 })();

@@ -44,6 +44,7 @@ class PanelController
     private ?Edge\Cloudflare\CloudflareDnsRepository $cfDnsRepo;
     private ?Edge\Cloudflare\CloudflareTunnelRepository $cfTunnelRepo;
     private ?Edge\Cloudflare\CloudflareTokenVault $cfTokenVault;
+    private ?Runtime\AppRuntimeRepository $appRepo;
 
     /**
      * @param array<string, mixed> $panelConfig
@@ -67,7 +68,8 @@ class PanelController
         ?SslCertificateRepository $sslRepo = null,
         ?Edge\Cloudflare\CloudflareDnsRepository $cfDnsRepo = null,
         ?Edge\Cloudflare\CloudflareTunnelRepository $cfTunnelRepo = null,
-        ?Edge\Cloudflare\CloudflareTokenVault $cfTokenVault = null
+        ?Edge\Cloudflare\CloudflareTokenVault $cfTokenVault = null,
+        ?Runtime\AppRuntimeRepository $appRepo = null
     ) {
         $this->auth = $auth;
         $this->roleMgr = $roleMgr;
@@ -88,6 +90,7 @@ class PanelController
         $this->cfDnsRepo = $cfDnsRepo;
         $this->cfTunnelRepo = $cfTunnelRepo;
         $this->cfTokenVault = $cfTokenVault;
+        $this->appRepo = $appRepo;
     }
 
     /**
@@ -133,6 +136,8 @@ class PanelController
         $cfTunnels = $this->cfTunnelRepo !== null ? $this->cfTunnelRepo->listAll($onlyTenant) : [];
         $cfDnsRecords = $this->cfDnsRepo !== null ? $this->cfDnsRepo->listRecords($onlyTenant) : [];
         $cfDnsJobs = $this->cfDnsRepo !== null ? $this->cfDnsRepo->listSyncJobs($onlyTenant, 15) : [];
+        $apps = $this->appRepo !== null ? $this->appRepo->listAll($onlyTenant) : [];
+        $runtimeCaps = Runtime\UserSpaceRuntime::detectCapabilities();
 
         $view = $this->view ?? new View(dirname(__DIR__, 2) . '/resources/views');
         $html = $view->render('panel.index', [
@@ -156,6 +161,8 @@ class PanelController
             'cfTunnels' => $cfTunnels,
             'cfDnsRecords' => $cfDnsRecords,
             'cfDnsJobs' => $cfDnsJobs,
+            'apps' => $apps,
+            'runtimeCaps' => $runtimeCaps,
             'wsActive' => '/panel',
         ]);
 
@@ -187,6 +194,7 @@ class PanelController
             ['id' => 'sec_overview', 'type' => 'section', 'title' => 'Overview & Tier 0 Health', 'subtitle' => 'Runtime checks, MongoDB dbpanel, and privilege tiers', 'action' => 'section:overview'],
             ['id' => 'sec_domains', 'type' => 'section', 'title' => 'Domains, Vhosts & SSL', 'subtitle' => 'Declarative Nginx vhosts, diff preview & AutoSSL', 'action' => 'section:domains'],
             ['id' => 'sec_cloudflare', 'type' => 'section', 'title' => 'Cloudflare Edge & DNS', 'subtitle' => 'Tunnels, idempotent DNS sync, dry-run diff & DDNS', 'action' => 'section:cloudflare'],
+            ['id' => 'sec_apps', 'type' => 'section', 'title' => 'Rootless Apps & Multi-PHP', 'subtitle' => 'systemd --user, rootless Podman, Node/Python & INI editor', 'action' => 'section:apps'],
             ['id' => 'sec_secrets', 'type' => 'section', 'title' => 'Secrets Vault', 'subtitle' => 'Scoped Bearer tokens encrypted with AES-256-GCM', 'action' => 'section:secrets'],
             ['id' => 'sec_audit', 'type' => 'section', 'title' => 'Audit Ledger', 'subtitle' => 'Immutable hash-chained operational audit trail', 'action' => 'section:audit'],
             ['id' => 'sec_contexts', 'type' => 'section', 'title' => 'Contexts & Access', 'subtitle' => 'Switch active admin / operator / user scope', 'action' => 'section:contexts'],

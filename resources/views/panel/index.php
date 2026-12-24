@@ -24,6 +24,8 @@ $cfTokens = is_array($cfTokens ?? null) ? $cfTokens : [];
 $cfTunnels = is_array($cfTunnels ?? null) ? $cfTunnels : [];
 $cfDnsRecords = is_array($cfDnsRecords ?? null) ? $cfDnsRecords : [];
 $cfDnsJobs = is_array($cfDnsJobs ?? null) ? $cfDnsJobs : [];
+$apps = is_array($apps ?? null) ? $apps : [];
+$runtimeCaps = is_array($runtimeCaps ?? null) ? $runtimeCaps : [];
 
 $cssFile = dirname(__DIR__, 3) . '/css/dbpanel.css';
 $jsFile = dirname(__DIR__, 3) . '/js/dbpanel.js';
@@ -101,11 +103,11 @@ $clientCfgJson = json_encode([
                     <button type="button" class="dbp-tab is-active" data-dbp-tab="overview">Overview &amp; Health</button>
                     <button type="button" class="dbp-tab" data-dbp-tab="domains">Domains, Vhosts &amp; SSL</button>
                     <button type="button" class="dbp-tab" data-dbp-tab="cloudflare">Cloudflare Edge &amp; DNS</button>
+                    <button type="button" class="dbp-tab" data-dbp-tab="apps">Rootless Apps &amp; PHP</button>
                     <button type="button" class="dbp-tab" data-dbp-tab="secrets">Secrets Vault</button>
                     <button type="button" class="dbp-tab" data-dbp-tab="audit">Audit Ledger</button>
                     <button type="button" class="dbp-tab" data-dbp-tab="contexts">Contexts &amp; Access</button>
                     <span class="dbp-tab-divider" aria-hidden="true"></span>
-                    <span class="dbp-tab-roadmap" title="Sprint 3">Rootless Apps</span>
                     <span class="dbp-tab-roadmap" title="Sprint 4">Databases</span>
                     <span class="dbp-tab-roadmap" title="Sprint 4">File Manager</span>
                     <span class="dbp-tab-roadmap" title="Sprint 5">Mail Stack</span>
@@ -188,6 +190,8 @@ $clientCfgJson = json_encode([
                 <?php include __DIR__ . '/domains.php'; ?>
 
                 <?php include __DIR__ . '/cloudflare.php'; ?>
+
+                <?php include __DIR__ . '/apps.php'; ?>
 
                 <!-- Secrets Vault -->
                 <section id="sec-secrets" class="dbp-section" hidden>

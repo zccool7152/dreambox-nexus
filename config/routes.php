@@ -2118,6 +2118,7 @@ $getPanelController = function () use ($app): \Nexus\Panel\PanelController {
     $cfDnsRepo = new \Nexus\Panel\Edge\Cloudflare\CloudflareDnsRepository($panelDb);
     $cfTunnelRepo = new \Nexus\Panel\Edge\Cloudflare\CloudflareTunnelRepository($panelDb);
     $cfTokenVault = new \Nexus\Panel\Edge\Cloudflare\CloudflareTokenVault($vault);
+    $appRepo = new \Nexus\Panel\Runtime\AppRuntimeRepository($panelDb);
 
     return new \Nexus\Panel\PanelController(
         $auth,
@@ -2138,7 +2139,8 @@ $getPanelController = function () use ($app): \Nexus\Panel\PanelController {
         $sslRepo,
         $cfDnsRepo,
         $cfTunnelRepo,
-        $cfTokenVault
+        $cfTokenVault,
+        $appRepo
     );
 };
 
@@ -2490,3 +2492,58 @@ $router->post('/api/v1/edge/cloudflare/dns/sync', function (Request $req) use ($
 $router->post('/api/v1/edge/cloudflare/dns/ddns', function (Request $req) use ($getCloudflareDnsController) {
     return $getCloudflareDnsController()->ddns($req);
 }, [], 'api.edge.cloudflare.dns.ddns');
+
+// ── DBPanel Tier 1 User-Space App Runtime & Multi-PHP API (DBPANEL-18) ───────
+$getAppRuntimeController = function () use ($app): \Nexus\Panel\Runtime\AppRuntimeController {
+    /** @var Database $db */
+    $db = $app->getContainer()->make(Database::class);
+    $session = new \Nexus\Security\Session($db);
+    $hasher = new \Nexus\Crypto\Hasher();
+    $auth = new \Nexus\Auth\Auth($session, $hasher, $db);
+    $csrf = new \Nexus\Security\Csrf((string)\Nexus\Core\Env::get('APP_KEY', ''));
+
+    $basePath = $app->getBasePath();
+    $panelConfigFile = $basePath . '/config/panel.php';
+    $panelConfig = is_file($panelConfigFile) ? (require $panelConfigFile) : [];
+    if (!is_array($panelConfig)) {
+        $panelConfig = [];
+    }
+
+    $panelDb = new \Nexus\Panel\PanelDatabase(
+        is_array($panelConfig['database'] ?? null) ? $panelConfig['database'] : null
+    );
+    $audit = new \Nexus\Panel\AuditLedger($panelDb);
+    $appRepo = new \Nexus\Panel\Runtime\AppRuntimeRepository($panelDb);
+    $contextMgr = new \Nexus\Panel\ContextManager($panelDb, $audit);
+    $jwtService = new \Nexus\Panel\PanelJwtService();
+
+    return new \Nexus\Panel\Runtime\AppRuntimeController(
+        $auth,
+        $appRepo,
+        $contextMgr,
+        $audit,
+        $jwtService,
+        $csrf,
+        $session
+    );
+};
+
+$router->get('/api/v1/panel/apps', function (Request $req) use ($getAppRuntimeController) {
+    return $getAppRuntimeController()->index($req);
+}, [], 'api.panel.apps.index');
+
+$router->post('/api/v1/panel/apps', function (Request $req) use ($getAppRuntimeController) {
+    return $getAppRuntimeController()->store($req);
+}, [], 'api.panel.apps.store');
+
+$router->patch('/api/v1/panel/apps/{id}/php-ini', function (Request $req, string $id) use ($getAppRuntimeController) {
+    return $getAppRuntimeController()->updatePhpIni($req, $id);
+}, [], 'api.panel.apps.php_ini');
+
+$router->post('/api/v1/panel/apps/{id}/action', function (Request $req, string $id) use ($getAppRuntimeController) {
+    return $getAppRuntimeController()->lifecycleAction($req, $id);
+}, [], 'api.panel.apps.action');
+
+$router->delete('/api/v1/panel/apps/{id}', function (Request $req, string $id) use ($getAppRuntimeController) {
+    return $getAppRuntimeController()->destroy($req, $id);
+}, [], 'api.panel.apps.delete');
