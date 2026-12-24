@@ -51,6 +51,7 @@ class PanelController
     private ?DevTools\CronService $cronSvc;
     private ?Databases\DatabaseManager $dbManager;
     private ?Files\SftpAccountService $sftpSvc;
+    private ?Mail\MailStackService $mailSvc;
 
     /**
      * @param array<string, mixed> $panelConfig
@@ -81,7 +82,8 @@ class PanelController
         ?DevTools\StagingService $stagingSvc = null,
         ?DevTools\CronService $cronSvc = null,
         ?Databases\DatabaseManager $dbManager = null,
-        ?Files\SftpAccountService $sftpSvc = null
+        ?Files\SftpAccountService $sftpSvc = null,
+        ?Mail\MailStackService $mailSvc = null
     ) {
         $this->auth = $auth;
         $this->roleMgr = $roleMgr;
@@ -109,6 +111,7 @@ class PanelController
         $this->cronSvc = $cronSvc;
         $this->dbManager = $dbManager;
         $this->sftpSvc = $sftpSvc;
+        $this->mailSvc = $mailSvc;
     }
 
     /**
@@ -163,6 +166,9 @@ class PanelController
         $databases = $this->dbManager !== null ? $this->dbManager->listAll($onlyTenant) : [];
         $dbEngines = Databases\DatabaseManager::detectEngines();
         $sftpAccounts = $this->sftpSvc !== null ? $this->sftpSvc->listAll($onlyTenant) : [];
+        $mailboxes = $this->mailSvc !== null ? $this->mailSvc->listMailboxes($onlyTenant) : [];
+        $mailDomains = $this->mailSvc !== null ? $this->mailSvc->listDomains($onlyTenant) : [];
+        $webmailConfig = $this->mailSvc !== null ? $this->mailSvc->getWebmailConfig() : ['client' => 'Roundcube', 'launch_url' => '/webmail/'];
 
         $view = $this->view ?? new View(dirname(__DIR__, 2) . '/resources/views');
         $html = $view->render('panel.index', [
@@ -195,6 +201,9 @@ class PanelController
             'databases' => $databases,
             'dbEngines' => $dbEngines,
             'sftpAccounts' => $sftpAccounts,
+            'mailboxes' => $mailboxes,
+            'mailDomains' => $mailDomains,
+            'webmailConfig' => $webmailConfig,
             'wsActive' => '/panel',
         ]);
 
@@ -229,6 +238,7 @@ class PanelController
             ['id' => 'sec_apps', 'type' => 'section', 'title' => 'Rootless Apps & Multi-PHP', 'subtitle' => 'systemd --user, rootless Podman, Node/Python & INI editor', 'action' => 'section:apps'],
             ['id' => 'sec_databases', 'type' => 'section', 'title' => 'Databases (MySQL & Postgres)', 'subtitle' => 'Tenant-prefixed DBs, allowlists, 0600 dumps & restores', 'action' => 'section:databases'],
             ['id' => 'sec_files', 'type' => 'section', 'title' => 'File Manager & SFTP', 'subtitle' => 'realpath()-jailed files, Trash, Disk Usage & chrooted SFTP', 'action' => 'section:files'],
+            ['id' => 'sec_mail', 'type' => 'section', 'title' => 'Mail Stack (Postfix/Dovecot/Roundcube)', 'subtitle' => 'Mailboxes, quotas, SpamAssassin, DKIM/SPF/DMARC & webmail', 'action' => 'section:mail'],
             ['id' => 'sec_secrets', 'type' => 'section', 'title' => 'Secrets Vault', 'subtitle' => 'Scoped Bearer tokens encrypted with AES-256-GCM', 'action' => 'section:secrets'],
             ['id' => 'sec_audit', 'type' => 'section', 'title' => 'Audit Ledger', 'subtitle' => 'Immutable hash-chained operational audit trail', 'action' => 'section:audit'],
             ['id' => 'sec_contexts', 'type' => 'section', 'title' => 'Contexts & Access', 'subtitle' => 'Switch active admin / operator / user scope', 'action' => 'section:contexts'],
@@ -311,6 +321,17 @@ class PanelController
                     'title' => (string)($acct['username'] ?? ''),
                     'subtitle' => strtoupper((string)($acct['auth_mode'] ?? 'ssh_key')) . ' · ' . (string)($acct['tenant_slug'] ?? ''),
                     'action' => 'section:files',
+                ];
+            }
+        }
+        if ($this->mailSvc !== null) {
+            foreach ($this->mailSvc->listMailboxes($onlyTenant) as $mb) {
+                $candidates[] = [
+                    'id' => 'mbx_' . (string)($mb['id'] ?? ''),
+                    'type' => 'mailbox',
+                    'title' => (string)($mb['email'] ?? ''),
+                    'subtitle' => (int)($mb['quota_mb'] ?? 0) . ' MB · ' . strtoupper((string)($mb['status'] ?? 'active')),
+                    'action' => 'section:mail',
                 ];
             }
         }

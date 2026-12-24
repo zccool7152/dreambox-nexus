@@ -2126,6 +2126,7 @@ $getPanelController = function () use ($app): \Nexus\Panel\PanelController {
     $cronSvc = new \Nexus\Panel\DevTools\CronService($panelDb, $audit);
     $dbManager = new \Nexus\Panel\Databases\DatabaseManager($panelDb, $audit);
     $sftpSvc = new \Nexus\Panel\Files\SftpAccountService($panelDb, $audit);
+    $mailSvc = new \Nexus\Panel\Mail\MailStackService($panelDb, $vault, $broker, $cfDnsRepo, $audit);
 
     return new \Nexus\Panel\PanelController(
         $auth,
@@ -2153,7 +2154,8 @@ $getPanelController = function () use ($app): \Nexus\Panel\PanelController {
         $stagingSvc,
         $cronSvc,
         $dbManager,
-        $sftpSvc
+        $sftpSvc,
+        $mailSvc
     );
 };
 
@@ -2831,3 +2833,57 @@ $router->post('/api/v1/panel/sftp/{id}/rotate', function (Request $req, string $
 $router->delete('/api/v1/panel/sftp/{id}', function (Request $req, string $id) use ($getFileManagerController) {
     return $getFileManagerController()->deleteSftp($req, $id);
 }, [], 'api.panel.sftp.delete');
+
+// ── DBPanel Tier 2 Mail Stack API (DBPANEL-23) ───────────────────────────────
+$getMailController = function () use ($app): \Nexus\Panel\Mail\MailController {
+    /** @var Database $db */
+    $db = $app->getContainer()->make(Database::class);
+    $session = new \Nexus\Security\Session($db);
+    $hasher = new \Nexus\Crypto\Hasher();
+    $auth = new \Nexus\Auth\Auth($session, $hasher, $db);
+    $csrf = new \Nexus\Security\Csrf((string)\Nexus\Core\Env::get('APP_KEY', ''));
+
+    $basePath = $app->getBasePath();
+    $panelConfigFile = $basePath . '/config/panel.php';
+    $panelConfig = is_file($panelConfigFile) ? (require $panelConfigFile) : [];
+    if (!is_array($panelConfig)) {
+        $panelConfig = [];
+    }
+
+    $panelDb = new \Nexus\Panel\PanelDatabase(
+        is_array($panelConfig['database'] ?? null) ? $panelConfig['database'] : null
+    );
+    $audit = new \Nexus\Panel\AuditLedger($panelDb);
+    $vault = new \Nexus\Panel\SecretsVault($panelDb, null, $audit);
+    $broker = new \Nexus\Panel\Broker\BrokerClient((string)($panelConfig['broker_socket'] ?? '/run/panel/agent.sock'));
+    $cfDnsRepo = new \Nexus\Panel\Edge\Cloudflare\CloudflareDnsRepository($panelDb);
+    $mailSvc = new \Nexus\Panel\Mail\MailStackService($panelDb, $vault, $broker, $cfDnsRepo, $audit);
+    $contextMgr = new \Nexus\Panel\ContextManager($panelDb, $audit);
+    $jwtService = new \Nexus\Panel\PanelJwtService();
+
+    return new \Nexus\Panel\Mail\MailController($auth, $mailSvc, $contextMgr, $jwtService, $csrf, $session);
+};
+
+$router->get('/api/v1/panel/mail', function (Request $req) use ($getMailController) {
+    return $getMailController()->index($req);
+}, [], 'api.panel.mail.index');
+
+$router->post('/api/v1/panel/mail/mailboxes', function (Request $req) use ($getMailController) {
+    return $getMailController()->createMailbox($req);
+}, [], 'api.panel.mail.mailboxes.create');
+
+$router->patch('/api/v1/panel/mail/mailboxes/{id}', function (Request $req, string $id) use ($getMailController) {
+    return $getMailController()->updateMailbox($req, $id);
+}, [], 'api.panel.mail.mailboxes.update');
+
+$router->delete('/api/v1/panel/mail/mailboxes/{id}', function (Request $req, string $id) use ($getMailController) {
+    return $getMailController()->deleteMailbox($req, $id);
+}, [], 'api.panel.mail.mailboxes.delete');
+
+$router->put('/api/v1/panel/mail/domains/{domain}/policy', function (Request $req, string $domain) use ($getMailController) {
+    return $getMailController()->saveDomainPolicy($req, $domain);
+}, [], 'api.panel.mail.domains.policy');
+
+$router->post('/api/v1/panel/mail/domains/{domain}/dns-plan', function (Request $req, string $domain) use ($getMailController) {
+    return $getMailController()->generateDnsPlan($req, $domain);
+}, [], 'api.panel.mail.domains.dns_plan');

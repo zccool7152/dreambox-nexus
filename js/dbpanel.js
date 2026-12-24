@@ -1511,4 +1511,152 @@
             }
         });
     }
+
+    // ── Tier 2 Mail Stack (DBPANEL-23) ────────────────────────────────────────
+    const mailCreateForm = document.getElementById('dbpMailCreateForm');
+    const mailSecretResult = document.getElementById('dbpMailSecretResult');
+    const mailBody = document.getElementById('dbpMailboxesBody');
+    const mailPolicyForm = document.getElementById('dbpMailPolicyForm');
+    const mailDnsPlanForm = document.getElementById('dbpMailDnsPlanForm');
+    const mailDnsPlanResult = document.getElementById('dbpMailDnsPlanResult');
+
+    if (mailCreateForm) {
+        mailCreateForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fd = new FormData(mailCreateForm);
+            try {
+                const res = await apiFetch('/api/v1/panel/mail/mailboxes', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        tenant_slug: String(fd.get('tenant_slug') || '').trim(),
+                        email: String(fd.get('email') || '').trim(),
+                        quota_mb: Number(fd.get('quota_mb') || 1024),
+                    }),
+                });
+                if (mailSecretResult && res.data?.generated_password) {
+                    mailSecretResult.hidden = false;
+                    mailSecretResult.textContent = 'Created ' + String(res.data?.mailbox?.email || '') + ' (save one-time password now): ' + String(res.data.generated_password);
+                }
+                showToast('Mailbox created & synced.');
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+    if (mailBody) {
+        mailBody.addEventListener('click', async (e) => {
+            const btn = e.target.closest('button');
+            if (!btn) return;
+            const rotId = btn.getAttribute('data-dbp-mail-rotate');
+            const togId = btn.getAttribute('data-dbp-mail-toggle');
+            const nextSt = btn.getAttribute('data-dbp-mail-next');
+            const delId = btn.getAttribute('data-dbp-mail-delete');
+            try {
+                if (rotId) {
+                    const res = await apiFetch('/api/v1/panel/mail/mailboxes/' + encodeURIComponent(rotId), {
+                        method: 'PATCH',
+                        body: JSON.stringify({ rotate_password: true }),
+                    });
+                    if (mailSecretResult && res.data?.generated_password) {
+                        mailSecretResult.hidden = false;
+                        mailSecretResult.textContent = 'Rotated mailbox password (save now): ' + String(res.data.generated_password);
+                    }
+                    showToast('Mailbox password rotated.');
+                } else if (togId && nextSt) {
+                    await apiFetch('/api/v1/panel/mail/mailboxes/' + encodeURIComponent(togId), {
+                        method: 'PATCH',
+                        body: JSON.stringify({ status: nextSt }),
+                    });
+                    showToast('Mailbox status updated.');
+                    window.location.reload();
+                } else if (delId) {
+                    await apiFetch('/api/v1/panel/mail/mailboxes/' + encodeURIComponent(delId), { method: 'DELETE' });
+                    showToast('Mailbox deleted.');
+                    window.location.reload();
+                }
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+    if (mailPolicyForm) {
+        mailPolicyForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fd = new FormData(mailPolicyForm);
+            const domain = String(fd.get('domain') || '').trim();
+            if (!domain) return;
+            const aliases = [];
+            const aSrc = String(fd.get('alias_source') || '').trim();
+            const aDst = parseCsv(fd.get('alias_dests'));
+            if (aSrc && aDst.length > 0) aliases.push({ source: aSrc, destinations: aDst });
+            const forwarders = [];
+            const fSrc = String(fd.get('fwd_source') || '').trim();
+            const fDst = parseCsv(fd.get('fwd_targets'));
+            if (fSrc && fDst.length > 0) forwarders.push({ source: fSrc, targets: fDst });
+            const autoresponders = [];
+            const arEmail = String(fd.get('auto_email') || '').trim();
+            if (arEmail) {
+                autoresponders.push({
+                    email: arEmail,
+                    enabled: true,
+                    subject: String(fd.get('auto_subject') || '').trim(),
+                    body: String(fd.get('auto_body') || ''),
+                });
+            }
+            const body = {
+                tenant_slug: String(fd.get('tenant_slug') || '').trim(),
+                aliases,
+                forwarders,
+                autoresponders,
+                spam_policy: {
+                    enabled: mailPolicyForm.querySelector('input[name="spam_enabled"]')?.checked === true,
+                    greylisting: mailPolicyForm.querySelector('input[name="greylisting"]')?.checked === true,
+                    required_score: Number(fd.get('required_score') || 5.0),
+                    action: String(fd.get('spam_action') || 'tag'),
+                },
+            };
+            try {
+                await apiFetch('/api/v1/panel/mail/domains/' + encodeURIComponent(domain) + '/policy', {
+                    method: 'PUT',
+                    body: JSON.stringify(body),
+                });
+                showToast('Mail policy saved & synced via sync_mailbox.');
+                window.location.reload();
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+    if (mailDnsPlanForm) {
+        mailDnsPlanForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fd = new FormData(mailDnsPlanForm);
+            const domain = String(fd.get('domain') || '').trim();
+            if (!domain) return;
+            try {
+                const res = await apiFetch('/api/v1/panel/mail/domains/' + encodeURIComponent(domain) + '/dns-plan', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        tenant_slug: String(fd.get('tenant_slug') || '').trim(),
+                        selector: String(fd.get('selector') || 'dbpanel').trim(),
+                        spf_policy: String(fd.get('spf_policy') || '~all'),
+                        dmarc_policy: String(fd.get('dmarc_policy') || 'quarantine'),
+                        rotate_dkim: mailDnsPlanForm.querySelector('input[name="rotate_dkim"]')?.checked === true,
+                    }),
+                });
+                if (mailDnsPlanResult) {
+                    const recs = Array.isArray(res.data?.records) ? res.data.records : [];
+                    const lines = ['diff_hash: ' + String(res.data?.diff?.diff_hash || '') + ' (DKIM v' + String(res.data?.dkim_key_version || 1) + ')'];
+                    recs.forEach((r) => {
+                        lines.push(String(r.type) + '  ' + String(r.name) + '  ->  ' + String(r.content));
+                    });
+                    mailDnsPlanResult.hidden = false;
+                    mailDnsPlanResult.textContent = lines.join('\n');
+                }
+                showToast('SPF/DKIM/DMARC DNS dry-run plan ready.');
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
 })();

@@ -21,6 +21,8 @@ class CloudflareDnsService
     public const VALID_TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'SRV', 'CAA'];
     /** @var list<string> */
     public const PROXYABLE_TYPES = ['A', 'AAAA', 'CNAME'];
+    /** RFC 8552 underscore labels allowed for TXT (DKIM/DMARC), SRV, CNAME, CAA. */
+    public const UNDERSCORE_DNS_NAME_PATTERN = '/^(?=.{1,253}$)(?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?\.)+[a-z]{2,63}$/';
     public const DEFAULT_MAX_BULK_DELETE = 10;
     public const HARD_MAX_BULK_DELETE = 25;
 
@@ -52,7 +54,10 @@ class CloudflareDnsService
         }
 
         $name = rtrim(strtolower(trim((string)($rec['name'] ?? ''))), '.');
-        if ($name === '' || preg_match('/[\r\n\0]/', $name) === 1 || preg_match(VhostTemplateEngine::FQDN_PATTERN, $name) !== 1) {
+        $namePattern = in_array($type, ['TXT', 'SRV', 'CNAME', 'CAA'], true)
+            ? self::UNDERSCORE_DNS_NAME_PATTERN
+            : VhostTemplateEngine::FQDN_PATTERN;
+        if ($name === '' || preg_match('/[\r\n\0]/', $name) === 1 || preg_match($namePattern, $name) !== 1) {
             throw new InvalidArgumentException("Invalid DNS record hostname '{$name}'.");
         }
 

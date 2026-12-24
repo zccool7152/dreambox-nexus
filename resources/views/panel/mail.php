@@ -1,0 +1,163 @@
+<?php
+declare(strict_types=1);
+
+use Nexus\View\View;
+
+$mbList = is_array($mailboxes ?? null) ? $mailboxes : [];
+$mdList = is_array($mailDomains ?? null) ? $mailDomains : [];
+$wm = is_array($webmailConfig ?? null) ? $webmailConfig : ['client' => 'Roundcube', 'launch_url' => '/webmail/'];
+$defaultTenant = ($activeRole === 'user' && $activeTenant !== 'global') ? $activeTenant : '';
+$wmLaunch = (string)($wm['launch_url'] ?? '/webmail/');
+?>
+<!-- Tier 2 Mail Stack (Postfix / Dovecot / Roundcube / SpamAssassin / DKIM/SPF/DMARC) -->
+<section id="sec-mail" class="dbp-section" hidden>
+    <div class="dbp-card">
+        <div class="dbp-card-head">
+            <div>
+                <h2>Mail Stack &amp; Mailboxes (Postfix / Dovecot / SpamAssassin)</h2>
+                <p class="dbp-muted dbp-small">Provisioned via Tier 2 allowlisted <code>sync_mailbox</code> broker action with Argon2id hashes, atomic swaps, pre-reload checks, and <code>diff_hash</code> audit logging.</p>
+            </div>
+            <div class="dbp-actions-cell">
+                <span class="dbp-pill pill-info">IMAP: <?= (int)($wm['imap_port'] ?? 993) ?>/TLS</span>
+                <span class="dbp-pill pill-info">SMTP: <?= (int)($wm['smtp_port'] ?? 587) ?>/STARTTLS</span>
+                <a href="<?= View::escape($wmLaunch) ?>" target="_blank" rel="noopener noreferrer" class="dbp-btn-primary dbp-btn-sm">Launch Roundcube Webmail</a>
+            </div>
+        </div>
+
+        <form id="dbpMailCreateForm" class="dbp-form-grid">
+            <input type="text" name="tenant_slug" placeholder="Tenant slug" value="<?= View::escape($defaultTenant) ?>" required maxlength="32" class="dbp-input">
+            <input type="email" name="email" placeholder="Mailbox address (e.g. info@example.com)" required class="dbp-input">
+            <input type="number" name="quota_mb" value="1024" min="10" max="102400" placeholder="Quota (MB)" class="dbp-input">
+            <button type="submit" class="dbp-btn-primary">Create Mailbox</button>
+        </form>
+
+        <div id="dbpMailSecretResult" class="dbp-diff-meta" hidden></div>
+
+        <div class="dbp-table-wrap">
+            <table id="dbpMailboxesTable" class="dbp-table">
+                <thead>
+                    <tr>
+                        <th>Email</th>
+                        <th>Domain</th>
+                        <th>Tenant</th>
+                        <th>Quota</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="dbpMailboxesBody">
+                    <?php if ($mbList === []): ?>
+                        <tr><td colspan="6" class="dbp-empty">No mailboxes provisioned for this context yet.</td></tr>
+                    <?php else: ?>
+                        <?php foreach ($mbList as $mb): ?>
+                            <?php
+                                $mid = (string)($mb['id'] ?? '');
+                                $status = (string)($mb['status'] ?? 'active');
+                                $emailAddr = (string)($mb['email'] ?? '');
+                                $mbLaunch = $wmLaunch . (str_contains($wmLaunch, '?') ? '&' : '?') . '_task=login&_user=' . rawurlencode($emailAddr);
+                            ?>
+                            <tr>
+                                <td class="dbp-mono"><strong><?= View::escape($emailAddr) ?></strong></td>
+                                <td class="dbp-mono dbp-small"><?= View::escape((string)($mb['domain'] ?? '')) ?></td>
+                                <td class="dbp-mono dbp-small"><?= View::escape((string)($mb['tenant_slug'] ?? '')) ?></td>
+                                <td class="dbp-mono dbp-small"><?= (int)($mb['used_mb'] ?? 0) ?> / <?= (int)($mb['quota_mb'] ?? 0) ?> MB</td>
+                                <td><span class="dbp-pill <?= $status === 'active' ? 'pill-ok' : 'pill-warn' ?>"><?= View::escape(strtoupper($status)) ?></span></td>
+                                <td class="dbp-actions-cell">
+                                    <a href="<?= View::escape($mbLaunch) ?>" target="_blank" rel="noopener noreferrer" class="dbp-btn-secondary dbp-btn-sm">Webmail</a>
+                                    <button type="button" class="dbp-btn-secondary dbp-btn-sm" data-dbp-mail-rotate="<?= View::escape($mid) ?>">Rotate PW</button>
+                                    <button type="button" class="dbp-btn-secondary dbp-btn-sm" data-dbp-mail-toggle="<?= View::escape($mid) ?>" data-dbp-mail-next="<?= $status === 'active' ? 'suspended' : 'active' ?>"><?= $status === 'active' ? 'Suspend' : 'Activate' ?></button>
+                                    <button type="button" class="dbp-btn-danger dbp-btn-sm" data-dbp-mail-delete="<?= View::escape($mid) ?>">Delete</button>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    <?php endif; ?>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="dbp-card">
+        <div class="dbp-card-head">
+            <div>
+                <h2>Aliases, Forwarders, Autoresponders &amp; SpamAssassin Policy</h2>
+                <p class="dbp-muted dbp-small">DFS loop detection blocks direct and transitive alias/forwarder cycles before saving or invoking <code>sync_mailbox</code>.</p>
+            </div>
+        </div>
+
+        <form id="dbpMailPolicyForm" class="dbp-form-grid">
+            <input type="text" name="tenant_slug" placeholder="Tenant slug" value="<?= View::escape($defaultTenant) ?>" required maxlength="32" class="dbp-input">
+            <input type="text" name="domain" placeholder="Mail domain (e.g. example.com)" required class="dbp-input">
+            <select name="spam_action" class="dbp-select" aria-label="SpamAssassin action">
+                <option value="tag">SpamAssassin: Tag Subject</option>
+                <option value="quarantine">SpamAssassin: Quarantine</option>
+                <option value="reject">SpamAssassin: Reject</option>
+            </select>
+            <input type="number" name="required_score" value="5.0" min="1.0" max="15.0" step="0.5" placeholder="Spam score" class="dbp-input">
+            <label class="dbp-check-label"><input type="checkbox" name="spam_enabled" checked> Enable SpamAssassin</label>
+            <label class="dbp-check-label"><input type="checkbox" name="greylisting"> Enable Greylisting</label>
+            <input type="text" name="alias_source" placeholder="Alias source (optional)" class="dbp-input">
+            <input type="text" name="alias_dests" placeholder="Alias destinations (comma-sep)" class="dbp-input">
+            <input type="text" name="fwd_source" placeholder="Forwarder source (optional)" class="dbp-input">
+            <input type="text" name="fwd_targets" placeholder="Forwarder targets (comma-sep)" class="dbp-input">
+            <input type="email" name="auto_email" placeholder="Autoresponder email (optional)" class="dbp-input">
+            <input type="text" name="auto_subject" placeholder="Autoresponder subject" class="dbp-input">
+            <textarea name="auto_body" rows="2" placeholder="Autoresponder message body" class="dbp-input"></textarea>
+            <button type="submit" class="dbp-btn-primary">Save &amp; Sync Policy</button>
+        </form>
+    </div>
+
+    <div class="dbp-card">
+        <div class="dbp-card-head">
+            <div>
+                <h2>Automated SPF, DKIM &amp; DMARC (Cloudflare DNS Dry-Run)</h2>
+                <p class="dbp-muted dbp-small">Generates 2048-bit RSA DKIM keys stored in <code>SecretsVault</code> and builds deterministic MX/SPF/DKIM/DMARC diff plans.</p>
+            </div>
+        </div>
+
+        <form id="dbpMailDnsPlanForm" class="dbp-inline-form">
+            <input type="text" name="tenant_slug" placeholder="Tenant slug" value="<?= View::escape($defaultTenant) ?>" required maxlength="32" class="dbp-input">
+            <input type="text" name="domain" placeholder="Mail domain (e.g. example.com)" required class="dbp-input">
+            <input type="text" name="selector" value="dbpanel" placeholder="DKIM selector" class="dbp-input">
+            <select name="spf_policy" class="dbp-select" aria-label="SPF policy">
+                <option value="~all">SPF Softfail (~all)</option>
+                <option value="-all">SPF Hardfail (-all)</option>
+                <option value="?all">SPF Neutral (?all)</option>
+            </select>
+            <select name="dmarc_policy" class="dbp-select" aria-label="DMARC policy">
+                <option value="quarantine">DMARC Quarantine</option>
+                <option value="reject">DMARC Reject</option>
+                <option value="none">DMARC Monitor (none)</option>
+            </select>
+            <label class="dbp-check-label"><input type="checkbox" name="rotate_dkim"> Rotate DKIM Key</label>
+            <button type="submit" class="dbp-btn-primary">Generate DNS Plan</button>
+        </form>
+
+        <pre id="dbpMailDnsPlanResult" class="dbp-diff-meta dbp-mono" hidden></pre>
+
+        <?php if ($mdList !== []): ?>
+            <div class="dbp-table-wrap">
+                <table class="dbp-table">
+                    <thead>
+                        <tr>
+                            <th>Domain</th>
+                            <th>DKIM Selector</th>
+                            <th>Key Version</th>
+                            <th>Spam Policy</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($mdList as $md): ?>
+                            <?php $sp = is_array($md['spam_policy'] ?? null) ? $md['spam_policy'] : []; ?>
+                            <tr>
+                                <td class="dbp-mono"><strong><?= View::escape((string)($md['domain'] ?? '')) ?></strong></td>
+                                <td class="dbp-mono dbp-small"><?= View::escape((string)($md['dkim_selector'] ?? 'dbpanel')) ?></td>
+                                <td class="dbp-mono">v<?= (int)($md['dkim_key_version'] ?? 0) ?></td>
+                                <td class="dbp-mono dbp-small"><?= !empty($sp['enabled']) ? ('ON · ' . strtoupper((string)($sp['action'] ?? 'tag')) . ' @ ' . (string)($sp['required_score'] ?? '5.0')) : 'OFF' ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        <?php endif; ?>
+    </div>
+</section>

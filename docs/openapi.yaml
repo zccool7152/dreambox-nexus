@@ -14540,3 +14540,113 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+
+  /api/v1/panel/mail:
+    get:
+      tags: [DBPanel]
+      summary: List Tenant Mail Domains, Mailboxes, Quotas & Roundcube Webmail Config
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Mail stack state retrieved (metadata only, zero password hashes).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardErrorResponse' }
+
+  /api/v1/panel/mail/mailboxes:
+    post:
+      tags: [DBPanel]
+      summary: Create Mailbox (Argon2id Hashed) & Trigger Tier 2 sync_mailbox
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      responses:
+        '201':
+          description: Mailbox created and synced.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+        '422':
+          description: Validation error, invalid address, or weak password.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardErrorResponse' }
+
+  /api/v1/panel/mail/mailboxes/{id}:
+    patch:
+      tags: [DBPanel]
+      summary: Update Mailbox Quota, Status, Password or Autoresponder & Resync
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Mailbox updated and synced.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+    delete:
+      tags: [DBPanel]
+      summary: Delete Mailbox & Trigger Tier 2 sync_mailbox
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Mailbox deleted and synced.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+
+  /api/v1/panel/mail/domains/{domain}/policy:
+    put:
+      tags: [DBPanel]
+      summary: Configure Aliases, Forwarders, Autoresponders & SpamAssassin Policy
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - { in: path, name: domain, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Domain mail policy updated and synced via Tier 2 sync_mailbox.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+        '422':
+          description: Forwarder loop or invalid policy rejected.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardErrorResponse' }
+
+  /api/v1/panel/mail/domains/{domain}/dns-plan:
+    post:
+      tags: [DBPanel]
+      summary: Generate/Rotate 2048-bit DKIM Key in SecretsVault & Compute MX/SPF/DKIM/DMARC Dry-Run Diff
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - { in: path, name: domain, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Deterministic DNS diff plan generated with diff_hash.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }

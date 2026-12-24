@@ -105,6 +105,9 @@ class ActionRegistry
             $target = (string)($result['target'] ?? "broker:{$method}");
 
             $safeDiff = self::redactAuditParams($validation['sanitized']);
+            if (isset($result['diff_hash']) && is_string($result['diff_hash']) && $result['diff_hash'] !== '') {
+                $safeDiff['diff_hash'] = $result['diff_hash'];
+            }
             $this->recordAudit($actor, "broker.{$method}", $target, $safeDiff, $syntaxCheck, $exitCode, $traceId, $peerCred);
 
             return [
@@ -155,7 +158,7 @@ class ActionRegistry
     {
         $out = [];
         foreach ($params as $k => $v) {
-            if (is_string($k) && preg_match('/(key_pem|private_key|password|secret|token)/i', $k) === 1) {
+            if (is_string($k) && preg_match('/(key_pem|private_key|password|secret|token|mail_spec_b64)/i', $k) === 1) {
                 $out[$k] = '[REDACTED]';
             } elseif (is_array($v)) {
                 $out[$k] = self::redactAuditParams($v);
@@ -184,6 +187,14 @@ class ActionRegistry
             return;
         }
         try {
+            $meta = [
+                'peer_uid' => $peerCred['uid'],
+                'peer_gid' => $peerCred['gid'],
+                'peer_pid' => $peerCred['pid'],
+            ];
+            if (isset($diff['diff_hash']) && is_string($diff['diff_hash']) && $diff['diff_hash'] !== '') {
+                $meta['config_diff_hash'] = $diff['diff_hash'];
+            }
             $this->audit->record([
                 'actor' => $actor,
                 'action' => $action,
@@ -193,11 +204,7 @@ class ActionRegistry
                 'exit_code' => $exitCode,
                 'trace_id' => $traceId,
                 'tier' => 2,
-                'metadata' => [
-                    'peer_uid' => $peerCred['uid'],
-                    'peer_gid' => $peerCred['gid'],
-                    'peer_pid' => $peerCred['pid'],
-                ],
+                'metadata' => $meta,
             ]);
         } catch (\Throwable) {
             // Do not crash broker daemon on transient audit sink issues
