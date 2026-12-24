@@ -41,6 +41,9 @@ class PanelController
     private ?DomainRepository $domainRepo;
     private ?VhostRepository $vhostRepo;
     private ?SslCertificateRepository $sslRepo;
+    private ?Edge\Cloudflare\CloudflareDnsRepository $cfDnsRepo;
+    private ?Edge\Cloudflare\CloudflareTunnelRepository $cfTunnelRepo;
+    private ?Edge\Cloudflare\CloudflareTokenVault $cfTokenVault;
 
     /**
      * @param array<string, mixed> $panelConfig
@@ -61,7 +64,10 @@ class PanelController
         ?View $view = null,
         ?DomainRepository $domainRepo = null,
         ?VhostRepository $vhostRepo = null,
-        ?SslCertificateRepository $sslRepo = null
+        ?SslCertificateRepository $sslRepo = null,
+        ?Edge\Cloudflare\CloudflareDnsRepository $cfDnsRepo = null,
+        ?Edge\Cloudflare\CloudflareTunnelRepository $cfTunnelRepo = null,
+        ?Edge\Cloudflare\CloudflareTokenVault $cfTokenVault = null
     ) {
         $this->auth = $auth;
         $this->roleMgr = $roleMgr;
@@ -79,6 +85,9 @@ class PanelController
         $this->domainRepo = $domainRepo;
         $this->vhostRepo = $vhostRepo;
         $this->sslRepo = $sslRepo;
+        $this->cfDnsRepo = $cfDnsRepo;
+        $this->cfTunnelRepo = $cfTunnelRepo;
+        $this->cfTokenVault = $cfTokenVault;
     }
 
     /**
@@ -120,6 +129,10 @@ class PanelController
         $domains = $this->domainRepo !== null ? $this->domainRepo->listAll($onlyTenant) : [];
         $vhosts = $this->vhostRepo !== null ? $this->vhostRepo->listAll($onlyTenant) : [];
         $sslCerts = $this->sslRepo !== null ? $this->sslRepo->listAll($onlyTenant) : [];
+        $cfTokens = $this->cfTokenVault !== null ? $this->cfTokenVault->listTokens($onlyTenant) : [];
+        $cfTunnels = $this->cfTunnelRepo !== null ? $this->cfTunnelRepo->listAll($onlyTenant) : [];
+        $cfDnsRecords = $this->cfDnsRepo !== null ? $this->cfDnsRepo->listRecords($onlyTenant) : [];
+        $cfDnsJobs = $this->cfDnsRepo !== null ? $this->cfDnsRepo->listSyncJobs($onlyTenant, 15) : [];
 
         $view = $this->view ?? new View(dirname(__DIR__, 2) . '/resources/views');
         $html = $view->render('panel.index', [
@@ -139,6 +152,10 @@ class PanelController
             'domains' => $domains,
             'vhosts' => $vhosts,
             'sslCerts' => $sslCerts,
+            'cfTokens' => $cfTokens,
+            'cfTunnels' => $cfTunnels,
+            'cfDnsRecords' => $cfDnsRecords,
+            'cfDnsJobs' => $cfDnsJobs,
             'wsActive' => '/panel',
         ]);
 
@@ -169,6 +186,7 @@ class PanelController
         $candidates = [
             ['id' => 'sec_overview', 'type' => 'section', 'title' => 'Overview & Tier 0 Health', 'subtitle' => 'Runtime checks, MongoDB dbpanel, and privilege tiers', 'action' => 'section:overview'],
             ['id' => 'sec_domains', 'type' => 'section', 'title' => 'Domains, Vhosts & SSL', 'subtitle' => 'Declarative Nginx vhosts, diff preview & AutoSSL', 'action' => 'section:domains'],
+            ['id' => 'sec_cloudflare', 'type' => 'section', 'title' => 'Cloudflare Edge & DNS', 'subtitle' => 'Tunnels, idempotent DNS sync, dry-run diff & DDNS', 'action' => 'section:cloudflare'],
             ['id' => 'sec_secrets', 'type' => 'section', 'title' => 'Secrets Vault', 'subtitle' => 'Scoped Bearer tokens encrypted with AES-256-GCM', 'action' => 'section:secrets'],
             ['id' => 'sec_audit', 'type' => 'section', 'title' => 'Audit Ledger', 'subtitle' => 'Immutable hash-chained operational audit trail', 'action' => 'section:audit'],
             ['id' => 'sec_contexts', 'type' => 'section', 'title' => 'Contexts & Access', 'subtitle' => 'Switch active admin / operator / user scope', 'action' => 'section:contexts'],

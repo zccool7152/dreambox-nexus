@@ -523,4 +523,203 @@
             sslForm?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         });
     }
+
+    // ── Cloudflare Edge, Tunnel Preflight & DNS Zone Editor (DBPANEL-17) ──────
+    const cfPreflightBtn = document.getElementById('dbpCfPreflightBtn');
+    const cfPreflightResult = document.getElementById('dbpCfPreflightResult');
+    const dnsRecordForm = document.getElementById('dbpDnsRecordForm');
+    const dnsStagedBody = document.getElementById('dbpDnsStagedBody');
+    const dnsStagedCount = document.getElementById('dbpDnsStagedCount');
+    const dnsDryRunBtn = document.getElementById('dbpDnsDryRunBtn');
+    const dnsSyncForm = document.getElementById('dbpDnsSyncForm');
+    const dnsDiffModal = document.getElementById('dbpDnsDiffModal');
+    const dnsDiffSummary = document.getElementById('dbpDnsDiffSummary');
+    const dnsDiffHash = document.getElementById('dbpDnsDiffHash');
+    const dnsDiffRows = document.getElementById('dbpDnsDiffRows');
+    const dnsConfirmDeleteWrap = document.getElementById('dbpDnsConfirmDeleteWrap');
+    const dnsConfirmDelete = document.getElementById('dbpDnsConfirmDelete');
+    const dnsApplyBtn = document.getElementById('dbpDnsApplyBtn');
+    const dnsCancelBtn = document.getElementById('dbpDnsCancelBtn');
+    const dnsModalCloseBtn = document.getElementById('dbpDnsModalCloseBtn');
+    const ddnsForm = document.getElementById('dbpDdnsForm');
+
+    const stagedDnsRecords = [];
+    let pendingSyncPayload = null;
+
+    if (cfPreflightBtn) {
+        cfPreflightBtn.addEventListener('click', async () => {
+            try {
+                const res = await apiFetch('/api/v1/edge/cloudflare/tunnels/preflight');
+                const p = res.data || {};
+                if (cfPreflightResult) {
+                    cfPreflightResult.hidden = false;
+                    cfPreflightResult.textContent =
+                        'Port ' + String(p.port ?? 7844) + ' (' + String(p.host || '') + '): ' +
+                        (p.reachable ? 'REACHABLE' : 'UNREACHABLE') +
+                        ' | Latency: ' + String(p.latency_ms ?? '?') + 'ms' +
+                        ' | Inbound ports required: ' + String(p.inbound_ports_required ?? 0) +
+                        (p.error ? ' | Error: ' + String(p.error) : '');
+                }
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+
+    function renderStagedDns() {
+        if (!dnsStagedBody) return;
+        dnsStagedBody.textContent = '';
+        if (dnsStagedCount) dnsStagedCount.textContent = stagedDnsRecords.length + ' staged';
+        if (!stagedDnsRecords.length) {
+            const tr = document.createElement('tr');
+            const td = document.createElement('td');
+            td.colSpan = 7;
+            td.className = 'dbp-empty';
+            td.textContent = 'Stage one or more DNS records above, then run Dry-Run Diff Preview.';
+            tr.appendChild(td);
+            dnsStagedBody.appendChild(tr);
+            return;
+        }
+        stagedDnsRecords.forEach((rec, idx) => {
+            const tr = document.createElement('tr');
+            [rec.type, rec.name, rec.content, rec.ttl === 1 ? 'Auto' : rec.ttl + 's', rec.proxied ? 'Yes' : 'No', rec.priority ?? '—'].forEach((v) => {
+                const td = document.createElement('td');
+                td.className = 'dbp-mono dbp-small';
+                td.textContent = String(v);
+                tr.appendChild(td);
+            });
+            const tdAct = document.createElement('td');
+            const rm = document.createElement('button');
+            rm.type = 'button';
+            rm.className = 'dbp-btn-danger dbp-btn-sm';
+            rm.textContent = 'Remove';
+            rm.addEventListener('click', () => {
+                stagedDnsRecords.splice(idx, 1);
+                renderStagedDns();
+            });
+            tdAct.appendChild(rm);
+            tr.appendChild(tdAct);
+            dnsStagedBody.appendChild(tr);
+        });
+    }
+
+    if (dnsRecordForm) {
+        dnsRecordForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const fd = new FormData(dnsRecordForm);
+            const type = String(fd.get('type') || 'A');
+            const rec = {
+                type,
+                name: String(fd.get('name') || '').trim(),
+                content: String(fd.get('content') || '').trim(),
+                ttl: Number(fd.get('ttl') || 1),
+                proxied: Boolean(document.getElementById('dbpDnsProxied')?.checked),
+            };
+            const prio = String(fd.get('priority') || '').trim();
+            if (type === 'MX') rec.priority = prio !== '' ? Number(prio) : 10;
+            stagedDnsRecords.push(rec);
+            renderStagedDns();
+            dnsRecordForm.reset();
+        });
+    }
+
+    function closeDnsModal() {
+        if (dnsDiffModal) dnsDiffModal.hidden = true;
+    }
+
+    function renderDnsDiffLine(cls, prefix, text) {
+        const div = document.createElement('div');
+        div.className = 'dbp-diff-line ' + cls;
+        div.textContent = prefix + ' ' + text;
+        return div;
+    }
+
+    if (dnsDryRunBtn && dnsSyncForm) {
+        dnsDryRunBtn.addEventListener('click', async () => {
+            const fd = new FormData(dnsSyncForm);
+            const payload = {
+                token_secret_id: String(fd.get('token_secret_id') || '').trim(),
+                zone_id: String(fd.get('zone_id') || '').trim(),
+                tenant_id: String(fd.get('tenant_id') || '').trim(),
+                prune: Boolean(document.getElementById('dbpDnsPrune')?.checked),
+                dry_run: true,
+                records: stagedDnsRecords.slice(),
+            };
+            try {
+                const res = await apiFetch('/api/v1/edge/cloudflare/dns/sync', { method: 'POST', body: JSON.stringify(payload) });
+                const plan = res.data?.plan || {};
+                const sum = plan.summary || {};
+                pendingSyncPayload = payload;
+                if (dnsDiffSummary) {
+                    dnsDiffSummary.textContent =
+                        'Create: ' + String(sum.create ?? 0) +
+                        ' | Update: ' + String(sum.update ?? 0) +
+                        ' | Delete: ' + String(sum.delete ?? 0) +
+                        ' | Unchanged: ' + String(sum.unchanged ?? 0);
+                }
+                if (dnsDiffHash) {
+                    dnsDiffHash.textContent = 'diff_hash: ' + String(plan.diff_hash || '');
+                }
+                if (dnsDiffRows) {
+                    dnsDiffRows.textContent = '';
+                    (plan.create || []).forEach((r) => dnsDiffRows.appendChild(renderDnsDiffLine('diff-add', '+', r.type + ' ' + r.name + ' -> ' + r.content)));
+                    (plan.update || []).forEach((u) => dnsDiffRows.appendChild(renderDnsDiffLine('diff-upd', '~', u.after.type + ' ' + u.after.name + ' : ' + u.before.content + ' -> ' + u.after.content)));
+                    (plan.delete || []).forEach((d) => dnsDiffRows.appendChild(renderDnsDiffLine('diff-del', '-', d.type + ' ' + d.name + ' (' + d.content + ')')));
+                    if (!plan.changed) {
+                        dnsDiffRows.appendChild(renderDnsDiffLine('diff-noop', '=', 'Zone already in sync (0 mutations required).'));
+                    }
+                }
+                const hasDeletes = (plan.delete || []).length > 0;
+                if (dnsConfirmDeleteWrap) dnsConfirmDeleteWrap.hidden = !hasDeletes;
+                if (dnsConfirmDelete) dnsConfirmDelete.checked = false;
+                if (dnsDiffModal) dnsDiffModal.hidden = false;
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+
+    if (dnsCancelBtn) dnsCancelBtn.addEventListener('click', closeDnsModal);
+    if (dnsModalCloseBtn) dnsModalCloseBtn.addEventListener('click', closeDnsModal);
+
+    if (dnsApplyBtn) {
+        dnsApplyBtn.addEventListener('click', async () => {
+            if (!pendingSyncPayload) return;
+            const applyPayload = Object.assign({}, pendingSyncPayload, {
+                dry_run: false,
+                confirm_destructive: Boolean(dnsConfirmDelete?.checked),
+            });
+            try {
+                await apiFetch('/api/v1/edge/cloudflare/dns/sync', { method: 'POST', body: JSON.stringify(applyPayload) });
+                closeDnsModal();
+                showToast('Cloudflare DNS zone reconciled idempotently.');
+                window.location.reload();
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+
+    if (ddnsForm) {
+        ddnsForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fd = new FormData(ddnsForm);
+            const body = {
+                token_secret_id: String(fd.get('token_secret_id') || '').trim(),
+                zone_id: String(fd.get('zone_id') || '').trim(),
+                tenant_id: String(fd.get('tenant_id') || '').trim(),
+                hostname: String(fd.get('hostname') || '').trim(),
+                ip: String(fd.get('ip') || '').trim(),
+                proxied: Boolean(fd.get('proxied')),
+            };
+            try {
+                await apiFetch('/api/v1/edge/cloudflare/dns/ddns', { method: 'POST', body: JSON.stringify(body) });
+                ddnsForm.reset();
+                showToast('Dynamic DNS record synchronized.');
+                window.location.reload();
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
 })();

@@ -2115,6 +2115,9 @@ $getPanelController = function () use ($app): \Nexus\Panel\PanelController {
     $domainRepo = new \Nexus\Panel\DomainRepository($panelDb);
     $vhostRepo = new \Nexus\Panel\VhostRepository($panelDb);
     $sslRepo = new \Nexus\Panel\SslCertificateRepository($panelDb);
+    $cfDnsRepo = new \Nexus\Panel\Edge\Cloudflare\CloudflareDnsRepository($panelDb);
+    $cfTunnelRepo = new \Nexus\Panel\Edge\Cloudflare\CloudflareTunnelRepository($panelDb);
+    $cfTokenVault = new \Nexus\Panel\Edge\Cloudflare\CloudflareTokenVault($vault);
 
     return new \Nexus\Panel\PanelController(
         $auth,
@@ -2132,7 +2135,10 @@ $getPanelController = function () use ($app): \Nexus\Panel\PanelController {
         $view,
         $domainRepo,
         $vhostRepo,
-        $sslRepo
+        $sslRepo,
+        $cfDnsRepo,
+        $cfTunnelRepo,
+        $cfTokenVault
     );
 };
 
@@ -2434,3 +2440,53 @@ $router->put('/api/v1/edge/cloudflare/tunnels/{id}/routes', function (Request $r
 $router->delete('/api/v1/edge/cloudflare/tunnels/{id}', function (Request $req, string $id) use ($getCloudflareTunnelController) {
     return $getCloudflareTunnelController()->destroy($req, $id);
 }, [], 'api.edge.cloudflare.tunnels.delete');
+
+// ── DBPanel Cloudflare Idempotent DNS Sync & DDNS API (DBPANEL-17) ───────────
+$getCloudflareDnsController = function () use ($app): \Nexus\Panel\Edge\Cloudflare\CloudflareDnsController {
+    /** @var Database $db */
+    $db = $app->getContainer()->make(Database::class);
+    $session = new \Nexus\Security\Session($db);
+    $hasher = new \Nexus\Crypto\Hasher();
+    $auth = new \Nexus\Auth\Auth($session, $hasher, $db);
+    $csrf = new \Nexus\Security\Csrf((string)\Nexus\Core\Env::get('APP_KEY', ''));
+
+    $basePath = $app->getBasePath();
+    $panelConfigFile = $basePath . '/config/panel.php';
+    $panelConfig = is_file($panelConfigFile) ? (require $panelConfigFile) : [];
+    if (!is_array($panelConfig)) {
+        $panelConfig = [];
+    }
+
+    $panelDb = new \Nexus\Panel\PanelDatabase(
+        is_array($panelConfig['database'] ?? null) ? $panelConfig['database'] : null
+    );
+    $audit = new \Nexus\Panel\AuditLedger($panelDb);
+    $vault = new \Nexus\Panel\SecretsVault($panelDb, null, $audit);
+    $cfVault = new \Nexus\Panel\Edge\Cloudflare\CloudflareTokenVault($vault);
+    $dnsRepo = new \Nexus\Panel\Edge\Cloudflare\CloudflareDnsRepository($panelDb);
+    $dnsSvc = new \Nexus\Panel\Edge\Cloudflare\CloudflareDnsService($cfVault, $dnsRepo, $audit);
+    $contextMgr = new \Nexus\Panel\ContextManager($panelDb, $audit);
+    $jwtService = new \Nexus\Panel\PanelJwtService();
+
+    return new \Nexus\Panel\Edge\Cloudflare\CloudflareDnsController(
+        $auth,
+        $dnsSvc,
+        $dnsRepo,
+        $contextMgr,
+        $jwtService,
+        $csrf,
+        $session
+    );
+};
+
+$router->get('/api/v1/edge/cloudflare/dns/records', function (Request $req) use ($getCloudflareDnsController) {
+    return $getCloudflareDnsController()->index($req);
+}, [], 'api.edge.cloudflare.dns.records');
+
+$router->post('/api/v1/edge/cloudflare/dns/sync', function (Request $req) use ($getCloudflareDnsController) {
+    return $getCloudflareDnsController()->sync($req);
+}, [], 'api.edge.cloudflare.dns.sync');
+
+$router->post('/api/v1/edge/cloudflare/dns/ddns', function (Request $req) use ($getCloudflareDnsController) {
+    return $getCloudflareDnsController()->ddns($req);
+}, [], 'api.edge.cloudflare.dns.ddns');
