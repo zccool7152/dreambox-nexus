@@ -46,6 +46,9 @@ class PanelController
     private ?Edge\Cloudflare\CloudflareTokenVault $cfTokenVault;
     private ?Runtime\AppRuntimeRepository $appRepo;
     private ?Edge\Cloudflare\ScalingPolicyRepository $scalingRepo;
+    private ?DevTools\GitDeployService $gitDeploySvc;
+    private ?DevTools\StagingService $stagingSvc;
+    private ?DevTools\CronService $cronSvc;
 
     /**
      * @param array<string, mixed> $panelConfig
@@ -71,7 +74,10 @@ class PanelController
         ?Edge\Cloudflare\CloudflareTunnelRepository $cfTunnelRepo = null,
         ?Edge\Cloudflare\CloudflareTokenVault $cfTokenVault = null,
         ?Runtime\AppRuntimeRepository $appRepo = null,
-        ?Edge\Cloudflare\ScalingPolicyRepository $scalingRepo = null
+        ?Edge\Cloudflare\ScalingPolicyRepository $scalingRepo = null,
+        ?DevTools\GitDeployService $gitDeploySvc = null,
+        ?DevTools\StagingService $stagingSvc = null,
+        ?DevTools\CronService $cronSvc = null
     ) {
         $this->auth = $auth;
         $this->roleMgr = $roleMgr;
@@ -94,6 +100,9 @@ class PanelController
         $this->cfTokenVault = $cfTokenVault;
         $this->appRepo = $appRepo;
         $this->scalingRepo = $scalingRepo;
+        $this->gitDeploySvc = $gitDeploySvc;
+        $this->stagingSvc = $stagingSvc;
+        $this->cronSvc = $cronSvc;
     }
 
     /**
@@ -142,6 +151,9 @@ class PanelController
         $apps = $this->appRepo !== null ? $this->appRepo->listAll($onlyTenant) : [];
         $runtimeCaps = Runtime\UserSpaceRuntime::detectCapabilities();
         $scalingPolicies = $this->scalingRepo !== null ? $this->scalingRepo->listAll($onlyTenant) : [];
+        $gitPipelines = $this->gitDeploySvc !== null ? $this->gitDeploySvc->listAll($onlyTenant) : [];
+        $stagingEnvs = $this->stagingSvc !== null ? $this->stagingSvc->listAll($onlyTenant) : [];
+        $cronJobs = $this->cronSvc !== null ? $this->cronSvc->listAll($onlyTenant) : [];
 
         $view = $this->view ?? new View(dirname(__DIR__, 2) . '/resources/views');
         $html = $view->render('panel.index', [
@@ -168,6 +180,9 @@ class PanelController
             'apps' => $apps,
             'runtimeCaps' => $runtimeCaps,
             'scalingPolicies' => $scalingPolicies,
+            'gitPipelines' => $gitPipelines,
+            'stagingEnvs' => $stagingEnvs,
+            'cronJobs' => $cronJobs,
             'wsActive' => '/panel',
         ]);
 

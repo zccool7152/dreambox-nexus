@@ -13980,3 +13980,158 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/panel/devtools:
+    get:
+      tags: [DBPanel]
+      summary: List Git Deploy Pipelines, Staging Environments & User-Space Cron Jobs
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+      responses:
+        '200':
+          description: DevTools state retrieved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardErrorResponse' }
+
+  /api/v1/panel/devtools/git:
+    post:
+      tags: [DBPanel]
+      summary: Create or Update Tier 1 Git Deploy Pipeline (Webhook Secret Encrypted in SecretsVault)
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      responses:
+        '201':
+          description: Git deploy pipeline saved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+        '422':
+          description: Validation error.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardErrorResponse' }
+
+  /api/v1/panel/devtools/git/{id}/deploy:
+    post:
+      tags: [DBPanel]
+      summary: Trigger Manual Git Deploy or Branch Switch
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Release deployed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+
+  /api/v1/panel/devtools/git/{id}/rollback:
+    post:
+      tags: [DBPanel]
+      summary: Atomic Symlink Rollback to Previous Release
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Rolled back cleanly.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+
+  /api/v1/panel/devtools/git/{id}/webhook:
+    post:
+      tags: [DBPanel]
+      summary: HMAC-SHA256 Signed Git Webhook Deploy Trigger
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Verified webhook triggered deploy.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+        '401':
+          description: Missing or invalid HMAC signature.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardErrorResponse' }
+
+  /api/v1/panel/devtools/staging:
+    post:
+      tags: [DBPanel]
+      summary: One-Click Staging Environment Clone & Vhost Provisioning
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      responses:
+        '201':
+          description: Staging environment provisioned.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+
+  /api/v1/panel/devtools/staging/{id}/promote:
+    post:
+      tags: [DBPanel]
+      summary: Promote Staging Environment to Production
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Staging promoted to production.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+
+  /api/v1/panel/devtools/cron:
+    post:
+      tags: [DBPanel]
+      summary: Create or Update Validated User-Space Cron Job / systemd --user Timer
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      responses:
+        '201':
+          description: Cron job and timer saved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+
+  /api/v1/panel/devtools/cron/{id}:
+    delete:
+      tags: [DBPanel]
+      summary: Delete User-Space Cron Job
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Cron job deleted.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }

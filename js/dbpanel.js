@@ -891,4 +891,126 @@
             }
         });
     }
+
+    // ── Developer Workflows: Git Deploys, Staging & Cron (DBPANEL-20) ─────────
+    const gitForm = document.getElementById('dbpGitDeployForm');
+    const gitBody = document.getElementById('dbpGitDeploysBody');
+    const stgForm = document.getElementById('dbpStagingForm');
+    const stgBody = document.getElementById('dbpStagingBody');
+    const cronForm = document.getElementById('dbpCronForm');
+    const cronBody = document.getElementById('dbpCronBody');
+
+    if (gitForm) {
+        gitForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fd = new FormData(gitForm);
+            const body = {
+                slug: String(fd.get('slug') || '').trim(),
+                tenant_slug: String(fd.get('tenant_slug') || '').trim(),
+                repo_url: String(fd.get('repo_url') || '').trim(),
+                branch: String(fd.get('branch') || 'main').trim(),
+                auth_type: String(fd.get('auth_type') || 'public'),
+            };
+            const wh = String(fd.get('webhook_secret') || '').trim();
+            if (wh) body.webhook_secret = wh;
+            try {
+                await apiFetch('/api/v1/panel/devtools/git', { method: 'POST', body: JSON.stringify(body) });
+                gitForm.reset();
+                showToast('Git deploy pipeline saved.');
+                window.location.reload();
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+    if (gitBody) {
+        gitBody.addEventListener('click', async (e) => {
+            const btn = e.target.closest('button');
+            if (!btn) return;
+            const depId = btn.getAttribute('data-dbp-git-deploy');
+            const rbId = btn.getAttribute('data-dbp-git-rollback');
+            try {
+                if (depId) {
+                    await apiFetch('/api/v1/panel/devtools/git/' + encodeURIComponent(depId) + '/deploy', { method: 'POST', body: '{}' });
+                    showToast('Git release deployed.');
+                    window.location.reload();
+                } else if (rbId) {
+                    await apiFetch('/api/v1/panel/devtools/git/' + encodeURIComponent(rbId) + '/rollback', { method: 'POST', body: '{}' });
+                    showToast('Rolled back to previous release.');
+                    window.location.reload();
+                }
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+    if (stgForm) {
+        stgForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fd = new FormData(stgForm);
+            const body = {
+                tenant_slug: String(fd.get('tenant_slug') || '').trim(),
+                source_domain: String(fd.get('source_domain') || '').trim(),
+                staging_domain: String(fd.get('staging_domain') || '').trim(),
+                mode: String(fd.get('mode') || 'static'),
+                source_db: String(fd.get('source_db') || '').trim(),
+                staging_db: String(fd.get('staging_db') || '').trim(),
+                dry_run: true,
+            };
+            try {
+                await apiFetch('/api/v1/panel/devtools/staging', { method: 'POST', body: JSON.stringify(body) });
+                stgForm.reset();
+                showToast('Staging environment provisioned.');
+                window.location.reload();
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+    if (stgBody) {
+        stgBody.addEventListener('click', async (e) => {
+            const btn = e.target.closest('button[data-dbp-stg-promote]');
+            if (!btn) return;
+            try {
+                await apiFetch('/api/v1/panel/devtools/staging/' + encodeURIComponent(btn.getAttribute('data-dbp-stg-promote') || '') + '/promote', { method: 'POST', body: '{}' });
+                showToast('Staging promoted to production.');
+                window.location.reload();
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+    if (cronForm) {
+        cronForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fd = new FormData(cronForm);
+            const body = {
+                slug: String(fd.get('slug') || '').trim(),
+                tenant_slug: String(fd.get('tenant_slug') || '').trim(),
+                schedule: String(fd.get('schedule') || '').trim(),
+                command: String(fd.get('command') || '').trim(),
+            };
+            try {
+                await apiFetch('/api/v1/panel/devtools/cron', { method: 'POST', body: JSON.stringify(body) });
+                cronForm.reset();
+                showToast('Cron job and systemd --user timer saved.');
+                window.location.reload();
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+    if (cronBody) {
+        cronBody.addEventListener('click', async (e) => {
+            const btn = e.target.closest('button[data-dbp-del-cron]');
+            if (!btn) return;
+            try {
+                await apiFetch('/api/v1/panel/devtools/cron/' + encodeURIComponent(btn.getAttribute('data-dbp-del-cron') || ''), { method: 'DELETE' });
+                showToast('Cron job deleted.');
+                window.location.reload();
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
 })();

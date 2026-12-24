@@ -27,6 +27,9 @@ $cfDnsJobs = is_array($cfDnsJobs ?? null) ? $cfDnsJobs : [];
 $apps = is_array($apps ?? null) ? $apps : [];
 $runtimeCaps = is_array($runtimeCaps ?? null) ? $runtimeCaps : [];
 $scalingPolicies = is_array($scalingPolicies ?? null) ? $scalingPolicies : [];
+$gitPipelines = is_array($gitPipelines ?? null) ? $gitPipelines : [];
+$stagingEnvs = is_array($stagingEnvs ?? null) ? $stagingEnvs : [];
+$cronJobs = is_array($cronJobs ?? null) ? $cronJobs : [];
 
 $cssFile = dirname(__DIR__, 3) . '/css/dbpanel.css';
 $jsFile = dirname(__DIR__, 3) . '/js/dbpanel.js';

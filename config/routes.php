@@ -2120,6 +2120,10 @@ $getPanelController = function () use ($app): \Nexus\Panel\PanelController {
     $cfTokenVault = new \Nexus\Panel\Edge\Cloudflare\CloudflareTokenVault($vault);
     $appRepo = new \Nexus\Panel\Runtime\AppRuntimeRepository($panelDb);
     $scalingRepo = new \Nexus\Panel\Edge\Cloudflare\ScalingPolicyRepository($panelDb);
+    $broker = new \Nexus\Panel\Broker\BrokerClient((string)($panelConfig['broker_socket'] ?? '/run/panel/agent.sock'));
+    $gitDeploySvc = new \Nexus\Panel\DevTools\GitDeployService($panelDb, $vault, $audit);
+    $stagingSvc = new \Nexus\Panel\DevTools\StagingService($panelDb, $broker, $audit);
+    $cronSvc = new \Nexus\Panel\DevTools\CronService($panelDb, $audit);
 
     return new \Nexus\Panel\PanelController(
         $auth,
@@ -2142,7 +2146,10 @@ $getPanelController = function () use ($app): \Nexus\Panel\PanelController {
         $cfTunnelRepo,
         $cfTokenVault,
         $appRepo,
-        $scalingRepo
+        $scalingRepo,
+        $gitDeploySvc,
+        $stagingSvc,
+        $cronSvc
     );
 };
 
@@ -2599,3 +2606,79 @@ $router->post('/api/v1/edge/cloudflare/pools/policies', function (Request $req) 
 $router->post('/api/v1/edge/cloudflare/pools/scale', function (Request $req) use ($getPoolScalerController) {
     return $getPoolScalerController()->scale($req);
 }, [], 'api.edge.cloudflare.pools.scale');
+
+// ── DBPanel Git Deploys, Staging & Cron Manager API (DBPANEL-20) ─────────────
+$getDevToolsController = function () use ($app): \Nexus\Panel\DevTools\DevToolsController {
+    /** @var Database $db */
+    $db = $app->getContainer()->make(Database::class);
+    $session = new \Nexus\Security\Session($db);
+    $hasher = new \Nexus\Crypto\Hasher();
+    $auth = new \Nexus\Auth\Auth($session, $hasher, $db);
+    $csrf = new \Nexus\Security\Csrf((string)\Nexus\Core\Env::get('APP_KEY', ''));
+
+    $basePath = $app->getBasePath();
+    $panelConfigFile = $basePath . '/config/panel.php';
+    $panelConfig = is_file($panelConfigFile) ? (require $panelConfigFile) : [];
+    if (!is_array($panelConfig)) {
+        $panelConfig = [];
+    }
+
+    $panelDb = new \Nexus\Panel\PanelDatabase(
+        is_array($panelConfig['database'] ?? null) ? $panelConfig['database'] : null
+    );
+    $audit = new \Nexus\Panel\AuditLedger($panelDb);
+    $vault = new \Nexus\Panel\SecretsVault($panelDb, null, $audit);
+    $broker = new \Nexus\Panel\Broker\BrokerClient((string)($panelConfig['broker_socket'] ?? '/run/panel/agent.sock'));
+    $gitSvc = new \Nexus\Panel\DevTools\GitDeployService($panelDb, $vault, $audit);
+    $stagingSvc = new \Nexus\Panel\DevTools\StagingService($panelDb, $broker, $audit);
+    $cronSvc = new \Nexus\Panel\DevTools\CronService($panelDb, $audit);
+    $contextMgr = new \Nexus\Panel\ContextManager($panelDb, $audit);
+    $jwtService = new \Nexus\Panel\PanelJwtService();
+
+    return new \Nexus\Panel\DevTools\DevToolsController(
+        $auth,
+        $gitSvc,
+        $stagingSvc,
+        $cronSvc,
+        $contextMgr,
+        $jwtService,
+        $csrf,
+        $session
+    );
+};
+
+$router->get('/api/v1/panel/devtools', function (Request $req) use ($getDevToolsController) {
+    return $getDevToolsController()->index($req);
+}, [], 'api.panel.devtools.index');
+
+$router->post('/api/v1/panel/devtools/git', function (Request $req) use ($getDevToolsController) {
+    return $getDevToolsController()->saveGit($req);
+}, [], 'api.panel.devtools.git.save');
+
+$router->post('/api/v1/panel/devtools/git/{id}/deploy', function (Request $req, string $id) use ($getDevToolsController) {
+    return $getDevToolsController()->deployGit($req, $id);
+}, [], 'api.panel.devtools.git.deploy');
+
+$router->post('/api/v1/panel/devtools/git/{id}/rollback', function (Request $req, string $id) use ($getDevToolsController) {
+    return $getDevToolsController()->rollbackGit($req, $id);
+}, [], 'api.panel.devtools.git.rollback');
+
+$router->post('/api/v1/panel/devtools/git/{id}/webhook', function (Request $req, string $id) use ($getDevToolsController) {
+    return $getDevToolsController()->webhook($req, $id);
+}, [], 'api.panel.devtools.git.webhook');
+
+$router->post('/api/v1/panel/devtools/staging', function (Request $req) use ($getDevToolsController) {
+    return $getDevToolsController()->createStaging($req);
+}, [], 'api.panel.devtools.staging.create');
+
+$router->post('/api/v1/panel/devtools/staging/{id}/promote', function (Request $req, string $id) use ($getDevToolsController) {
+    return $getDevToolsController()->promoteStaging($req, $id);
+}, [], 'api.panel.devtools.staging.promote');
+
+$router->post('/api/v1/panel/devtools/cron', function (Request $req) use ($getDevToolsController) {
+    return $getDevToolsController()->saveCron($req);
+}, [], 'api.panel.devtools.cron.save');
+
+$router->delete('/api/v1/panel/devtools/cron/{id}', function (Request $req, string $id) use ($getDevToolsController) {
+    return $getDevToolsController()->deleteCron($req, $id);
+}, [], 'api.panel.devtools.cron.delete');

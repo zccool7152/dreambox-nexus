@@ -159,4 +159,6 @@ $defaultTenant = ($activeRole === 'user' && $activeTenant !== 'global') ? $activ
     </div>
 
     <?php include __DIR__ . '/scaling.php'; ?>
+
+    <?php include __DIR__ . '/devtools.php'; ?>
 </section>
