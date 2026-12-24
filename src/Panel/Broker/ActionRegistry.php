@@ -104,7 +104,8 @@ class ActionRegistry
             $exitCode = (int)($result['exit_code'] ?? 0);
             $target = (string)($result['target'] ?? "broker:{$method}");
 
-            $this->recordAudit($actor, "broker.{$method}", $target, $validation['sanitized'], $syntaxCheck, $exitCode, $traceId, $peerCred);
+            $safeDiff = self::redactAuditParams($validation['sanitized']);
+            $this->recordAudit($actor, "broker.{$method}", $target, $safeDiff, $syntaxCheck, $exitCode, $traceId, $peerCred);
 
             return [
                 'jsonrpc' => '2.0',
@@ -112,7 +113,8 @@ class ActionRegistry
                 'result' => $result,
             ];
         } catch (\Throwable $e) {
-            $this->recordAudit($actor, "broker.{$method}.error", "broker:{$method}", $validation['sanitized'], 'n/a', -32000, $traceId, $peerCred);
+            $safeDiff = self::redactAuditParams($validation['sanitized']);
+            $this->recordAudit($actor, "broker.{$method}.error", "broker:{$method}", $safeDiff, 'n/a', -32000, $traceId, $peerCred);
             return $this->errorResponse($id, -32000, $e->getMessage());
         }
     }
@@ -141,6 +143,27 @@ class ActionRegistry
             }
             return ['actions' => $list];
         }, false);
+    }
+
+    /**
+     * Recursively redact sensitive parameters (private keys, tokens, passwords) before audit logging.
+     *
+     * @param array<mixed> $params
+     * @return array<mixed>
+     */
+    private static function redactAuditParams(array $params): array
+    {
+        $out = [];
+        foreach ($params as $k => $v) {
+            if (is_string($k) && preg_match('/(key_pem|private_key|password|secret|token)/i', $k) === 1) {
+                $out[$k] = '[REDACTED]';
+            } elseif (is_array($v)) {
+                $out[$k] = self::redactAuditParams($v);
+            } else {
+                $out[$k] = $v;
+            }
+        }
+        return $out;
     }
 
     /**

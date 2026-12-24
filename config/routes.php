@@ -2112,6 +2112,9 @@ $getPanelController = function () use ($app): \Nexus\Panel\PanelController {
     $jwtService = new \Nexus\Panel\PanelJwtService();
     $mfa = new \Nexus\Auth\Mfa();
     $view = new \Nexus\View\View($basePath . '/resources/views');
+    $domainRepo = new \Nexus\Panel\DomainRepository($panelDb);
+    $vhostRepo = new \Nexus\Panel\VhostRepository($panelDb);
+    $sslRepo = new \Nexus\Panel\SslCertificateRepository($panelDb);
 
     return new \Nexus\Panel\PanelController(
         $auth,
@@ -2126,7 +2129,10 @@ $getPanelController = function () use ($app): \Nexus\Panel\PanelController {
         $audit,
         $vault,
         $mfa,
-        $view
+        $view,
+        $domainRepo,
+        $vhostRepo,
+        $sslRepo
     );
 };
 
@@ -2249,3 +2255,64 @@ $router->post('/api/v1/panel/vhosts/preview', function (Request $req) use ($getV
 $router->post('/api/v1/panel/vhosts', function (Request $req) use ($getVhostController) {
     return $getVhostController()->apply($req);
 }, [], 'api.panel.vhosts.apply');
+
+// ── DBPanel Domains & AutoSSL / Manual SSL API (DBPANEL-14) ──────────────────
+$getDomainSslController = function () use ($app): \Nexus\Panel\DomainSslController {
+    /** @var Database $db */
+    $db = $app->getContainer()->make(Database::class);
+    $session = new \Nexus\Security\Session($db);
+    $hasher = new \Nexus\Crypto\Hasher();
+    $auth = new \Nexus\Auth\Auth($session, $hasher, $db);
+    $csrf = new \Nexus\Security\Csrf((string)\Nexus\Core\Env::get('APP_KEY', ''));
+
+    $basePath = $app->getBasePath();
+    $panelConfigFile = $basePath . '/config/panel.php';
+    $panelConfig = is_file($panelConfigFile) ? (require $panelConfigFile) : [];
+    if (!is_array($panelConfig)) {
+        $panelConfig = [];
+    }
+
+    $panelDb = new \Nexus\Panel\PanelDatabase(
+        is_array($panelConfig['database'] ?? null) ? $panelConfig['database'] : null
+    );
+    $audit = new \Nexus\Panel\AuditLedger($panelDb);
+    $domainRepo = new \Nexus\Panel\DomainRepository($panelDb);
+    $sslRepo = new \Nexus\Panel\SslCertificateRepository($panelDb);
+    $vhostRepo = new \Nexus\Panel\VhostRepository($panelDb);
+    $contextMgr = new \Nexus\Panel\ContextManager($panelDb, $audit);
+    $broker = new \Nexus\Panel\Broker\BrokerClient((string)($panelConfig['broker_socket'] ?? '/run/panel/agent.sock'));
+    $jwtService = new \Nexus\Panel\PanelJwtService();
+
+    return new \Nexus\Panel\DomainSslController(
+        $auth,
+        $domainRepo,
+        $sslRepo,
+        $vhostRepo,
+        $contextMgr,
+        $broker,
+        $audit,
+        $jwtService,
+        $csrf,
+        $session
+    );
+};
+
+$router->get('/api/v1/panel/domains', function (Request $req) use ($getDomainSslController) {
+    return $getDomainSslController()->listDomains($req);
+}, [], 'api.panel.domains.index');
+
+$router->post('/api/v1/panel/domains', function (Request $req) use ($getDomainSslController) {
+    return $getDomainSslController()->saveDomain($req);
+}, [], 'api.panel.domains.store');
+
+$router->delete('/api/v1/panel/domains/{id}', function (Request $req, string $id) use ($getDomainSslController) {
+    return $getDomainSslController()->deleteDomain($req, $id);
+}, [], 'api.panel.domains.delete');
+
+$router->get('/api/v1/panel/ssl', function (Request $req) use ($getDomainSslController) {
+    return $getDomainSslController()->listSsl($req);
+}, [], 'api.panel.ssl.index');
+
+$router->post('/api/v1/panel/ssl/issue', function (Request $req) use ($getDomainSslController) {
+    return $getDomainSslController()->issueSsl($req);
+}, [], 'api.panel.ssl.issue');

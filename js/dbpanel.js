@@ -306,4 +306,221 @@
             }
         });
     }
+
+    // ── Domains, Declarative Vhosts & SSL (DBPANEL-14) ────────────────────────
+    const domainForm = document.getElementById('dbpDomainForm');
+    const domainsBody = document.getElementById('dbpDomainsBody');
+    const vhostForm = document.getElementById('dbpVhostForm');
+    const vhostPreviewBtn = document.getElementById('dbpVhostPreviewBtn');
+    const vhostPreviewBox = document.getElementById('dbpVhostPreviewBox');
+    const vhostDiffMeta = document.getElementById('dbpVhostDiffMeta');
+    const vhostPreviewCode = document.getElementById('dbpVhostPreviewCode');
+    const sslModeSelect = document.getElementById('dbpSslMode');
+    const sslAcmeFields = document.getElementById('dbpSslAcmeFields');
+    const sslManualFields = document.getElementById('dbpSslManualFields');
+    const sslForm = document.getElementById('dbpSslForm');
+    const sslBody = document.getElementById('dbpSslBody');
+
+    function parseCsv(val) {
+        return String(val || '').split(',').map((s) => s.trim()).filter(Boolean);
+    }
+
+    function buildVhostPayload() {
+        const fd = new FormData(vhostForm);
+        const mode = String(fd.get('mode') || 'static');
+        const payload = {
+            domain: String(fd.get('domain') || '').trim(),
+            tenant_slug: String(fd.get('tenant_slug') || '').trim(),
+            mode,
+            tls_mode: String(fd.get('tls_mode') || 'http_only'),
+            client_max_body_mb: Number(fd.get('client_max_body_mb') || 32),
+            security_headers: Boolean(document.getElementById('dbpVhSecHeaders')?.checked),
+        };
+        const aliases = parseCsv(fd.get('aliases'));
+        if (aliases.length) payload.aliases = aliases;
+
+        const docroot = String(fd.get('docroot') || '').trim();
+        if (docroot && (mode === 'static' || mode === 'php_fpm')) payload.docroot = docroot;
+
+        const phpSocket = String(fd.get('php_socket') || '').trim();
+        if (phpSocket && mode === 'php_fpm') payload.php_socket = phpSocket;
+
+        const portRaw = String(fd.get('upstream_port') || '').trim();
+        if (portRaw && mode === 'reverse_proxy') payload.upstream_port = Number(portRaw);
+
+        const certPath = String(fd.get('ssl_cert_path') || '').trim();
+        const keyPath = String(fd.get('ssl_key_path') || '').trim();
+        if (payload.tls_mode !== 'http_only') {
+            if (certPath) payload.ssl_cert_path = certPath;
+            if (keyPath) payload.ssl_key_path = keyPath;
+        }
+        return payload;
+    }
+
+    if (domainForm) {
+        domainForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fd = new FormData(domainForm);
+            const body = {
+                fqdn: String(fd.get('fqdn') || '').trim(),
+                type: String(fd.get('type') || 'primary'),
+                tenant_id: String(fd.get('tenant_id') || '').trim(),
+                docroot: String(fd.get('docroot') || '').trim(),
+                aliases: parseCsv(fd.get('aliases')),
+            };
+            const rFrom = String(fd.get('redirect_from') || '').trim();
+            const rTo = String(fd.get('redirect_to') || '').trim();
+            if (rFrom && rTo) {
+                body.redirects = [{ from: rFrom, to: rTo, code: Number(fd.get('redirect_code') || 301) }];
+            }
+            try {
+                await apiFetch('/api/v1/panel/domains', { method: 'POST', body: JSON.stringify(body) });
+                showToast('Domain saved.');
+                window.location.reload();
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+
+    if (domainsBody) {
+        domainsBody.addEventListener('click', async (e) => {
+            const btn = e.target.closest('button');
+            if (!btn) return;
+            const loadVh = btn.getAttribute('data-dbp-load-vhost');
+            const loadSsl = btn.getAttribute('data-dbp-load-ssl');
+            const delId = btn.getAttribute('data-dbp-del-domain');
+
+            if (loadVh) {
+                const dEl = document.getElementById('dbpVhDomain');
+                const tEl = document.getElementById('dbpVhTenant');
+                const rEl = document.getElementById('dbpVhDocroot');
+                const aEl = document.getElementById('dbpVhAliases');
+                if (dEl) dEl.value = loadVh;
+                if (tEl) tEl.value = btn.getAttribute('data-dbp-tenant') || '';
+                if (rEl) rEl.value = btn.getAttribute('data-dbp-docroot') || '';
+                if (aEl) aEl.value = btn.getAttribute('data-dbp-aliases') || '';
+                vhostForm?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            } else if (loadSsl) {
+                const dEl = document.getElementById('dbpSslDomain');
+                const tEl = document.getElementById('dbpSslTenant');
+                if (dEl) dEl.value = loadSsl;
+                if (tEl) tEl.value = btn.getAttribute('data-dbp-tenant') || '';
+                sslForm?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            } else if (delId) {
+                const fqdn = btn.getAttribute('data-dbp-fqdn') || delId;
+                try {
+                    await apiFetch('/api/v1/panel/domains/' + encodeURIComponent(delId), { method: 'DELETE' });
+                    showToast('Deleted domain ' + fqdn + '.');
+                    window.location.reload();
+                } catch (err) {
+                    showToast(err.message, true);
+                }
+            }
+        });
+    }
+
+    if (vhostPreviewBtn && vhostForm) {
+        vhostPreviewBtn.addEventListener('click', async () => {
+            try {
+                const res = await apiFetch('/api/v1/panel/vhosts/preview', {
+                    method: 'POST',
+                    body: JSON.stringify(buildVhostPayload()),
+                });
+                const d = res.data || {};
+                const diff = d.diff || {};
+                if (vhostDiffMeta) {
+                    vhostDiffMeta.textContent =
+                        'File: ' + String(d.filename || '') +
+                        ' | Hash: ' + String(d.diff_hash || '').slice(0, 12) +
+                        ' | Changed: ' + (diff.changed ? 'yes' : 'no') +
+                        ' (+' + String(diff.added_lines ?? 0) + ' / -' + String(diff.removed_lines ?? 0) + ' lines)';
+                }
+                if (vhostPreviewCode) {
+                    vhostPreviewCode.textContent = String(d.config || '');
+                }
+                if (vhostPreviewBox) vhostPreviewBox.hidden = false;
+                showToast('Vhost diff preview generated.');
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+
+    if (vhostForm) {
+        vhostForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            try {
+                await apiFetch('/api/v1/panel/vhosts', {
+                    method: 'POST',
+                    body: JSON.stringify(buildVhostPayload()),
+                });
+                showToast('Vhost validated, swapped, and reloaded.');
+                window.location.reload();
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+
+    function syncSslModeFields() {
+        const mode = sslModeSelect ? sslModeSelect.value : 'acme';
+        if (sslAcmeFields) sslAcmeFields.hidden = mode !== 'acme';
+        if (sslManualFields) sslManualFields.hidden = mode !== 'manual';
+    }
+    if (sslModeSelect) {
+        sslModeSelect.addEventListener('change', syncSslModeFields);
+        syncSslModeFields();
+    }
+
+    if (sslForm) {
+        sslForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fd = new FormData(sslForm);
+            const mode = String(fd.get('mode') || 'acme');
+            const body = {
+                domain: String(fd.get('domain') || '').trim(),
+                tenant_slug: String(fd.get('tenant_slug') || '').trim(),
+                mode,
+                auto_reload_vhost: Boolean(document.getElementById('dbpSslAutoReload')?.checked),
+            };
+            if (mode === 'acme') {
+                body.email = String(fd.get('email') || '').trim();
+                const sans = parseCsv(fd.get('san_domains'));
+                if (sans.length) body.san_domains = sans;
+                if (document.getElementById('dbpSslForceRenew')?.checked) body.force_renewal = true;
+            } else {
+                body.cert_pem = String(fd.get('cert_pem') || '');
+                body.chain_pem = String(fd.get('chain_pem') || '');
+                body.key_pem = String(fd.get('key_pem') || '');
+            }
+            try {
+                await apiFetch('/api/v1/panel/ssl/issue', { method: 'POST', body: JSON.stringify(body) });
+                sslForm.reset();
+                syncSslModeFields();
+                showToast('SSL certificate validated and installed.');
+                window.location.reload();
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+
+    if (sslBody) {
+        sslBody.addEventListener('click', (e) => {
+            const btn = e.target.closest('button[data-dbp-renew-ssl]');
+            if (!btn) return;
+            const dEl = document.getElementById('dbpSslDomain');
+            const tEl = document.getElementById('dbpSslTenant');
+            const fEl = document.getElementById('dbpSslForceRenew');
+            if (dEl) dEl.value = btn.getAttribute('data-dbp-renew-ssl') || '';
+            if (tEl) tEl.value = btn.getAttribute('data-dbp-tenant') || '';
+            if (sslModeSelect) {
+                sslModeSelect.value = 'acme';
+                syncSslModeFields();
+            }
+            if (fEl) fEl.checked = true;
+            sslForm?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        });
+    }
 })();

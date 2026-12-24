@@ -277,8 +277,111 @@
     font-weight: 700;
 }
 .pill-ok { background: #dcfce7; color: #166534; }
+.pill-warn { background: #fef3c7; color: #92400e; }
 .pill-bad { background: #fee2e2; color: #991b1b; }
 .pill-info { background: #e0f2fe; color: #075985; }
+
+.dbp-btn-secondary {
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    padding: 8px 14px;
+    font-size: 13px;
+    font-weight: 600;
+    background: #ffffff;
+    color: #1e293b;
+    cursor: pointer;
+}
+.dbp-btn-secondary:hover { background: #f1f5f9; border-color: #94a3b8; }
+
+.dbp-btn-danger {
+    border: 1px solid #fecaca;
+    border-radius: 8px;
+    padding: 8px 14px;
+    font-size: 13px;
+    font-weight: 600;
+    background: #fef2f2;
+    color: #b91c1c;
+    cursor: pointer;
+}
+.dbp-btn-danger:hover { background: #fee2e2; }
+
+.dbp-btn-sm { padding: 4px 9px; font-size: 11.5px; }
+
+.dbp-actions-cell { display: flex; gap: 6px; flex-wrap: nowrap; }
+
+.dbp-form-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+    gap: 8px;
+    margin-bottom: 12px;
+    align-items: center;
+}
+
+.dbp-manual-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 10px;
+    margin-bottom: 12px;
+}
+
+.dbp-textarea {
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 12px;
+    color: #0f172a;
+    background: #f8fafc;
+    resize: vertical;
+}
+.dbp-textarea:focus-visible {
+    border-color: #1d4ed8;
+    outline: none;
+    box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.12);
+}
+
+.dbp-form-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+}
+
+.dbp-checkbox-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    color: #334155;
+    cursor: pointer;
+}
+
+.dbp-preview-box {
+    margin-top: 10px;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    overflow: hidden;
+    background: #0f172a;
+}
+
+.dbp-diff-meta {
+    padding: 8px 12px;
+    background: #1e293b;
+    color: #e2e8f0;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11.5px;
+    border-bottom: 1px solid #334155;
+}
+
+.dbp-code-preview {
+    margin: 0;
+    padding: 12px 14px;
+    color: #e2e8f0;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+    line-height: 1.5;
+    overflow-x: auto;
+    max-height: 360px;
+}
 
 .dbp-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .dbp-small { font-size: 12px; }

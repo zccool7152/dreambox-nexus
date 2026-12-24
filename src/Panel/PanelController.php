@@ -38,6 +38,9 @@ class PanelController
     private ?SecretsVault $vault;
     private ?Mfa $mfa;
     private ?View $view;
+    private ?DomainRepository $domainRepo;
+    private ?VhostRepository $vhostRepo;
+    private ?SslCertificateRepository $sslRepo;
 
     /**
      * @param array<string, mixed> $panelConfig
@@ -55,7 +58,10 @@ class PanelController
         ?AuditLedger $audit = null,
         ?SecretsVault $vault = null,
         ?Mfa $mfa = null,
-        ?View $view = null
+        ?View $view = null,
+        ?DomainRepository $domainRepo = null,
+        ?VhostRepository $vhostRepo = null,
+        ?SslCertificateRepository $sslRepo = null
     ) {
         $this->auth = $auth;
         $this->roleMgr = $roleMgr;
@@ -70,6 +76,9 @@ class PanelController
         $this->vault = $vault;
         $this->mfa = $mfa ?? new Mfa();
         $this->view = $view;
+        $this->domainRepo = $domainRepo;
+        $this->vhostRepo = $vhostRepo;
+        $this->sslRepo = $sslRepo;
     }
 
     /**
@@ -107,6 +116,11 @@ class PanelController
             $secrets = $this->vault->listSecrets((string)($activeContext['tenant_id'] ?? 'global'));
         }
 
+        $onlyTenant = (($activeContext['context_role'] ?? '') === 'user') ? (string)($activeContext['tenant_id'] ?? '') : null;
+        $domains = $this->domainRepo !== null ? $this->domainRepo->listAll($onlyTenant) : [];
+        $vhosts = $this->vhostRepo !== null ? $this->vhostRepo->listAll($onlyTenant) : [];
+        $sslCerts = $this->sslRepo !== null ? $this->sslRepo->listAll($onlyTenant) : [];
+
         $view = $this->view ?? new View(dirname(__DIR__, 2) . '/resources/views');
         $html = $view->render('panel.index', [
             'appBase' => $appBase,
@@ -122,6 +136,9 @@ class PanelController
             'auditEntries' => $auditEntries,
             'auditChain' => $auditChain,
             'secrets' => $secrets,
+            'domains' => $domains,
+            'vhosts' => $vhosts,
+            'sslCerts' => $sslCerts,
             'wsActive' => '/panel',
         ]);
 
@@ -151,10 +168,35 @@ class PanelController
 
         $candidates = [
             ['id' => 'sec_overview', 'type' => 'section', 'title' => 'Overview & Tier 0 Health', 'subtitle' => 'Runtime checks, MongoDB dbpanel, and privilege tiers', 'action' => 'section:overview'],
+            ['id' => 'sec_domains', 'type' => 'section', 'title' => 'Domains, Vhosts & SSL', 'subtitle' => 'Declarative Nginx vhosts, diff preview & AutoSSL', 'action' => 'section:domains'],
             ['id' => 'sec_secrets', 'type' => 'section', 'title' => 'Secrets Vault', 'subtitle' => 'Scoped Bearer tokens encrypted with AES-256-GCM', 'action' => 'section:secrets'],
             ['id' => 'sec_audit', 'type' => 'section', 'title' => 'Audit Ledger', 'subtitle' => 'Immutable hash-chained operational audit trail', 'action' => 'section:audit'],
             ['id' => 'sec_contexts', 'type' => 'section', 'title' => 'Contexts & Access', 'subtitle' => 'Switch active admin / operator / user scope', 'action' => 'section:contexts'],
         ];
+
+        $onlyTenant = ($role === 'user') ? $tenantId : null;
+        if ($this->domainRepo !== null) {
+            foreach ($this->domainRepo->listAll($onlyTenant) as $dom) {
+                $candidates[] = [
+                    'id' => 'dom_' . (string)($dom['id'] ?? ''),
+                    'type' => 'domain',
+                    'title' => (string)($dom['fqdn'] ?? ''),
+                    'subtitle' => strtoupper((string)($dom['type'] ?? 'primary')) . ' · ' . (string)($dom['tenant_id'] ?? ''),
+                    'action' => 'section:domains',
+                ];
+            }
+        }
+        if ($this->vhostRepo !== null) {
+            foreach ($this->vhostRepo->listAll($onlyTenant) as $vh) {
+                $candidates[] = [
+                    'id' => 'vh_' . (string)($vh['id'] ?? ''),
+                    'type' => 'vhost',
+                    'title' => (string)($vh['domain'] ?? ''),
+                    'subtitle' => strtoupper((string)($vh['spec']['mode'] ?? '')) . ' · ' . (string)($vh['spec']['tls_mode'] ?? 'http_only'),
+                    'action' => 'section:domains',
+                ];
+            }
+        }
 
         if ($isAdmin) {
             $candidates[] = ['id' => 'grant_context', 'type' => 'admin_action', 'title' => 'Grant Context Role', 'subtitle' => 'Admin-only: assign user/operator/admin context', 'action' => 'section:contexts'];
