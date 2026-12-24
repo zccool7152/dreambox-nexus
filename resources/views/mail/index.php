@@ -1040,27 +1040,25 @@
 
                                 <form id="nxExtAutoSyncForm" class="nx-settings-card mb-3">
                                     <div class="small fw-bold text-muted mb-2">AUTO-REFRESH SCHEDULE</div>
+                                    <label for="nxExtSyncInterval" class="nx-mail-label">Refresh Interval</label>
                                     <div class="nx-settings-inline-row">
-                                        <div class="nx-settings-inline-grow">
-                                            <label for="nxExtSyncInterval" class="nx-mail-label">Refresh Interval</label>
-                                            <select id="nxExtSyncInterval" class="form-input">
-                                                <?php
-                                                    $syncOptions = [
-                                                        0 => 'Off (Manual only)',
-                                                        30 => 'Every 30 seconds',
-                                                        60 => 'Every 1 minute',
-                                                        300 => 'Every 5 minutes',
-                                                        600 => 'Every 10 minutes',
-                                                        1800 => 'Every 30 minutes',
-                                                        3600 => 'Every 1 hour',
-                                                        86400 => 'Every 24 hours',
-                                                    ];
-                                                ?>
-                                                <?php foreach ($syncOptions as $sec => $label): ?>
-                                                    <option value="<?= $sec ?>" <?= $wsExtSyncInterval === $sec ? 'selected' : '' ?>><?= htmlspecialchars($label) ?></option>
-                                                <?php endforeach; ?>
-                                            </select>
-                                        </div>
+                                        <select id="nxExtSyncInterval" class="form-input nx-settings-inline-grow">
+                                            <?php
+                                                $syncOptions = [
+                                                    0 => 'Off (Manual only)',
+                                                    30 => 'Every 30 seconds',
+                                                    60 => 'Every 1 minute',
+                                                    300 => 'Every 5 minutes',
+                                                    600 => 'Every 10 minutes',
+                                                    1800 => 'Every 30 minutes',
+                                                    3600 => 'Every 1 hour',
+                                                    86400 => 'Every 24 hours',
+                                                ];
+                                            ?>
+                                            <?php foreach ($syncOptions as $sec => $label): ?>
+                                                <option value="<?= $sec ?>" <?= $wsExtSyncInterval === $sec ? 'selected' : '' ?>><?= htmlspecialchars($label) ?></option>
+                                            <?php endforeach; ?>
+                                        </select>
                                         <button type="submit" class="btn btn-primary btn-sm">Save Schedule</button>
                                         <button type="button" class="btn btn-secondary btn-sm" id="btnSyncAllExternalNow">↻ Sync All Now</button>
                                     </div>
