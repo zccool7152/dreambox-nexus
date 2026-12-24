@@ -2093,7 +2093,7 @@ $getPanelController = function () use ($app): \Nexus\Panel\PanelController {
     $hasher = new \Nexus\Crypto\Hasher();
     $auth = new \Nexus\Auth\Auth($session, $hasher, $db);
     $roleMgr = new \Nexus\Auth\Rbac\RoleManager($db);
-    $csrf = new \Nexus\Security\Csrf();
+    $csrf = new \Nexus\Security\Csrf((string)\Nexus\Core\Env::get('APP_KEY', ''));
 
     $basePath = $app->getBasePath();
     $panelConfigFile = $basePath . '/config/panel.php';
