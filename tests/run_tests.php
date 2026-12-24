@@ -2482,7 +2482,7 @@ $extAuthMock = new class($extUserRepoMock) extends \Nexus\Auth\Auth {
     public function __construct($repo) { $this->repo = $repo; }
     public function check(?\Nexus\Core\Request $request = null): bool { return true; }
     public function user(?\Nexus\Core\Request $request = null): ?array { return $this->repo->u; }
-    public function logout(): void {}
+    public function logout(?string $bearerToken = null): void {}
 };
 $extScanner = new \Nexus\Mail\MailScanner('127.0.0.1', 0, '', '127.0.0.1', 0, null, 6.0, 12.0, 0.05);
 $extJail = new \Nexus\Mail\MailJail($tmpExtMailDir . '/jails');
@@ -2783,7 +2783,7 @@ $superAuth = new class($extUserRepoMock) extends \Nexus\Auth\Auth {
     public function __construct($repo) { $this->repo = $repo; }
     public function check(?\Nexus\Core\Request $request = null): bool { return true; }
     public function user(?\Nexus\Core\Request $request = null): ?array { return $this->repo->u; }
-    public function logout(): void {}
+    public function logout(?string $bearerToken = null): void {}
 };
 $superCtrl = new \Nexus\Mail\MailController(
     $superAuth,
