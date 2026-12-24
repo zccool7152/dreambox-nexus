@@ -379,6 +379,16 @@ if (!$isLoggedIn) {
             'keywords' => 'server security host nginx tls ports sysctl',
             'chord' => 'g s',
         ];
+        $nxCommands[] = [
+            'id' => 'second-brain',
+            'group' => 'SecOps & Operations',
+            'label' => 'Second Brain Database Monitor',
+            'hint' => 'Inspect SQLite WAL, sqlite-vec coverage, docs, KV state & hybrid search',
+            'href' => $appBase . '/admin/second-brain/',
+            'icon' => 'layers',
+            'keywords' => 'second brain mcp sqlite vector fts5 memory knowledge',
+            'chord' => 'g b',
+        ];
     }
 
     if ($isSecOps) {
@@ -655,6 +665,10 @@ $nxSentinelPayloadJson = json_encode(
                                         <svg class="nexus-menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
                                         <span>Server Security</span>
                                     </a>
+                                    <a href="<?= $appBase ?>/admin/second-brain/" class="nexus-menu-item" role="menuitem">
+                                        <svg class="nexus-menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"></ellipse><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path></svg>
+                                        <span>Second Brain DB</span>
+                                    </a>
                                 <?php endif; ?>
                             </div>
                             <div class="nexus-divider"></div>
@@ -676,6 +690,10 @@ $nxSentinelPayloadJson = json_encode(
                                 <a href="<?= $appBase ?>/admin/server-security/" class="nexus-menu-item" role="menuitem">
                                     <svg class="nexus-menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
                                     <span>Server Security</span>
+                                </a>
+                                <a href="<?= $appBase ?>/admin/second-brain/" class="nexus-menu-item" role="menuitem">
+                                    <svg class="nexus-menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"></ellipse><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path></svg>
+                                    <span>Second Brain DB</span>
                                 </a>
                                 <a href="<?= $appBase ?>/compliance/" class="nexus-menu-item" role="menuitem">
                                     <svg class="nexus-menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>

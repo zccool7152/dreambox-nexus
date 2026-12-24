@@ -142,6 +142,22 @@ $getAdminController = function () use ($app): \Nexus\Admin\AdminController {
     );
 };
 
+$getSecondBrainController = function () use ($app): \Nexus\Admin\SecondBrainController {
+    /** @var Database $db */
+    $db = $app->getContainer()->make(Database::class);
+    $session = new \Nexus\Security\Session($db);
+    $hasher = new \Nexus\Crypto\Hasher();
+    $auth = new \Nexus\Auth\Auth($session, $hasher, $db);
+    $userRepo = new \Nexus\Auth\UserRepository($db, $hasher);
+    $roleMgr = new \Nexus\Auth\Rbac\RoleManager($db);
+    $view = new View($app->getBasePath() . '/resources/views');
+    $csrf = new Csrf((string)\Nexus\Core\Env::get('APP_KEY', ''));
+
+    return new \Nexus\Admin\SecondBrainController(
+        $auth, $userRepo, $roleMgr, $db, $view, $csrf, $session
+    );
+};
+
 $getAccountController = function () use ($app): \Nexus\Auth\AccountController {
     /** @var Database $db */
     $db = $app->getContainer()->make(Database::class);
@@ -565,6 +581,47 @@ $router->get('/api/v1/admin/server-security', function (Request $req) use ($getA
 $router->post('/api/v1/admin/server-security/scan', function (Request $req) use ($getAdminController) {
     return $getAdminController()->runServerSecurityScan($req);
 }, [], 'admin.server_security_scan_api');
+
+// ── Second Brain Database Monitor & Manager (Admin Console) ──────────────────
+$router->get('/admin/second-brain', function (Request $req) use ($getSecondBrainController) {
+    return $getSecondBrainController()->index($req);
+}, [], 'admin.second_brain');
+
+$router->get('/api/v1/admin/second-brain/overview', function (Request $req) use ($getSecondBrainController) {
+    return $getSecondBrainController()->overview($req);
+}, [], 'admin.second_brain_overview_api');
+
+$router->get('/api/v1/admin/second-brain/docs', function (Request $req) use ($getSecondBrainController) {
+    return $getSecondBrainController()->listDocs($req);
+}, [], 'admin.second_brain_docs_list_api');
+
+$router->post('/api/v1/admin/second-brain/docs', function (Request $req) use ($getSecondBrainController) {
+    return $getSecondBrainController()->saveDoc($req);
+}, [], 'admin.second_brain_docs_save_api');
+
+$router->get('/api/v1/admin/second-brain/docs/{id}', function (Request $req, string $id) use ($getSecondBrainController) {
+    return $getSecondBrainController()->showDoc($req, $id);
+}, [], 'admin.second_brain_docs_show_api');
+
+$router->delete('/api/v1/admin/second-brain/docs/{id}', function (Request $req, string $id) use ($getSecondBrainController) {
+    return $getSecondBrainController()->deleteDoc($req, $id);
+}, [], 'admin.second_brain_docs_delete_api');
+
+$router->get('/api/v1/admin/second-brain/state', function (Request $req) use ($getSecondBrainController) {
+    return $getSecondBrainController()->listState($req);
+}, [], 'admin.second_brain_state_list_api');
+
+$router->post('/api/v1/admin/second-brain/state', function (Request $req) use ($getSecondBrainController) {
+    return $getSecondBrainController()->saveState($req);
+}, [], 'admin.second_brain_state_save_api');
+
+$router->delete('/api/v1/admin/second-brain/state', function (Request $req) use ($getSecondBrainController) {
+    return $getSecondBrainController()->deleteState($req);
+}, [], 'admin.second_brain_state_delete_api');
+
+$router->post('/api/v1/admin/second-brain/search', function (Request $req) use ($getSecondBrainController) {
+    return $getSecondBrainController()->search($req);
+}, [], 'admin.second_brain_search_api');
 
 // ── Zero-Trust Executive Briefing Vault & Interactive Security Sandbox ───────
 $router->post('/api/v1/inquiries', function (Request $req) use ($getInquiryController) {

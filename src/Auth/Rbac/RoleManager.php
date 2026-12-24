@@ -16,15 +16,15 @@ class RoleManager
         ],
         'SecurityOfficer' => [
             'description' => 'SecOps administration, MFA resets, account lockouts, and audit monitoring.',
-            'permissions' => ['users.manage', 'users.view', 'roles.view', 'groups.view', 'audit.view', 'compliance.view', 'server.security.view', 'mail.access', 'mail.domain.internal', 'mail.domain.external', 'mail.aliases.manage', 'mail.catchall.manage', 'inquiries.manage', 'pm.projects.view', 'pm.tasks.view', 'pm.agents.manage'],
+            'permissions' => ['users.manage', 'users.view', 'roles.view', 'groups.view', 'audit.view', 'compliance.view', 'server.security.view', 'second_brain.view', 'second_brain.manage', 'mail.access', 'mail.domain.internal', 'mail.domain.external', 'mail.aliases.manage', 'mail.catchall.manage', 'inquiries.manage', 'pm.projects.view', 'pm.tasks.view', 'pm.agents.manage'],
         ],
         'ComplianceAuditor' => [
             'description' => 'Read-only access to regulatory compliance matrices, audit logs, and reports.',
-            'permissions' => ['users.view', 'audit.view', 'compliance.view', 'compliance.export', 'server.security.view', 'pm.projects.view', 'pm.tasks.view'],
+            'permissions' => ['users.view', 'audit.view', 'compliance.view', 'compliance.export', 'server.security.view', 'second_brain.view', 'pm.projects.view', 'pm.tasks.view'],
         ],
         'Developer' => [
             'description' => 'API contract explorer, telemetry monitoring, and queue job management.',
-            'permissions' => ['routes.view', 'telemetry.view', 'jobs.manage', 'pm.projects.view', 'pm.projects.create', 'pm.projects.update', 'pm.tasks.view', 'pm.tasks.manage', 'pm.agents.manage'],
+            'permissions' => ['routes.view', 'telemetry.view', 'jobs.manage', 'second_brain.view', 'pm.projects.view', 'pm.projects.create', 'pm.projects.update', 'pm.tasks.view', 'pm.tasks.manage', 'pm.agents.manage'],
         ],
         'Member' => [
             'description' => 'Standard authenticated identity.',
@@ -44,6 +44,8 @@ class RoleManager
         'compliance.manage' => 'Execute compliance verification runs.',
         'compliance.view' => 'View regulatory framework breakdown HUD.',
         'server.security.view' => 'Inspect host server security posture, hardening audits, and listening network ports.',
+        'second_brain.view' => 'Monitor remote Second Brain SQLite/FTS5/vector database health, documents, and state.',
+        'second_brain.manage' => 'Create, edit, and delete Second Brain documents and KV state entries.',
         'routes.view' => 'Inspect active route registry.',
         'telemetry.view' => 'View SecOps vital telemetry.',
         'jobs.manage' => 'Dispatch and retry asynchronous jobs.',

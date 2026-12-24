@@ -3182,6 +3182,332 @@ paths:
               schema:
                 $ref: '#/components/schemas/StandardErrorResponse'
 
+  /api/v1/admin/second-brain/overview:
+    get:
+      summary: Get Second Brain Database Telemetry & Overview
+      description: Proxies health, SQLite/WAL sizes, vector coverage, OAuth token counts, and recent Dreambox Nexus audit events for the remote second-brain-mcp instance.
+      security:
+        - SessionCookie: []
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Second Brain overview telemetry retrieved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '403':
+          description: Forbidden - second_brain.view permission required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '500':
+          description: Upstream Second Brain error or internal error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/admin/second-brain/docs:
+    get:
+      summary: List Second Brain Indexed Documents
+      security:
+        - SessionCookie: []
+        - BearerAuth: []
+      parameters:
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            default: 100
+        - in: query
+          name: offset
+          schema:
+            type: integer
+            default: 0
+        - in: query
+          name: q
+          schema:
+            type: string
+        - in: query
+          name: tag
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Paginated document list retrieved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '403':
+          description: Forbidden - second_brain.view permission required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+    post:
+      summary: Create or Overwrite a Second Brain Document
+      security:
+        - SessionCookie: []
+        - CsrfToken: []
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, body]
+              properties:
+                title:
+                  type: string
+                body:
+                  type: string
+                tags:
+                  type: array
+                  items:
+                    type: string
+                overwrite:
+                  type: boolean
+                  default: false
+      responses:
+        '200':
+          description: Document updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '201':
+          description: Document created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '401':
+          description: Authentication required.
+        '403':
+          description: Forbidden - second_brain.manage permission required.
+        '409':
+          description: Duplicate title conflict when overwrite is false.
+        '419':
+          description: CSRF token validation failed.
+        '422':
+          description: Validation error (data.errors).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/admin/second-brain/docs/{id}:
+    get:
+      summary: Fetch Full Second Brain Document by ID
+      security:
+        - SessionCookie: []
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Document retrieved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '401':
+          description: Authentication required.
+        '403':
+          description: Forbidden - second_brain.view permission required.
+        '404':
+          description: Document not found.
+        '422':
+          description: Invalid document ID.
+    delete:
+      summary: Delete Second Brain Document by ID
+      security:
+        - SessionCookie: []
+        - CsrfToken: []
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Document deleted and audited.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '401':
+          description: Authentication required.
+        '403':
+          description: Forbidden - second_brain.manage permission required.
+        '404':
+          description: Document not found.
+        '419':
+          description: CSRF token validation failed.
+        '422':
+          description: Invalid document ID.
+
+  /api/v1/admin/second-brain/state:
+    get:
+      summary: List Second Brain KV State Entries
+      security:
+        - SessionCookie: []
+        - BearerAuth: []
+      parameters:
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            default: 200
+        - in: query
+          name: offset
+          schema:
+            type: integer
+            default: 0
+        - in: query
+          name: prefix
+          schema:
+            type: string
+        - in: query
+          name: tag
+          schema:
+            type: string
+      responses:
+        '200':
+          description: State entries retrieved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '401':
+          description: Authentication required.
+        '403':
+          description: Forbidden - second_brain.view permission required.
+    post:
+      summary: Upsert Second Brain KV State Key
+      security:
+        - SessionCookie: []
+        - CsrfToken: []
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key, value]
+              properties:
+                key:
+                  type: string
+                value:
+                  type: string
+                tags:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        '200':
+          description: State entry saved and audited.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '401':
+          description: Authentication required.
+        '403':
+          description: Forbidden - second_brain.manage permission required.
+        '419':
+          description: CSRF token validation failed.
+        '422':
+          description: Validation error (data.errors).
+    delete:
+      summary: Delete Second Brain KV State Key
+      security:
+        - SessionCookie: []
+        - CsrfToken: []
+        - BearerAuth: []
+      parameters:
+        - in: query
+          name: key
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: State entry deleted and audited.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '401':
+          description: Authentication required.
+        '403':
+          description: Forbidden - second_brain.manage permission required.
+        '404':
+          description: State key not found.
+        '419':
+          description: CSRF token validation failed.
+        '422':
+          description: Missing key query parameter.
+
+  /api/v1/admin/second-brain/search:
+    post:
+      summary: Run Hybrid FTS5 + Vector Search Playground Query
+      security:
+        - SessionCookie: []
+        - CsrfToken: []
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [query]
+              properties:
+                query:
+                  type: string
+                limit:
+                  type: integer
+                  default: 8
+      responses:
+        '200':
+          description: Search results and latency returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '401':
+          description: Authentication required.
+        '403':
+          description: Forbidden - second_brain.view permission required.
+        '419':
+          description: CSRF token validation failed.
+        '422':
+          description: Validation error (data.errors).
+
   /api/v1/account:
     get:
       summary: Get Authenticated User Profile & Preferences

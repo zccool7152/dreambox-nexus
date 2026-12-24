@@ -47,6 +47,7 @@ $wsIcons = [
     'inbox'  => '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
     'scroll' => '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/>',
     'server' => '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/>',
+    'brain'  => '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/>',
     'radar'  => '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><path d="m12 12 7-7"/>',
     'mail'   => '<path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><path d="m22 6-10 7L2 6"/>',
     'check'  => '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="M22 4 12 14.01l-3-3"/>',
@@ -77,6 +78,7 @@ $wsGroupsDef = [
         ['/admin/inquiries', 'Inquiries Vault', 'inbox', $wsAdmin || $wsSecOps],
         ['/admin/audit', 'Audit Trail', 'scroll', $wsAdmin],
         ['/admin/server-security', 'Server Security', 'server', $wsAdmin || $wsSecOps],
+        ['/admin/second-brain', 'Second Brain DB', 'brain', $wsAdmin || $wsSecOps],
         ['/nexus/monitor', 'SecOps Cockpit', 'radar', $wsSecOps || $wsSuper],
     ],
     'Platform & Tools' => [
