@@ -321,6 +321,33 @@ class CloudflareClient
     }
 
     /** @return array<string, mixed> */
+    public function getTunnel(string $accountId, string $tunnelId): array
+    {
+        return $this->request(
+            'GET',
+            '/accounts/' . rawurlencode($accountId) . '/cfd_tunnel/' . rawurlencode($tunnelId)
+        );
+    }
+
+    /** @return array<string, mixed> */
+    public function getTunnelConnections(string $accountId, string $tunnelId): array
+    {
+        return $this->request(
+            'GET',
+            '/accounts/' . rawurlencode($accountId) . '/cfd_tunnel/' . rawurlencode($tunnelId) . '/connections'
+        );
+    }
+
+    /** @return array<string, mixed> */
+    public function deleteTunnel(string $accountId, string $tunnelId): array
+    {
+        return $this->request(
+            'DELETE',
+            '/accounts/' . rawurlencode($accountId) . '/cfd_tunnel/' . rawurlencode($tunnelId)
+        );
+    }
+
+    /** @return array<string, mixed> */
     public function listLoadBalancerPools(string $accountId): array
     {
         return $this->request('GET', '/accounts/' . rawurlencode($accountId) . '/load_balancers/pools');

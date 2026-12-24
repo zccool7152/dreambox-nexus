@@ -1,0 +1,36 @@
+# DBPanel Tier 1 Isolated User-Space Cloudflare Tunnel Runner (systemd --user)
+#
+# Outbound-only connectivity: requires egress to Cloudflare Edge on port 7844 (TCP/UDP).
+# Zero inbound open ports are required on the host firewall.
+#
+# Usage (as unprivileged tenant/panel-sys user):
+#   mkdir -p ~/.config/dbpanel/tunnels && chmod 0700 ~/.config/dbpanel/tunnels
+#   printf 'TUNNEL_TOKEN=%s\n' '<runner_token>' > ~/.config/dbpanel/tunnels/<name>.env
+#   chmod 0600 ~/.config/dbpanel/tunnels/<name>.env
+#   systemctl --user enable --now cloudflared@<name>.service
+
+[Unit]
+Description=DBPanel Isolated Cloudflare Tunnel Runner (%i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Token is loaded from 0600 EnvironmentFile so it NEVER appears in argv / ps aux
+EnvironmentFile=%h/.config/dbpanel/tunnels/%i.env
+ExecStart=/usr/bin/cloudflared tunnel --no-autoupdate run
+Restart=always
+RestartSec=5
+TimeoutStopSec=15
+
+# Tier 1 unprivileged containment & resource bounds
+NoNewPrivileges=true
+PrivateTmp=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+LockPersonality=true
+MemoryMax=256M
+CPUQuota=50%
+
+[Install]
+WantedBy=default.target

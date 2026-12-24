@@ -2372,3 +2372,65 @@ $router->post('/api/v1/edge/cloudflare/tokens/{id}/rotate', function (Request $r
 $router->delete('/api/v1/edge/cloudflare/tokens/{id}', function (Request $req, string $id) use ($getCloudflareTokenController) {
     return $getCloudflareTokenController()->revoke($req, $id);
 }, [], 'api.edge.cloudflare.tokens.revoke');
+
+// ── DBPanel Cloudflare Tunnel Provisioning & Routing API (DBPANEL-16) ────────
+$getCloudflareTunnelController = function () use ($app): \Nexus\Panel\Edge\Cloudflare\CloudflareTunnelController {
+    /** @var Database $db */
+    $db = $app->getContainer()->make(Database::class);
+    $session = new \Nexus\Security\Session($db);
+    $hasher = new \Nexus\Crypto\Hasher();
+    $auth = new \Nexus\Auth\Auth($session, $hasher, $db);
+    $csrf = new \Nexus\Security\Csrf((string)\Nexus\Core\Env::get('APP_KEY', ''));
+
+    $basePath = $app->getBasePath();
+    $panelConfigFile = $basePath . '/config/panel.php';
+    $panelConfig = is_file($panelConfigFile) ? (require $panelConfigFile) : [];
+    if (!is_array($panelConfig)) {
+        $panelConfig = [];
+    }
+
+    $panelDb = new \Nexus\Panel\PanelDatabase(
+        is_array($panelConfig['database'] ?? null) ? $panelConfig['database'] : null
+    );
+    $audit = new \Nexus\Panel\AuditLedger($panelDb);
+    $vault = new \Nexus\Panel\SecretsVault($panelDb, null, $audit);
+    $cfVault = new \Nexus\Panel\Edge\Cloudflare\CloudflareTokenVault($vault);
+    $tunnelRepo = new \Nexus\Panel\Edge\Cloudflare\CloudflareTunnelRepository($panelDb);
+    $tunnelSvc = new \Nexus\Panel\Edge\Cloudflare\CloudflareTunnelService($cfVault, $tunnelRepo, $audit);
+    $contextMgr = new \Nexus\Panel\ContextManager($panelDb, $audit);
+    $jwtService = new \Nexus\Panel\PanelJwtService();
+
+    return new \Nexus\Panel\Edge\Cloudflare\CloudflareTunnelController(
+        $auth,
+        $tunnelSvc,
+        $tunnelRepo,
+        $contextMgr,
+        $jwtService,
+        $csrf,
+        $session
+    );
+};
+
+$router->get('/api/v1/edge/cloudflare/tunnels', function (Request $req) use ($getCloudflareTunnelController) {
+    return $getCloudflareTunnelController()->index($req);
+}, [], 'api.edge.cloudflare.tunnels.index');
+
+$router->post('/api/v1/edge/cloudflare/tunnels', function (Request $req) use ($getCloudflareTunnelController) {
+    return $getCloudflareTunnelController()->store($req);
+}, [], 'api.edge.cloudflare.tunnels.store');
+
+$router->get('/api/v1/edge/cloudflare/tunnels/preflight', function (Request $req) use ($getCloudflareTunnelController) {
+    return $getCloudflareTunnelController()->preflight($req);
+}, [], 'api.edge.cloudflare.tunnels.preflight');
+
+$router->get('/api/v1/edge/cloudflare/tunnels/{id}', function (Request $req, string $id) use ($getCloudflareTunnelController) {
+    return $getCloudflareTunnelController()->show($req, $id);
+}, [], 'api.edge.cloudflare.tunnels.show');
+
+$router->put('/api/v1/edge/cloudflare/tunnels/{id}/routes', function (Request $req, string $id) use ($getCloudflareTunnelController) {
+    return $getCloudflareTunnelController()->updateRoutes($req, $id);
+}, [], 'api.edge.cloudflare.tunnels.routes');
+
+$router->delete('/api/v1/edge/cloudflare/tunnels/{id}', function (Request $req, string $id) use ($getCloudflareTunnelController) {
+    return $getCloudflareTunnelController()->destroy($req, $id);
+}, [], 'api.edge.cloudflare.tunnels.delete');
