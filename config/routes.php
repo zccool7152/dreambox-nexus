@@ -2111,6 +2111,7 @@ $getPanelController = function () use ($app): \Nexus\Panel\PanelController {
     $contextMgr = new \Nexus\Panel\ContextManager($panelDb, $audit);
     $jwtService = new \Nexus\Panel\PanelJwtService();
     $mfa = new \Nexus\Auth\Mfa();
+    $view = new \Nexus\View\View($basePath . '/resources/views');
 
     return new \Nexus\Panel\PanelController(
         $auth,
@@ -2124,9 +2125,18 @@ $getPanelController = function () use ($app): \Nexus\Panel\PanelController {
         $jwtService,
         $audit,
         $vault,
-        $mfa
+        $mfa,
+        $view
     );
 };
+
+$router->get('/panel', function (Request $req) use ($getPanelController) {
+    return $getPanelController()->index($req);
+}, [], 'panel.index');
+
+$router->get('/api/v1/panel/search', function (Request $req) use ($getPanelController) {
+    return $getPanelController()->search($req);
+}, [], 'api.panel.search');
 
 $router->get('/api/v1/panel/health', function (Request $req) use ($getPanelController) {
     return $getPanelController()->health($req);

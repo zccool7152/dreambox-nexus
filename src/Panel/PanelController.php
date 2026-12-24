@@ -10,7 +10,9 @@ use Nexus\Auth\Rbac\RoleManager;
 use Nexus\Core\Request;
 use Nexus\Core\Response;
 use Nexus\Security\Csrf;
+use Nexus\Security\Headers;
 use Nexus\Security\Session;
+use Nexus\View\View;
 use RuntimeException;
 
 /**
@@ -35,6 +37,7 @@ class PanelController
     private ?AuditLedger $audit;
     private ?SecretsVault $vault;
     private ?Mfa $mfa;
+    private ?View $view;
 
     /**
      * @param array<string, mixed> $panelConfig
@@ -51,7 +54,8 @@ class PanelController
         ?PanelJwtService $jwtService = null,
         ?AuditLedger $audit = null,
         ?SecretsVault $vault = null,
-        ?Mfa $mfa = null
+        ?Mfa $mfa = null,
+        ?View $view = null
     ) {
         $this->auth = $auth;
         $this->roleMgr = $roleMgr;
@@ -65,6 +69,161 @@ class PanelController
         $this->audit = $audit;
         $this->vault = $vault;
         $this->mfa = $mfa ?? new Mfa();
+        $this->view = $view;
+    }
+
+    /**
+     * GET /panel — Render the DBPanel Platinum Sapphire UI Shell.
+     */
+    public function index(Request $request): Response
+    {
+        $user = $this->auth->user($request);
+        $appBase = Request::getAppBase();
+        if ($user === null) {
+            return Response::redirect($appBase . '/auth/login/?next=' . rawurlencode($appBase . '/panel/'));
+        }
+
+        $hasPerm = $this->roleMgr->userHasPermission($user, 'panel.view');
+        $availableContexts = $this->contextMgr !== null ? $this->contextMgr->listAvailableContexts($user) : [];
+        $activeContext = $this->contextMgr !== null ? $this->contextMgr->resolveActiveContext($user, $this->session) : null;
+        if (!$hasPerm && $activeContext === null) {
+            return Response::error('Forbidden: panel.view permission required.', [], 403, [], $request->getTraceId());
+        }
+
+        $this->session?->start();
+        $sessionId = $this->session?->getId() ?? '';
+        $csrfToken = ($this->csrf !== null && $sessionId !== '') ? $this->csrf->generateToken($sessionId) : '';
+
+        $environment = $this->checker->runChecks(true, false);
+        $auditFilters = [];
+        if (($activeContext['context_role'] ?? '') === 'user') {
+            $auditFilters['actor'] = (string)($user['id'] ?? '');
+        }
+        $auditEntries = $this->audit !== null ? $this->audit->listEntries($auditFilters, 50) : [];
+        $auditChain = $this->audit !== null ? $this->audit->verifyChain() : ['valid' => true, 'checked' => 0, 'broken_at_seq' => null, 'reason' => null];
+
+        $secrets = [];
+        if ($this->vault !== null && $activeContext !== null) {
+            $secrets = $this->vault->listSecrets((string)($activeContext['tenant_id'] ?? 'global'));
+        }
+
+        $view = $this->view ?? new View(dirname(__DIR__, 2) . '/resources/views');
+        $html = $view->render('panel.index', [
+            'appBase' => $appBase,
+            'currentUser' => $user,
+            'csrfToken' => $csrfToken,
+            'nonce' => Headers::getNonce(),
+            'panelVersion' => (string)($this->panelConfig['version'] ?? '0.1.0-alpha'),
+            'database' => $this->panelDb->getRedactedConfig(),
+            'privilegeTiers' => is_array($this->panelConfig['privilege_tiers'] ?? null) ? $this->panelConfig['privilege_tiers'] : [],
+            'environment' => $environment,
+            'activeContext' => $activeContext,
+            'availableContexts' => $availableContexts,
+            'auditEntries' => $auditEntries,
+            'auditChain' => $auditChain,
+            'secrets' => $secrets,
+            'wsActive' => '/panel',
+        ]);
+
+        return Response::html($html);
+    }
+
+    /**
+     * GET /api/v1/panel/search — RBAC- & context-scoped Cmd+K command palette search.
+     */
+    public function search(Request $request): Response
+    {
+        $user = $this->authenticate($request);
+        if ($user === null) {
+            return $this->unauthorized($request);
+        }
+
+        $active = $this->contextMgr?->resolveActiveContext($user, $this->session, $user['jwt_claims'] ?? null);
+        $hasPerm = $this->roleMgr->userHasPermission($user, 'panel.view');
+        if ($active === null && !$hasPerm) {
+            return Response::error('Forbidden: authorized DBPanel context required.', [], 403, [], $request->getTraceId());
+        }
+
+        $role = (string)($active['context_role'] ?? 'user');
+        $tenantId = (string)($active['tenant_id'] ?? '');
+        $isAdmin = ($role === 'admin' && !empty($active['can_access_admin_broker']));
+        $q = strtolower(trim($request->getString('q', '')));
+
+        $candidates = [
+            ['id' => 'sec_overview', 'type' => 'section', 'title' => 'Overview & Tier 0 Health', 'subtitle' => 'Runtime checks, MongoDB dbpanel, and privilege tiers', 'action' => 'section:overview'],
+            ['id' => 'sec_secrets', 'type' => 'section', 'title' => 'Secrets Vault', 'subtitle' => 'Scoped Bearer tokens encrypted with AES-256-GCM', 'action' => 'section:secrets'],
+            ['id' => 'sec_audit', 'type' => 'section', 'title' => 'Audit Ledger', 'subtitle' => 'Immutable hash-chained operational audit trail', 'action' => 'section:audit'],
+            ['id' => 'sec_contexts', 'type' => 'section', 'title' => 'Contexts & Access', 'subtitle' => 'Switch active admin / operator / user scope', 'action' => 'section:contexts'],
+        ];
+
+        if ($isAdmin) {
+            $candidates[] = ['id' => 'grant_context', 'type' => 'admin_action', 'title' => 'Grant Context Role', 'subtitle' => 'Admin-only: assign user/operator/admin context', 'action' => 'section:contexts'];
+            $candidates[] = ['id' => 'tier2_broker', 'type' => 'admin_action', 'title' => 'Tier 2 Broker (panel-agent)', 'subtitle' => 'Admin-only: /run/panel/agent.sock (Sprint 2)', 'action' => 'section:overview'];
+        }
+
+        if ($this->contextMgr !== null) {
+            foreach ($this->contextMgr->listAvailableContexts($user) as $ctx) {
+                $cr = (string)($ctx['context_role'] ?? 'user');
+                $tid = (string)($ctx['tenant_id'] ?? '');
+                $candidates[] = [
+                    'id' => 'ctx_' . $cr . '_' . $tid,
+                    'type' => 'context',
+                    'title' => "Switch to " . strtoupper($cr) . " ({$tid})",
+                    'subtitle' => "Max Tier {$ctx['tier_max']}",
+                    'action' => "switch_context:{$cr}:{$tid}",
+                    'context_role' => $cr,
+                    'tenant_id' => $tid,
+                ];
+            }
+        }
+
+        if ($this->vault !== null && $tenantId !== '') {
+            foreach ($this->vault->listSecrets($tenantId) as $sec) {
+                $candidates[] = [
+                    'id' => 'sec_' . (string)($sec['id'] ?? ''),
+                    'type' => 'secret',
+                    'title' => (string)($sec['name'] ?? ''),
+                    'subtitle' => strtoupper((string)($sec['provider'] ?? '')) . ' · ' . (string)($sec['scope'] ?? ''),
+                    'action' => 'section:secrets',
+                ];
+            }
+        }
+
+        if ($this->audit !== null) {
+            $auditFilters = ($role === 'user') ? ['actor' => (string)($user['id'] ?? '')] : [];
+            foreach ($this->audit->listEntries($auditFilters, 15) as $entry) {
+                $candidates[] = [
+                    'id' => 'aud_' . (string)($entry['id'] ?? ''),
+                    'type' => 'audit',
+                    'title' => (string)($entry['action'] ?? ''),
+                    'subtitle' => (string)($entry['target'] ?? '') . ' · ' . (string)($entry['actor'] ?? ''),
+                    'action' => 'section:audit',
+                ];
+            }
+        }
+
+        $items = [];
+        foreach ($candidates as $item) {
+            if ($q === '') {
+                $items[] = $item;
+            } else {
+                $haystack = strtolower($item['title'] . ' ' . $item['subtitle'] . ' ' . $item['type']);
+                if (str_contains($haystack, $q)) {
+                    $items[] = $item;
+                }
+            }
+            if (count($items) >= 30) {
+                break;
+            }
+        }
+
+        return Response::json(
+            ['query' => $q, 'context' => $active, 'items' => $items],
+            'Search results retrieved.',
+            200,
+            [],
+            $request->getTraceId()
+        );
     }
 
     /**

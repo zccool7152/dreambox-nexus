@@ -75,6 +75,7 @@ $wsGroupsDef = [
         ['/account', 'Account & MFA', 'user', true],
     ],
     'Operations & SecOps' => [
+        ['/panel', 'DBPanel', 'server', $wsAdmin || $wsSecOps || in_array('Developer', $wsRoles, true)],
         ['/admin/inquiries', 'Inquiries Vault', 'inbox', $wsAdmin || $wsSecOps],
         ['/admin/audit', 'Audit Trail', 'scroll', $wsAdmin],
         ['/admin/server-security', 'Server Security', 'server', $wsAdmin || $wsSecOps],

@@ -12873,3 +12873,45 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/panel/search:
+    get:
+      tags:
+        - DBPanel
+      summary: RBAC- & Context-Scoped Cmd+K Command Palette Search
+      description: Searches navigation sections, available contexts, tenant-scoped secret metadata, and scoped Audit Ledger entries. Never exposes admin actions or cross-tenant data to lower-privilege contexts.
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+      parameters:
+        - in: query
+          name: q
+          required: false
+          schema:
+            type: string
+            default: ''
+      responses:
+        '200':
+          description: Scoped command palette results retrieved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '403':
+          description: Forbidden (no authorized DBPanel context).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
