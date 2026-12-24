@@ -1108,4 +1108,407 @@
             }
         });
     }
+
+    // ── Scoped File Manager, Trash, Disk Usage & SFTP (DBPANEL-22) ───────────
+    const filesBrowseForm = document.getElementById('dbpFilesBrowseForm');
+    const filesBody = document.getElementById('dbpFilesBody');
+    const fileWriteForm = document.getElementById('dbpFileWriteForm');
+    const fileRenameForm = document.getElementById('dbpFileRenameForm');
+    const fileChmodForm = document.getElementById('dbpFileChmodForm');
+    const trashBody = document.getElementById('dbpTrashBody');
+    const trashRefreshBtn = document.getElementById('dbpFilesTrashRefreshBtn');
+    const trashEmptyBtn = document.getElementById('dbpTrashEmptyBtn');
+    const usageRefreshBtn = document.getElementById('dbpFilesUsageRefreshBtn');
+    const usageMeta = document.getElementById('dbpDiskUsageMeta');
+    const usageBody = document.getElementById('dbpDiskUsageBody');
+    const sftpCreateForm = document.getElementById('dbpSftpCreateForm');
+    const sftpSecretResult = document.getElementById('dbpSftpSecretResult');
+    const sftpBody = document.getElementById('dbpSftpBody');
+    const sftpSnippetBox = document.getElementById('dbpSftpSnippetBox');
+
+    function getFmTenant() {
+        const inp = filesBrowseForm?.querySelector('input[name="tenant_slug"]');
+        return inp ? String(inp.value || '').trim() : '';
+    }
+
+    function appendCell(tr, text, cls) {
+        const td = document.createElement('td');
+        if (cls) td.className = cls;
+        td.textContent = String(text ?? '');
+        tr.appendChild(td);
+        return td;
+    }
+
+    async function loadFiles(tenantSlug, relPath) {
+        if (!filesBody || !tenantSlug) return;
+        const qs = new URLSearchParams({ tenant_slug: tenantSlug, path: relPath || '' });
+        const res = await apiFetch('/api/v1/panel/files?' + qs.toString());
+        const entries = Array.isArray(res.data?.entries) ? res.data.entries : [];
+        filesBody.textContent = '';
+        if (entries.length === 0) {
+            const tr = document.createElement('tr');
+            const td = appendCell(tr, 'Directory is empty.', 'dbp-empty');
+            td.colSpan = 6;
+            filesBody.appendChild(tr);
+            return;
+        }
+        entries.forEach((item) => {
+            const tr = document.createElement('tr');
+            appendCell(tr, item.name || '', 'dbp-mono');
+            appendCell(tr, String(item.type || '').toUpperCase());
+            appendCell(tr, String(item.size_bytes ?? 0) + ' B', 'dbp-mono dbp-small');
+            appendCell(tr, item.perms || '', 'dbp-mono dbp-small');
+            appendCell(tr, item.mtime || '', 'dbp-mono dbp-small');
+            const act = document.createElement('td');
+            act.className = 'dbp-actions-cell';
+            if (item.type === 'file') {
+                const editBtn = document.createElement('button');
+                editBtn.type = 'button';
+                editBtn.className = 'dbp-btn-secondary dbp-btn-sm';
+                editBtn.textContent = 'Edit';
+                editBtn.setAttribute('data-dbp-file-read', String(item.path || ''));
+                act.appendChild(editBtn);
+            } else if (item.type === 'dir') {
+                const openBtn = document.createElement('button');
+                openBtn.type = 'button';
+                openBtn.className = 'dbp-btn-secondary dbp-btn-sm';
+                openBtn.textContent = 'Open';
+                openBtn.setAttribute('data-dbp-file-open', String(item.path || ''));
+                act.appendChild(openBtn);
+            }
+            const trashBtn = document.createElement('button');
+            trashBtn.type = 'button';
+            trashBtn.className = 'dbp-btn-danger dbp-btn-sm';
+            trashBtn.textContent = 'Trash';
+            trashBtn.setAttribute('data-dbp-file-trash', String(item.path || ''));
+            act.appendChild(trashBtn);
+            tr.appendChild(act);
+            filesBody.appendChild(tr);
+        });
+    }
+
+    async function loadTrash(tenantSlug) {
+        if (!trashBody || !tenantSlug) return;
+        const qs = new URLSearchParams({ tenant_slug: tenantSlug });
+        const res = await apiFetch('/api/v1/panel/files/trash?' + qs.toString());
+        const items = Array.isArray(res.data?.items) ? res.data.items : [];
+        trashBody.textContent = '';
+        if (items.length === 0) {
+            const tr = document.createElement('tr');
+            const td = appendCell(tr, 'Trash is empty.', 'dbp-empty');
+            td.colSpan = 5;
+            trashBody.appendChild(tr);
+            return;
+        }
+        items.forEach((item) => {
+            const tr = document.createElement('tr');
+            appendCell(tr, item.original_path || '', 'dbp-mono dbp-small');
+            appendCell(tr, String(item.type || '').toUpperCase());
+            appendCell(tr, String(item.size_bytes ?? 0) + ' B', 'dbp-mono dbp-small');
+            appendCell(tr, item.deleted_at || '', 'dbp-mono dbp-small');
+            const act = document.createElement('td');
+            act.className = 'dbp-actions-cell';
+            const restoreBtn = document.createElement('button');
+            restoreBtn.type = 'button';
+            restoreBtn.className = 'dbp-btn-secondary dbp-btn-sm';
+            restoreBtn.textContent = 'Restore';
+            restoreBtn.setAttribute('data-dbp-trash-restore', String(item.id || ''));
+            const purgeBtn = document.createElement('button');
+            purgeBtn.type = 'button';
+            purgeBtn.className = 'dbp-btn-danger dbp-btn-sm';
+            purgeBtn.textContent = 'Purge';
+            purgeBtn.setAttribute('data-dbp-trash-purge', String(item.id || ''));
+            act.appendChild(restoreBtn);
+            act.appendChild(purgeBtn);
+            tr.appendChild(act);
+            trashBody.appendChild(tr);
+        });
+    }
+
+    async function loadDiskUsage(tenantSlug) {
+        if (!usageBody || !tenantSlug) return;
+        const qs = new URLSearchParams({ tenant_slug: tenantSlug });
+        const res = await apiFetch('/api/v1/panel/files/disk-usage?' + qs.toString());
+        const d = res.data || {};
+        if (usageMeta) {
+            usageMeta.hidden = false;
+            usageMeta.textContent = 'Total: ' + String(d.total_bytes ?? 0) + ' B | Trash: ' + String(d.trash_bytes ?? 0) + ' B | Files: ' + String(d.file_count ?? 0) + ' | Dirs: ' + String(d.dir_count ?? 0) + ' | Quota Used: ' + String(d.quota_used_pct ?? 0) + '%';
+        }
+        const rows = Array.isArray(d.breakdown) ? d.breakdown : [];
+        usageBody.textContent = '';
+        if (rows.length === 0) {
+            const tr = document.createElement('tr');
+            const td = appendCell(tr, 'No files found in tenant directory.', 'dbp-empty');
+            td.colSpan = 3;
+            usageBody.appendChild(tr);
+            return;
+        }
+        rows.forEach((row) => {
+            const tr = document.createElement('tr');
+            appendCell(tr, row.path || '', 'dbp-mono dbp-small');
+            appendCell(tr, String(row.type || '').toUpperCase());
+            appendCell(tr, String(row.bytes ?? 0) + ' B', 'dbp-mono dbp-small');
+            usageBody.appendChild(tr);
+        });
+    }
+
+    if (filesBrowseForm) {
+        filesBrowseForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fd = new FormData(filesBrowseForm);
+            try {
+                await loadFiles(String(fd.get('tenant_slug') || '').trim(), String(fd.get('path') || '').trim());
+                showToast('Directory loaded.');
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+    if (filesBody) {
+        filesBody.addEventListener('click', async (e) => {
+            const btn = e.target.closest('button');
+            if (!btn) return;
+            const tenantSlug = getFmTenant();
+            const readPath = btn.getAttribute('data-dbp-file-read');
+            const openPath = btn.getAttribute('data-dbp-file-open');
+            const trashPath = btn.getAttribute('data-dbp-file-trash');
+            try {
+                if (openPath !== null) {
+                    const pathInp = filesBrowseForm?.querySelector('input[name="path"]');
+                    if (pathInp) pathInp.value = openPath;
+                    await loadFiles(tenantSlug, openPath);
+                } else if (readPath !== null) {
+                    const qs = new URLSearchParams({ tenant_slug: tenantSlug, path: readPath });
+                    const res = await apiFetch('/api/v1/panel/files/read?' + qs.toString());
+                    if (fileWriteForm) {
+                        const tInp = fileWriteForm.querySelector('input[name="tenant_slug"]');
+                        const pInp = fileWriteForm.querySelector('input[name="path"]');
+                        const cInp = fileWriteForm.querySelector('textarea[name="content"]');
+                        if (tInp) tInp.value = tenantSlug;
+                        if (pInp) pInp.value = String(res.data?.path || readPath);
+                        if (cInp) cInp.value = String(res.data?.content || '');
+                    }
+                    showToast('Loaded file into editor: ' + readPath);
+                } else if (trashPath !== null) {
+                    await apiFetch('/api/v1/panel/files/trash', {
+                        method: 'POST',
+                        body: JSON.stringify({ tenant_slug: tenantSlug, path: trashPath }),
+                    });
+                    showToast('Moved to Trash: ' + trashPath);
+                    await loadFiles(tenantSlug, String(filesBrowseForm?.querySelector('input[name="path"]')?.value || ''));
+                    await loadTrash(tenantSlug);
+                }
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+    if (fileWriteForm) {
+        fileWriteForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fd = new FormData(fileWriteForm);
+            const tenantSlug = String(fd.get('tenant_slug') || '').trim();
+            const relPath = String(fd.get('path') || '').trim();
+            const fileObj = fileWriteForm.querySelector('input[name="upload_file"]')?.files?.[0] || null;
+            let content = String(fd.get('content') || '');
+            let encoding = 'utf-8';
+            try {
+                if (fileObj) {
+                    const buf = await fileObj.arrayBuffer();
+                    const bytes = new Uint8Array(buf);
+                    let bin = '';
+                    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+                    content = btoa(bin);
+                    encoding = 'base64';
+                }
+                await apiFetch('/api/v1/panel/files/write', {
+                    method: 'POST',
+                    body: JSON.stringify({ tenant_slug: tenantSlug, path: relPath, content, encoding }),
+                });
+                showToast('File saved inside tenant jail.');
+                if (getFmTenant() === tenantSlug) {
+                    await loadFiles(tenantSlug, String(filesBrowseForm?.querySelector('input[name="path"]')?.value || ''));
+                }
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+    if (fileRenameForm) {
+        fileRenameForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fd = new FormData(fileRenameForm);
+            const tenantSlug = String(fd.get('tenant_slug') || '').trim();
+            try {
+                await apiFetch('/api/v1/panel/files/rename', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        tenant_slug: tenantSlug,
+                        from: String(fd.get('from') || '').trim(),
+                        to: String(fd.get('to') || '').trim(),
+                    }),
+                });
+                showToast('Path renamed.');
+                if (getFmTenant() === tenantSlug) {
+                    await loadFiles(tenantSlug, String(filesBrowseForm?.querySelector('input[name="path"]')?.value || ''));
+                }
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+    if (fileChmodForm) {
+        fileChmodForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fd = new FormData(fileChmodForm);
+            const tenantSlug = String(fd.get('tenant_slug') || '').trim();
+            try {
+                await apiFetch('/api/v1/panel/files/chmod', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        tenant_slug: tenantSlug,
+                        path: String(fd.get('path') || '').trim(),
+                        mode: String(fd.get('mode') || '').trim(),
+                    }),
+                });
+                showToast('Permissions updated.');
+                if (getFmTenant() === tenantSlug) {
+                    await loadFiles(tenantSlug, String(filesBrowseForm?.querySelector('input[name="path"]')?.value || ''));
+                }
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+    if (trashRefreshBtn) {
+        trashRefreshBtn.addEventListener('click', async () => {
+            try {
+                await loadTrash(getFmTenant());
+                showToast('Trash refreshed.');
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+    if (usageRefreshBtn) {
+        usageRefreshBtn.addEventListener('click', async () => {
+            try {
+                await loadDiskUsage(getFmTenant());
+                showToast('Disk usage analyzed.');
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+    if (trashEmptyBtn) {
+        trashEmptyBtn.addEventListener('click', async () => {
+            const tenantSlug = getFmTenant();
+            if (!tenantSlug) return;
+            try {
+                await apiFetch('/api/v1/panel/files/trash/empty', {
+                    method: 'POST',
+                    body: JSON.stringify({ tenant_slug: tenantSlug }),
+                });
+                showToast('Trash emptied.');
+                await loadTrash(tenantSlug);
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+    if (trashBody) {
+        trashBody.addEventListener('click', async (e) => {
+            const btn = e.target.closest('button');
+            if (!btn) return;
+            const tenantSlug = getFmTenant();
+            const restoreId = btn.getAttribute('data-dbp-trash-restore');
+            const purgeId = btn.getAttribute('data-dbp-trash-purge');
+            try {
+                if (restoreId) {
+                    await apiFetch('/api/v1/panel/files/trash/restore', {
+                        method: 'POST',
+                        body: JSON.stringify({ tenant_slug: tenantSlug, trash_id: restoreId }),
+                    });
+                    showToast('Item restored from Trash.');
+                } else if (purgeId) {
+                    await apiFetch('/api/v1/panel/files/trash/empty', {
+                        method: 'POST',
+                        body: JSON.stringify({ tenant_slug: tenantSlug, trash_id: purgeId }),
+                    });
+                    showToast('Trash item purged.');
+                }
+                await loadTrash(tenantSlug);
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+    if (sftpCreateForm) {
+        sftpCreateForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fd = new FormData(sftpCreateForm);
+            const rawKeys = String(fd.get('ssh_public_keys') || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+            const body = {
+                tenant_slug: String(fd.get('tenant_slug') || '').trim(),
+                username: String(fd.get('username') || '').trim(),
+                auth_mode: String(fd.get('auth_mode') || 'ssh_key'),
+                start_dir: String(fd.get('start_dir') || '').trim(),
+                ssh_public_keys: rawKeys,
+            };
+            try {
+                const res = await apiFetch('/api/v1/panel/sftp', { method: 'POST', body: JSON.stringify(body) });
+                if (sftpSecretResult && res.data?.generated_password) {
+                    sftpSecretResult.hidden = false;
+                    sftpSecretResult.textContent = 'Created ' + String(res.data?.account?.username || '') + ' (save one-time password now): ' + String(res.data.generated_password);
+                }
+                if (sftpSnippetBox && res.data?.account?.sshd_snippet) {
+                    sftpSnippetBox.hidden = false;
+                    sftpSnippetBox.textContent = String(res.data.account.sshd_snippet);
+                }
+                showToast('Chrooted SFTP account created.');
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+    if (sftpBody) {
+        sftpBody.addEventListener('click', async (e) => {
+            const btn = e.target.closest('button');
+            if (!btn) return;
+            const toggleId = btn.getAttribute('data-dbp-sftp-toggle');
+            const nextStatus = btn.getAttribute('data-dbp-sftp-next');
+            const rotId = btn.getAttribute('data-dbp-sftp-rotate');
+            const snip = btn.getAttribute('data-dbp-sftp-snippet');
+            const delId = btn.getAttribute('data-dbp-sftp-delete');
+            try {
+                if (snip !== null && sftpSnippetBox) {
+                    sftpSnippetBox.hidden = false;
+                    sftpSnippetBox.textContent = snip;
+                } else if (toggleId && nextStatus) {
+                    await apiFetch('/api/v1/panel/sftp/' + encodeURIComponent(toggleId), {
+                        method: 'PATCH',
+                        body: JSON.stringify({ status: nextStatus }),
+                    });
+                    showToast('SFTP account updated.');
+                    window.location.reload();
+                } else if (rotId) {
+                    const res = await apiFetch('/api/v1/panel/sftp/' + encodeURIComponent(rotId) + '/rotate', {
+                        method: 'POST',
+                        body: JSON.stringify({ rotate_password: true }),
+                    });
+                    if (sftpSecretResult && res.data?.generated_password) {
+                        sftpSecretResult.hidden = false;
+                        sftpSecretResult.textContent = 'Rotated SFTP password (save now): ' + String(res.data.generated_password);
+                    }
+                    showToast('SFTP password rotated.');
+                } else if (delId) {
+                    await apiFetch('/api/v1/panel/sftp/' + encodeURIComponent(delId), { method: 'DELETE' });
+                    showToast('SFTP account deleted.');
+                    window.location.reload();
+                }
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
 })();

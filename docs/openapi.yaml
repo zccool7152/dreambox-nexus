@@ -14257,3 +14257,286 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+
+  /api/v1/panel/files:
+    get:
+      tags: [DBPanel]
+      summary: List Jailed Tenant Directory Entries
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+      parameters:
+        - { in: query, name: tenant_slug, required: false, schema: { type: string } }
+        - { in: query, name: path, required: false, schema: { type: string } }
+      responses:
+        '200':
+          description: Directory listing retrieved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardErrorResponse' }
+        '403':
+          description: Path traversal, symlink escape, or cross-tenant access blocked.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardErrorResponse' }
+
+  /api/v1/panel/files/read:
+    get:
+      tags: [DBPanel]
+      summary: Read or Download Jailed Tenant File
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+      parameters:
+        - { in: query, name: tenant_slug, required: false, schema: { type: string } }
+        - { in: query, name: path, required: true, schema: { type: string } }
+        - { in: query, name: encoding, required: false, schema: { type: string, enum: [utf-8, base64] } }
+      responses:
+        '200':
+          description: File content retrieved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+        '403':
+          description: Traversal or escaping symlink blocked.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardErrorResponse' }
+        '404':
+          description: File not found.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardErrorResponse' }
+
+  /api/v1/panel/files/write:
+    post:
+      tags: [DBPanel]
+      summary: Create, Edit, or Upload Jailed Tenant File (Quota Enforced)
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      responses:
+        '200':
+          description: File written inside tenant jail.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+        '403':
+          description: Path traversal or symlink escape blocked.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardErrorResponse' }
+        '422':
+          description: Validation error or tenant disk quota exceeded.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardErrorResponse' }
+
+  /api/v1/panel/files/rename:
+    post:
+      tags: [DBPanel]
+      summary: Rename or Move File/Directory Within Tenant Jail
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      responses:
+        '200':
+          description: Path renamed inside tenant jail.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+        '403':
+          description: Path traversal or symlink escape blocked.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardErrorResponse' }
+
+  /api/v1/panel/files/chmod:
+    post:
+      tags: [DBPanel]
+      summary: Update Safe Octal File Permissions (Blocks SUID/SGID/World-Writable)
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      responses:
+        '200':
+          description: Permissions updated and logged to AuditLedger.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+        '422':
+          description: Unsafe or invalid octal mode rejected.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardErrorResponse' }
+
+  /api/v1/panel/files/trash:
+    get:
+      tags: [DBPanel]
+      summary: List Tenant Trash / Recycle Bin Items
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+      parameters:
+        - { in: query, name: tenant_slug, required: false, schema: { type: string } }
+      responses:
+        '200':
+          description: Trash items retrieved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+    post:
+      tags: [DBPanel]
+      summary: Move Jailed File or Directory to Trash
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      responses:
+        '200':
+          description: Item moved to Trash and logged to AuditLedger.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+
+  /api/v1/panel/files/trash/restore:
+    post:
+      tags: [DBPanel]
+      summary: Restore Item from Tenant Trash
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      responses:
+        '200':
+          description: Item restored from Trash.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+
+  /api/v1/panel/files/trash/empty:
+    post:
+      tags: [DBPanel]
+      summary: Purge Single Trash Item or Empty Entire Tenant Trash
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      responses:
+        '200':
+          description: Trash purged and logged to AuditLedger.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+
+  /api/v1/panel/files/disk-usage:
+    get:
+      tags: [DBPanel]
+      summary: Analyze Recursive Tenant Disk Usage & Quota Breakdown
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+      parameters:
+        - { in: query, name: tenant_slug, required: false, schema: { type: string } }
+        - { in: query, name: path, required: false, schema: { type: string } }
+        - { in: query, name: depth, required: false, schema: { type: integer, minimum: 1, maximum: 5 } }
+      responses:
+        '200':
+          description: Disk usage breakdown computed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+
+  /api/v1/panel/sftp:
+    get:
+      tags: [DBPanel]
+      summary: List Chrooted SFTP Accounts for Context
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+      responses:
+        '200':
+          description: SFTP accounts retrieved (metadata only, zero secrets).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardErrorResponse' }
+    post:
+      tags: [DBPanel]
+      summary: Create Chrooted SFTP Account with SSH Public Key or Password
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      responses:
+        '201':
+          description: Chrooted SFTP account created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+        '422':
+          description: Invalid username, SSH key injection rejected, or weak password.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardErrorResponse' }
+
+  /api/v1/panel/sftp/{id}:
+    patch:
+      tags: [DBPanel]
+      summary: Enable or Disable Chrooted SFTP Account
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: SFTP account status updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+    delete:
+      tags: [DBPanel]
+      summary: Delete Chrooted SFTP Account
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: SFTP account deleted.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }
+
+  /api/v1/panel/sftp/{id}/rotate:
+    post:
+      tags: [DBPanel]
+      summary: Rotate SFTP SSH Public Key(s) or PCI-DSS Password
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: SFTP credentials rotated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandardSuccessResponse' }

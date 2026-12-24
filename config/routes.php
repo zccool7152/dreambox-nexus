@@ -2125,6 +2125,7 @@ $getPanelController = function () use ($app): \Nexus\Panel\PanelController {
     $stagingSvc = new \Nexus\Panel\DevTools\StagingService($panelDb, $broker, $audit);
     $cronSvc = new \Nexus\Panel\DevTools\CronService($panelDb, $audit);
     $dbManager = new \Nexus\Panel\Databases\DatabaseManager($panelDb, $audit);
+    $sftpSvc = new \Nexus\Panel\Files\SftpAccountService($panelDb, $audit);
 
     return new \Nexus\Panel\PanelController(
         $auth,
@@ -2151,7 +2152,8 @@ $getPanelController = function () use ($app): \Nexus\Panel\PanelController {
         $gitDeploySvc,
         $stagingSvc,
         $cronSvc,
-        $dbManager
+        $dbManager,
+        $sftpSvc
     );
 };
 
@@ -2739,3 +2741,93 @@ $router->post('/api/v1/panel/databases/{id}/restore', function (Request $req, st
 $router->delete('/api/v1/panel/databases/{id}', function (Request $req, string $id) use ($getDatabaseController) {
     return $getDatabaseController()->destroy($req, $id);
 }, [], 'api.panel.databases.delete');
+
+// ── DBPanel Scoped File Manager, Trash, Disk Usage & SFTP API (DBPANEL-22) ───
+$getFileManagerController = function () use ($app): \Nexus\Panel\Files\FileManagerController {
+    /** @var Database $db */
+    $db = $app->getContainer()->make(Database::class);
+    $session = new \Nexus\Security\Session($db);
+    $hasher = new \Nexus\Crypto\Hasher();
+    $auth = new \Nexus\Auth\Auth($session, $hasher, $db);
+    $csrf = new \Nexus\Security\Csrf((string)\Nexus\Core\Env::get('APP_KEY', ''));
+
+    $basePath = $app->getBasePath();
+    $panelConfigFile = $basePath . '/config/panel.php';
+    $panelConfig = is_file($panelConfigFile) ? (require $panelConfigFile) : [];
+    if (!is_array($panelConfig)) {
+        $panelConfig = [];
+    }
+
+    $tenantsBaseDir = (string)($panelConfig['tenants_base_dir'] ?? \Nexus\Panel\Broker\TenantActionHandler::TENANTS_BASE_DIR);
+    $panelDb = new \Nexus\Panel\PanelDatabase(
+        is_array($panelConfig['database'] ?? null) ? $panelConfig['database'] : null
+    );
+    $audit = new \Nexus\Panel\AuditLedger($panelDb);
+    $tenantRepo = new \Nexus\Panel\TenantRepository($panelDb);
+    $fm = new \Nexus\Panel\Files\ScopedFileManager($tenantsBaseDir, $tenantRepo, $audit);
+    $sftp = new \Nexus\Panel\Files\SftpAccountService($panelDb, $audit, null, $tenantsBaseDir);
+    $contextMgr = new \Nexus\Panel\ContextManager($panelDb, $audit);
+    $jwtService = new \Nexus\Panel\PanelJwtService();
+
+    return new \Nexus\Panel\Files\FileManagerController($auth, $fm, $sftp, $contextMgr, $jwtService, $csrf, $session);
+};
+
+$router->get('/api/v1/panel/files', function (Request $req) use ($getFileManagerController) {
+    return $getFileManagerController()->listFiles($req);
+}, [], 'api.panel.files.index');
+
+$router->get('/api/v1/panel/files/read', function (Request $req) use ($getFileManagerController) {
+    return $getFileManagerController()->readFile($req);
+}, [], 'api.panel.files.read');
+
+$router->post('/api/v1/panel/files/write', function (Request $req) use ($getFileManagerController) {
+    return $getFileManagerController()->writeFile($req);
+}, [], 'api.panel.files.write');
+
+$router->post('/api/v1/panel/files/rename', function (Request $req) use ($getFileManagerController) {
+    return $getFileManagerController()->renamePath($req);
+}, [], 'api.panel.files.rename');
+
+$router->post('/api/v1/panel/files/chmod', function (Request $req) use ($getFileManagerController) {
+    return $getFileManagerController()->chmodPath($req);
+}, [], 'api.panel.files.chmod');
+
+$router->get('/api/v1/panel/files/trash', function (Request $req) use ($getFileManagerController) {
+    return $getFileManagerController()->listTrash($req);
+}, [], 'api.panel.files.trash.index');
+
+$router->post('/api/v1/panel/files/trash', function (Request $req) use ($getFileManagerController) {
+    return $getFileManagerController()->moveToTrash($req);
+}, [], 'api.panel.files.trash.move');
+
+$router->post('/api/v1/panel/files/trash/restore', function (Request $req) use ($getFileManagerController) {
+    return $getFileManagerController()->restoreTrash($req);
+}, [], 'api.panel.files.trash.restore');
+
+$router->post('/api/v1/panel/files/trash/empty', function (Request $req) use ($getFileManagerController) {
+    return $getFileManagerController()->emptyTrash($req);
+}, [], 'api.panel.files.trash.empty');
+
+$router->get('/api/v1/panel/files/disk-usage', function (Request $req) use ($getFileManagerController) {
+    return $getFileManagerController()->diskUsage($req);
+}, [], 'api.panel.files.disk_usage');
+
+$router->get('/api/v1/panel/sftp', function (Request $req) use ($getFileManagerController) {
+    return $getFileManagerController()->listSftp($req);
+}, [], 'api.panel.sftp.index');
+
+$router->post('/api/v1/panel/sftp', function (Request $req) use ($getFileManagerController) {
+    return $getFileManagerController()->createSftp($req);
+}, [], 'api.panel.sftp.create');
+
+$router->patch('/api/v1/panel/sftp/{id}', function (Request $req, string $id) use ($getFileManagerController) {
+    return $getFileManagerController()->updateSftpStatus($req, $id);
+}, [], 'api.panel.sftp.status');
+
+$router->post('/api/v1/panel/sftp/{id}/rotate', function (Request $req, string $id) use ($getFileManagerController) {
+    return $getFileManagerController()->rotateSftp($req, $id);
+}, [], 'api.panel.sftp.rotate');
+
+$router->delete('/api/v1/panel/sftp/{id}', function (Request $req, string $id) use ($getFileManagerController) {
+    return $getFileManagerController()->deleteSftp($req, $id);
+}, [], 'api.panel.sftp.delete');

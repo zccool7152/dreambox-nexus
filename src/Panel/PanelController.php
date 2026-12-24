@@ -50,6 +50,7 @@ class PanelController
     private ?DevTools\StagingService $stagingSvc;
     private ?DevTools\CronService $cronSvc;
     private ?Databases\DatabaseManager $dbManager;
+    private ?Files\SftpAccountService $sftpSvc;
 
     /**
      * @param array<string, mixed> $panelConfig
@@ -79,7 +80,8 @@ class PanelController
         ?DevTools\GitDeployService $gitDeploySvc = null,
         ?DevTools\StagingService $stagingSvc = null,
         ?DevTools\CronService $cronSvc = null,
-        ?Databases\DatabaseManager $dbManager = null
+        ?Databases\DatabaseManager $dbManager = null,
+        ?Files\SftpAccountService $sftpSvc = null
     ) {
         $this->auth = $auth;
         $this->roleMgr = $roleMgr;
@@ -106,6 +108,7 @@ class PanelController
         $this->stagingSvc = $stagingSvc;
         $this->cronSvc = $cronSvc;
         $this->dbManager = $dbManager;
+        $this->sftpSvc = $sftpSvc;
     }
 
     /**
@@ -159,6 +162,7 @@ class PanelController
         $cronJobs = $this->cronSvc !== null ? $this->cronSvc->listAll($onlyTenant) : [];
         $databases = $this->dbManager !== null ? $this->dbManager->listAll($onlyTenant) : [];
         $dbEngines = Databases\DatabaseManager::detectEngines();
+        $sftpAccounts = $this->sftpSvc !== null ? $this->sftpSvc->listAll($onlyTenant) : [];
 
         $view = $this->view ?? new View(dirname(__DIR__, 2) . '/resources/views');
         $html = $view->render('panel.index', [
@@ -190,6 +194,7 @@ class PanelController
             'cronJobs' => $cronJobs,
             'databases' => $databases,
             'dbEngines' => $dbEngines,
+            'sftpAccounts' => $sftpAccounts,
             'wsActive' => '/panel',
         ]);
 
@@ -223,6 +228,7 @@ class PanelController
             ['id' => 'sec_cloudflare', 'type' => 'section', 'title' => 'Cloudflare Edge & DNS', 'subtitle' => 'Tunnels, idempotent DNS sync, dry-run diff & DDNS', 'action' => 'section:cloudflare'],
             ['id' => 'sec_apps', 'type' => 'section', 'title' => 'Rootless Apps & Multi-PHP', 'subtitle' => 'systemd --user, rootless Podman, Node/Python & INI editor', 'action' => 'section:apps'],
             ['id' => 'sec_databases', 'type' => 'section', 'title' => 'Databases (MySQL & Postgres)', 'subtitle' => 'Tenant-prefixed DBs, allowlists, 0600 dumps & restores', 'action' => 'section:databases'],
+            ['id' => 'sec_files', 'type' => 'section', 'title' => 'File Manager & SFTP', 'subtitle' => 'realpath()-jailed files, Trash, Disk Usage & chrooted SFTP', 'action' => 'section:files'],
             ['id' => 'sec_secrets', 'type' => 'section', 'title' => 'Secrets Vault', 'subtitle' => 'Scoped Bearer tokens encrypted with AES-256-GCM', 'action' => 'section:secrets'],
             ['id' => 'sec_audit', 'type' => 'section', 'title' => 'Audit Ledger', 'subtitle' => 'Immutable hash-chained operational audit trail', 'action' => 'section:audit'],
             ['id' => 'sec_contexts', 'type' => 'section', 'title' => 'Contexts & Access', 'subtitle' => 'Switch active admin / operator / user scope', 'action' => 'section:contexts'],
@@ -294,6 +300,17 @@ class PanelController
                     'title' => (string)($entry['action'] ?? ''),
                     'subtitle' => (string)($entry['target'] ?? '') . ' · ' . (string)($entry['actor'] ?? ''),
                     'action' => 'section:audit',
+                ];
+            }
+        }
+        if ($this->sftpSvc !== null) {
+            foreach ($this->sftpSvc->listAll($onlyTenant) as $acct) {
+                $candidates[] = [
+                    'id' => 'sftp_' . (string)($acct['id'] ?? ''),
+                    'type' => 'sftp',
+                    'title' => (string)($acct['username'] ?? ''),
+                    'subtitle' => strtoupper((string)($acct['auth_mode'] ?? 'ssh_key')) . ' · ' . (string)($acct['tenant_slug'] ?? ''),
+                    'action' => 'section:files',
                 ];
             }
         }
