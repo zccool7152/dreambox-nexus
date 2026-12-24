@@ -2085,7 +2085,7 @@ $router->get('/api/v1/account/activity/heatmap', function (Request $req) use ($g
     return $getHeatmapController()->accountHeatmap($req);
 }, [], 'api.account.activity.heatmap');
 
-// ── DBPanel Tier 0 Baseline API (DBPANEL-7) ──────────────────────────────────
+// ── DBPanel Tier 0 Baseline & Auth/Context API (DBPANEL-7, DBPANEL-9) ────────
 $getPanelController = function () use ($app): \Nexus\Panel\PanelController {
     /** @var Database $db */
     $db = $app->getContainer()->make(Database::class);
@@ -2093,6 +2093,7 @@ $getPanelController = function () use ($app): \Nexus\Panel\PanelController {
     $hasher = new \Nexus\Crypto\Hasher();
     $auth = new \Nexus\Auth\Auth($session, $hasher, $db);
     $roleMgr = new \Nexus\Auth\Rbac\RoleManager($db);
+    $csrf = new \Nexus\Security\Csrf();
 
     $basePath = $app->getBasePath();
     $panelConfigFile = $basePath . '/config/panel.php';
@@ -2105,10 +2106,56 @@ $getPanelController = function () use ($app): \Nexus\Panel\PanelController {
         is_array($panelConfig['database'] ?? null) ? $panelConfig['database'] : null
     );
     $checker = new \Nexus\Panel\PanelEnvironmentChecker($basePath, $panelDb, $panelConfig);
+    $audit = new \Nexus\Panel\AuditLedger($panelDb);
+    $vault = new \Nexus\Panel\SecretsVault($panelDb, null, $audit);
+    $contextMgr = new \Nexus\Panel\ContextManager($panelDb, $audit);
+    $jwtService = new \Nexus\Panel\PanelJwtService();
+    $mfa = new \Nexus\Auth\Mfa();
 
-    return new \Nexus\Panel\PanelController($auth, $roleMgr, $panelDb, $checker, $panelConfig);
+    return new \Nexus\Panel\PanelController(
+        $auth,
+        $roleMgr,
+        $panelDb,
+        $checker,
+        $panelConfig,
+        $csrf,
+        $session,
+        $contextMgr,
+        $jwtService,
+        $audit,
+        $vault,
+        $mfa
+    );
 };
 
 $router->get('/api/v1/panel/health', function (Request $req) use ($getPanelController) {
     return $getPanelController()->health($req);
 }, [], 'api.panel.health');
+
+$router->post('/api/v1/panel/auth/jwt', function (Request $req) use ($getPanelController) {
+    return $getPanelController()->issueJwt($req);
+}, [], 'api.panel.auth.jwt');
+
+$router->get('/api/v1/panel/contexts', function (Request $req) use ($getPanelController) {
+    return $getPanelController()->listContexts($req);
+}, [], 'api.panel.contexts.index');
+
+$router->post('/api/v1/panel/contexts/switch', function (Request $req) use ($getPanelController) {
+    return $getPanelController()->switchContext($req);
+}, [], 'api.panel.contexts.switch');
+
+$router->post('/api/v1/panel/contexts/grant', function (Request $req) use ($getPanelController) {
+    return $getPanelController()->grantContext($req);
+}, [], 'api.panel.contexts.grant');
+
+$router->get('/api/v1/panel/audit', function (Request $req) use ($getPanelController) {
+    return $getPanelController()->listAudit($req);
+}, [], 'api.panel.audit.index');
+
+$router->get('/api/v1/panel/secrets', function (Request $req) use ($getPanelController) {
+    return $getPanelController()->listSecrets($req);
+}, [], 'api.panel.secrets.index');
+
+$router->post('/api/v1/panel/secrets', function (Request $req) use ($getPanelController) {
+    return $getPanelController()->storeSecret($req);
+}, [], 'api.panel.secrets.store');

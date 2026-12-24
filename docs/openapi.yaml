@@ -74,6 +74,169 @@ components:
           type: string
           example: The requested resource could not be processed.
 
+    PanelContext:
+      type: object
+      required:
+        - id
+        - user_id
+        - tenant_id
+        - context_role
+        - tier_max
+        - can_access_admin_broker
+      properties:
+        id:
+          type: string
+          example: pctx_implicit_admin_global
+        user_id:
+          type: string
+          example: usr_admin_tim
+        tenant_id:
+          type: string
+          example: global
+        context_role:
+          type: string
+          enum: [admin, operator, user]
+          example: admin
+        tier_max:
+          type: integer
+          enum: [0, 1, 2]
+          example: 2
+        can_access_admin_broker:
+          type: boolean
+          example: true
+        granted_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    PanelAuditEntry:
+      type: object
+      required:
+        - id
+        - seq
+        - timestamp
+        - actor
+        - action
+        - target
+        - diff_hash
+        - syntax_check
+        - exit_code
+        - trace_id
+        - tier
+        - prev_hash
+        - entry_hash
+      properties:
+        id:
+          type: string
+          example: pal_0123456789abcdef0123
+        seq:
+          type: integer
+          example: 1
+        timestamp:
+          type: string
+          format: date-time
+        actor:
+          type: string
+          example: usr_admin_tim
+        action:
+          type: string
+          example: context.switch
+        target:
+          type: string
+          example: context:admin:global
+        diff_hash:
+          type: string
+          minLength: 64
+          maxLength: 64
+        syntax_check:
+          type: string
+          enum: [n/a, pass, fail]
+        exit_code:
+          type: integer
+          example: 0
+        trace_id:
+          type: string
+        tier:
+          type: integer
+          enum: [0, 1, 2]
+        prev_hash:
+          type: string
+          minLength: 64
+          maxLength: 64
+        entry_hash:
+          type: string
+          minLength: 64
+          maxLength: 64
+
+    PanelSecretPublic:
+      type: object
+      required:
+        - id
+        - tenant_id
+        - provider
+        - name
+        - scope
+        - key_version
+        - has_value
+        - is_revoked
+      properties:
+        id:
+          type: string
+          example: psec_0123456789abcdef0123
+        tenant_id:
+          type: string
+          example: global
+        provider:
+          type: string
+          enum: [cloudflare, proxmox, s3, b2, git, smtp, custom]
+        name:
+          type: string
+          example: dns_zone_token
+        scope:
+          type: string
+          example: zone:dns:edit
+        kind:
+          type: string
+          example: scoped_bearer_token
+        ip_conditions:
+          type: array
+          items:
+            type: string
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+        key_version:
+          type: integer
+          example: 1
+        has_value:
+          type: boolean
+        is_revoked:
+          type: boolean
+
+    PanelJwtResponse:
+      type: object
+      required:
+        - token
+        - token_type
+        - expires_in
+        - expires_at
+        - context
+      properties:
+        token:
+          type: string
+        token_type:
+          type: string
+          example: Bearer
+        expires_in:
+          type: integer
+          example: 900
+        expires_at:
+          type: string
+          format: date-time
+        context:
+          $ref: '#/components/schemas/PanelContext'
+
     ContributionHeatmapDay:
       type: object
       required:
@@ -11924,6 +12087,782 @@ paths:
                 $ref: '#/components/schemas/StandardErrorResponse'
         '422':
           description: Invalid query parameter.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+
+  /api/v1/panel/health:
+    get:
+      tags:
+        - DBPanel
+      summary: DBPanel Tier 0 Health & Privilege Readiness Check
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+      responses:
+        '200':
+          description: DBPanel Tier 0 health checks passed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '403':
+          description: Forbidden (panel.view permission required).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/panel/auth/jwt:
+    post:
+      tags:
+        - DBPanel
+        - Auth
+      summary: Issue Scoped DBPanel HS256 Bearer JWT
+      description: Requires authenticated session (+ X-CSRF-Token) or Bearer token. Enforces RFC 6238 TOTP code when MFA is enabled on the account.
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                context_role:
+                  type: string
+                  enum: [admin, operator, user]
+                tenant_id:
+                  type: string
+                totp_code:
+                  type: string
+                  pattern: '^\d{6}$'
+                ttl_seconds:
+                  type: integer
+                  minimum: 60
+                  maximum: 3600
+                  default: 900
+      responses:
+        '200':
+          description: Scoped JWT issued.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/StandardSuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/PanelJwtResponse'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '403':
+          description: MFA verification failed or requested context denied.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '422':
+          description: Validation error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/panel/contexts:
+    get:
+      tags:
+        - DBPanel
+      summary: List Available & Active DBPanel Contexts
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Contexts retrieved.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/StandardSuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          active_context:
+                            $ref: '#/components/schemas/PanelContext'
+                          available_contexts:
+                            type: array
+                            items:
+                              $ref: '#/components/schemas/PanelContext'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/panel/contexts/switch:
+    post:
+      tags:
+        - DBPanel
+      summary: Switch Unified DBPanel Context (admin / operator / user)
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - context_role
+                - tenant_id
+              properties:
+                context_role:
+                  type: string
+                  enum: [admin, operator, user]
+                tenant_id:
+                  type: string
+      responses:
+        '200':
+          description: Context switched.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/StandardSuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          active_context:
+                            $ref: '#/components/schemas/PanelContext'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '403':
+          description: Context switch denied and audited.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '422':
+          description: Validation error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/panel/contexts/grant:
+    post:
+      tags:
+        - DBPanel
+      summary: Grant DBPanel Context Role to User (Admin Only)
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - user_id
+                - tenant_id
+                - context_role
+              properties:
+                user_id:
+                  type: string
+                tenant_id:
+                  type: string
+                context_role:
+                  type: string
+                  enum: [admin, operator, user]
+      responses:
+        '201':
+          description: Context granted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '403':
+          description: Admin context required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '422':
+          description: Validation error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/panel/audit:
+    get:
+      tags:
+        - DBPanel
+      summary: List Immutable DBPanel Audit Ledger Entries & Chain Status
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+      parameters:
+        - in: query
+          name: actor
+          schema:
+            type: string
+        - in: query
+          name: action
+          schema:
+            type: string
+        - in: query
+          name: target
+          schema:
+            type: string
+        - in: query
+          name: syntax_check
+          schema:
+            type: string
+            enum: [n/a, pass, fail]
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 100
+      responses:
+        '200':
+          description: Audit entries and hash-chain verification retrieved.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/StandardSuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          entries:
+                            type: array
+                            items:
+                              $ref: '#/components/schemas/PanelAuditEntry'
+                          chain:
+                            type: object
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '403':
+          description: Forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/panel/secrets:
+    get:
+      tags:
+        - DBPanel
+      summary: List Encrypted Secret Metadata (Never Returns Raw Tokens)
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+      parameters:
+        - in: query
+          name: tenant_id
+          schema:
+            type: string
+        - in: query
+          name: provider
+          schema:
+            type: string
+            enum: [cloudflare, proxmox, s3, b2, git, smtp, custom]
+      responses:
+        '200':
+          description: Public secret metadata retrieved.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/StandardSuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          secrets:
+                            type: array
+                            items:
+                              $ref: '#/components/schemas/PanelSecretPublic'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '403':
+          description: Cross-tenant access denied.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+    post:
+      tags:
+        - DBPanel
+      summary: Store Scoped Secret in Encrypted Secrets Vault
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - provider
+                - name
+                - value
+              properties:
+                tenant_id:
+                  type: string
+                  default: global
+                provider:
+                  type: string
+                  enum: [cloudflare, proxmox, s3, b2, git, smtp, custom]
+                name:
+                  type: string
+                scope:
+                  type: string
+                value:
+                  type: string
+                ip_conditions:
+                  type: array
+                  items:
+                    type: string
+                expires_at:
+                  type: string
+                  format: date-time
+      responses:
+        '201':
+          description: Scoped secret encrypted and stored.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/StandardSuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          secret:
+                            $ref: '#/components/schemas/PanelSecretPublic'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '403':
+          description: Cross-tenant access denied.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '422':
+          description: Validation error (including Global API Key rejection).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/panel/tenants:
+    post:
+      tags:
+        - DBPanel
+      summary: Provision Multi-Tenant OS Account via Tier 2 Broker (Sprint 2)
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      responses:
+        '201':
+          description: Tenant provisioned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '403':
+          description: Admin context required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '422':
+          description: Validation error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/panel/tenants/{id}/quota:
+    patch:
+      tags:
+        - DBPanel
+      summary: Update Tenant Disk & Inode Quota via Tier 2 Broker (Sprint 2)
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Quota updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '403':
+          description: Admin context required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '404':
+          description: Tenant not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '422':
+          description: Validation error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/panel/telemetry:
+    get:
+      tags:
+        - DBPanel
+      summary: Tier 0 Scoped Host & Tenant Telemetry Snapshot (Sprint 5)
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Telemetry snapshot retrieved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '403':
+          description: Forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/edge/cloudflare/tunnels:
+    post:
+      tags:
+        - DBPanel
+        - Cloudflare Edge
+      summary: Provision Cloudflare Tunnel & Return Runner Token (Sprint 3)
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      responses:
+        '201':
+          description: Tunnel provisioned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '403':
+          description: Forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '422':
+          description: Validation error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/edge/cloudflare/tunnels/{id}/routes:
+    put:
+      tags:
+        - DBPanel
+        - Cloudflare Edge
+      summary: Update Cloudflare Tunnel Ingress Hostname Mappings (Sprint 3)
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Tunnel routes updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '403':
+          description: Forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '404':
+          description: Tunnel not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '422':
+          description: Validation error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/edge/cloudflare/dns/sync:
+    post:
+      tags:
+        - DBPanel
+        - Cloudflare Edge
+      summary: Idempotent Cloudflare DNS Reconciliation with Dry-Run Diffing (Sprint 3)
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      responses:
+        '200':
+          description: DNS dry-run diff computed or reconciliation applied.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '403':
+          description: Forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '422':
+          description: Validation error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+
+  /api/v1/edge/cloudflare/pools/scale:
+    post:
+      tags:
+        - DBPanel
+        - Cloudflare Edge
+      summary: Add or Drain Scaled Container Replicas in Cloudflare LB Pools (Sprint 4)
+      security:
+        - BearerAuth: []
+        - SessionCookie: []
+          CsrfToken: []
+      responses:
+        '200':
+          description: Pool scaling operation applied.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardSuccessResponse'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '403':
+          description: Forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '422':
+          description: Validation error.
           content:
             application/json:
               schema:
