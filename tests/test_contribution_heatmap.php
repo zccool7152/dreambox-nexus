@@ -357,6 +357,28 @@ try {
     $okAcctRes = $authController->accountHeatmap(new Request('GET', '/api/v1/account/activity/heatmap', [], ['source' => 'all']));
     $assert('Authenticated account heatmap returns 200', $okAcctRes->getStatusCode() === 200);
 
+    echo "6. Testing honeycomb SVG hexagon markup, JS renderer, and ocean-blue/cyan CSS tokens\n";
+    $partialSrc = file_get_contents($baseDir . '/resources/views/partials/contribution_heatmap.php') ?: '';
+    $jsSrc = file_get_contents($baseDir . '/js/nexus-heatmap.js') ?: '';
+    $cssSrc = file_get_contents($baseDir . '/css/theme.css') ?: '';
+
+    $assert('Partial renders hexagonal SVG legend markup for levels 0..4',
+        str_contains($partialSrc, 'nx-hm-hex-svg')
+        && str_contains($partialSrc, 'nx-hm-hex-poly')
+        && str_contains($partialSrc, '$hmLvl = 0; $hmLvl <= 4')
+    );
+    $assert('JS creates SVG hexagon polygons via createElementNS without innerHTML',
+        str_contains($jsSrc, "document.createElementNS(SVG_NS, 'polygon')")
+        && str_contains($jsSrc, "cell.setAttribute('data-stagger', '1')")
+        && !preg_match('/\.innerHTML\s*=/', $jsSrc)
+    );
+    $assert('CSS defines ocean-blue/cyan heatmap tokens for light and dark themes plus stagger rule',
+        str_contains($cssSrc, '--nx-hm-l3: #0369a1;')
+        && str_contains($cssSrc, '--nx-hm-l4: #1d4ed8;')
+        && str_contains($cssSrc, '--nx-hm-l3: #38bdf8;')
+        && str_contains($cssSrc, '.nx-hm-cell[data-stagger="1"]')
+    );
+
 } finally {
     $rmTree($tmpRoot);
 }

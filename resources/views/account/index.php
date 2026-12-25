@@ -1,5 +1,6 @@
 <?php
 $appBase = $appBase ?? \Nexus\Core\Request::getAppBase();
+$acctThemeVer = is_file(dirname(__DIR__, 3) . '/css/theme.css') ? (int)filemtime(dirname(__DIR__, 3) . '/css/theme.css') : time();
 $displayName = ($user['display_preference'] === 'username' && !empty($user['username'])) ? $user['username'] : $user['name'];
 
 // Compute initials
@@ -22,7 +23,7 @@ if ($initials === '') $initials = 'U';
     <link rel="icon" type="image/png" sizes="16x16" href="<?= htmlspecialchars($appBase) ?>/brand/favicon-16x16.png">
     <link rel="apple-touch-icon" sizes="180x180" href="<?= htmlspecialchars($appBase) ?>/brand/apple-touch-icon.png">
     <link rel="manifest" href="<?= htmlspecialchars($appBase) ?>/brand/site.webmanifest">
-    <link rel="stylesheet" href="<?= htmlspecialchars($appBase) ?>/css/theme.css">
+    <link rel="stylesheet" href="<?= htmlspecialchars($appBase, ENT_QUOTES, 'UTF-8') ?>/css/theme.css?v=<?= $acctThemeVer ?>">
 </head>
 <body>
 

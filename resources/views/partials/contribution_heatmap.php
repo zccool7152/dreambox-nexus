@@ -97,11 +97,13 @@ $hmParamsJson = json_encode($hmResolvedParams, JSON_UNESCAPED_SLASHES) ?: '{}';
         <div class="nx-hm-legend" aria-label="Contribution intensity legend">
             <span>Less</span>
             <span class="nx-hm-legend-cells" aria-hidden="true">
-                <span class="nx-hm-legend-box" data-level="0"></span>
-                <span class="nx-hm-legend-box" data-level="1"></span>
-                <span class="nx-hm-legend-box" data-level="2"></span>
-                <span class="nx-hm-legend-box" data-level="3"></span>
-                <span class="nx-hm-legend-box" data-level="4"></span>
+                <?php for ($hmLvl = 0; $hmLvl <= 4; $hmLvl++): ?>
+                    <span class="nx-hm-legend-box" data-level="<?= $hmLvl ?>">
+                        <svg class="nx-hm-hex-svg" viewBox="0 0 12 14" focusable="false" aria-hidden="true">
+                            <polygon class="nx-hm-hex-poly" points="6,0.7 11.45,3.85 11.45,10.15 6,13.3 0.55,10.15 0.55,3.85"/>
+                        </svg>
+                    </span>
+                <?php endfor; ?>
             </span>
             <span>More</span>
         </div>

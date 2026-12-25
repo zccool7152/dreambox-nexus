@@ -6,7 +6,24 @@
     'use strict';
 
     var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    var SVG_NS = 'http://www.w3.org/2000/svg';
+    var HEX_VIEWBOX = '0 0 12 14';
+    var HEX_POINTS = '6,0.7 11.45,3.85 11.45,10.15 6,13.3 0.55,10.15 0.55,3.85';
+    var COL_PITCH = 14; // matches --nx-hex-step-x in css/theme.css
     var instances = new Map();
+
+    function createHexSvg() {
+        var svg = document.createElementNS(SVG_NS, 'svg');
+        svg.setAttribute('class', 'nx-hm-hex-svg');
+        svg.setAttribute('viewBox', HEX_VIEWBOX);
+        svg.setAttribute('focusable', 'false');
+        svg.setAttribute('aria-hidden', 'true');
+        var poly = document.createElementNS(SVG_NS, 'polygon');
+        poly.setAttribute('class', 'nx-hm-hex-poly');
+        poly.setAttribute('points', HEX_POINTS);
+        svg.appendChild(poly);
+        return svg;
+    }
 
     function parseJsonSafe(raw, fallback) {
         if (!raw) return fallback;
@@ -144,7 +161,7 @@
                 totalEl.textContent = summaryText;
             }
 
-            // Month headers aligned to Sunday-start week columns (14px = 11px cell + 3px gap)
+            // Month headers aligned to Sunday-start week columns (COL_PITCH matches --nx-hex-step-x)
             clearEl(monthsEl);
             if (monthsEl) {
                 var lastMonth = -1;
@@ -159,7 +176,7 @@
                         var lbl = document.createElement('span');
                         lbl.className = 'nx-hm-month-lbl';
                         lbl.textContent = MONTHS[monthIdx] || '';
-                        lbl.style.left = (col * 14) + 'px';
+                        lbl.style.left = (col * COL_PITCH) + 'px';
                         monthsEl.appendChild(lbl);
                         lastMonth = monthIdx;
                         lastCol = col;
@@ -167,17 +184,23 @@
                 });
             }
 
-            // Grid cells
+            // Honeycomb hexagon grid cells
             clearEl(gridEl);
             if (gridEl) {
                 var frag = document.createDocumentFragment();
                 var publicOnly = Boolean(data.public_only);
-                data.days.forEach(function (day) {
+                data.days.forEach(function (day, idx) {
+                    var row = idx % 7;
                     var cell = document.createElement('button');
                     cell.type = 'button';
                     cell.className = 'nx-hm-cell';
+                    cell.setAttribute('data-row', String(row));
+                    if ((row % 2) === 1) {
+                        cell.setAttribute('data-stagger', '1');
+                    }
                     cell.setAttribute('data-level', String(Math.max(0, Math.min(4, Number(day.level || 0)))));
                     cell.setAttribute('aria-label', Number(day.count || 0) + ' contributions on ' + formatUtcDate(day.date));
+                    cell.appendChild(createHexSvg());
                     cell.addEventListener('mouseenter', function () { showTooltip(cell, day, publicOnly); });
                     cell.addEventListener('focus', function () { showTooltip(cell, day, publicOnly); });
                     cell.addEventListener('mouseleave', hideTooltip);
