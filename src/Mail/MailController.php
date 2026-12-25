@@ -1515,7 +1515,7 @@ class MailController
                 (string)$account['incoming_encryption'],
                 (string)$account['incoming_username'],
                 (string)$account['incoming_password'],
-                4.0,
+                15.0,
                 $allowSelfSigned,
                 $incomingPinnedIp
             );
@@ -1526,36 +1526,40 @@ class MailController
 
             $client->connect();
             $client->selectMailbox('INBOX');
-            $unseenIds = $client->search('UNSEEN');
+            $allIds = $client->search('ALL');
+            $windowIds = array_slice($allIds, -100);
 
-            $needsExtUpgrade = false;
-            foreach ($this->mailRepo->getMessages((string)$user['id'], 'inbox', '') as $existingMsg) {
-                if (!empty($existingMsg['is_external']) && (string)($existingMsg['account_id'] ?? '') === $id && (int)($existingMsg['ext_v'] ?? 0) < 4) {
-                    $needsExtUpgrade = true;
-                    break;
+            $existingById = [];
+            foreach ($this->mailRepo->getAllUserMessages((string)$user['id']) as $em) {
+                if (!empty($em['id'])) {
+                    $existingById[(string)$em['id']] = $em;
                 }
             }
 
-            if (empty($unseenIds)) {
-                $allIds = $client->search('ALL');
-                $unseenIds = array_slice($allIds, -15);
-            } elseif ($needsExtUpgrade) {
-                $allIds = $client->search('ALL');
-                $recentAll = array_slice($allIds, -25);
-                $recentUnseen = array_slice($unseenIds, -15);
-                $unseenIds = array_values(array_unique(array_merge($recentAll, $recentUnseen)));
-            } else {
-                $unseenIds = array_slice($unseenIds, -15);
-            }
-            rsort($unseenIds, SORT_NUMERIC);
-            foreach ($unseenIds as $num) {
+            $metaMap = !empty($windowIds) ? $client->fetchMessageMetadataBatch($windowIds) : [];
+            rsort($windowIds, SORT_NUMERIC);
+            $maxNewPerSync = 40;
+
+            foreach ($windowIds as $num) {
+                if ($syncedCount >= $maxNewPerSync) {
+                    break;
+                }
                 if (microtime(true) - $syncStart > 50.0 && $syncedCount > 0) {
                     break;
+                }
+                $meta = $metaMap[$num] ?? ['is_seen' => false, 'is_flagged' => false, 'message_id' => ''];
+                if ($meta['message_id'] !== '') {
+                    $preId = 'msg_ext_' . md5($id . '|' . $meta['message_id']);
+                    if (isset($existingById[$preId]) && (int)($existingById[$preId]['ext_v'] ?? 0) >= 4) {
+                        continue;
+                    }
                 }
                 $msg = $client->fetchMessage($num);
                 if ($msg === null) {
                     continue;
                 }
+                $msg['is_seen'] = !empty($meta['is_seen']);
+                $msg['is_flagged'] = !empty($meta['is_flagged']);
                 $fetchedCount++;
                 if ($this->ingestExternalMessage($user, $mailbox, $account, $msg)) {
                     $syncedCount++;
@@ -1731,8 +1735,8 @@ class MailController
         }, $rawAttachments);
 
         $folder = $existing['folder'] ?? $legacyRecord['folder'] ?? ($scan['status'] === 'infected' ? 'trash' : 'inbox');
-        $isRead = $existing['is_read'] ?? $legacyRecord['is_read'] ?? false;
-        $isStarred = $existing['is_starred'] ?? $legacyRecord['is_starred'] ?? false;
+        $isRead = $existing['is_read'] ?? $legacyRecord['is_read'] ?? !empty($msg['is_seen']);
+        $isStarred = $existing['is_starred'] ?? $legacyRecord['is_starred'] ?? !empty($msg['is_flagged']);
         $tags = (array)($existing['tags'] ?? []);
         $archivedAt = $existing['archived_at'] ?? null;
 

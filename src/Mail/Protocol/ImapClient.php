@@ -223,6 +223,10 @@ class ImapClient
                 while ($bytesRemaining > 0 && is_resource($this->socket) && !feof($this->socket)) {
                     $chunk = fread($this->socket, min(8192, $bytesRemaining));
                     if ($chunk === false || $chunk === '') {
+                        $meta = stream_get_meta_data($this->socket);
+                        if (!empty($meta['timed_out'])) {
+                            throw new RuntimeException('IMAP socket timed out while reading message body.');
+                        }
                         break;
                     }
                     $rawMime .= $chunk;
@@ -241,6 +245,129 @@ class ImapClient
         }
 
         return $this->parseMimeMessage($rawMime, $msgNum);
+    }
+
+    /**
+     * Fetch FLAGS and Message-ID headers for a batch of sequence numbers without downloading bodies.
+     *
+     * @param list<int> $seqNums
+     * @return array<int, array{is_seen: bool, is_flagged: bool, message_id: string}>
+     */
+    public function fetchMessageMetadataBatch(array $seqNums): array
+    {
+        $clean = [];
+        foreach ($seqNums as $n) {
+            $i = (int)$n;
+            if ($i > 0) {
+                $clean[$i] = $i;
+            }
+        }
+        if ($clean === []) {
+            return [];
+        }
+        ksort($clean, SORT_NUMERIC);
+
+        $this->ensureConnected();
+        $result = [];
+        $maxHeaderLiteralBytes = 131072; // 128 KiB safety cap
+
+        foreach (array_chunk(array_values($clean), 50) as $chunk) {
+            $tag = $this->nextTag();
+            $seqSet = implode(',', $chunk);
+            $this->sendLine("{$tag} FETCH {$seqSet} (FLAGS BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])");
+
+            $currentSeq = 0;
+            $currentFlags = '';
+            $currentHeaders = '';
+
+            while (is_resource($this->socket) && !feof($this->socket)) {
+                $line = fgets($this->socket, 4096);
+                if ($line === false) {
+                    $meta = is_resource($this->socket) ? stream_get_meta_data($this->socket) : [];
+                    if (!empty($meta['timed_out'])) {
+                        throw new RuntimeException('IMAP socket timed out while fetching metadata batch.');
+                    }
+                    break;
+                }
+
+                if (str_starts_with($line, $tag . ' ')) {
+                    if ($currentSeq > 0) {
+                        $flags = self::parseFlagsString($currentFlags);
+                        $result[$currentSeq] = [
+                            'is_seen' => $flags['is_seen'],
+                            'is_flagged' => $flags['is_flagged'],
+                            'message_id' => self::extractMessageIdFromHeaderBlock($currentHeaders),
+                        ];
+                    }
+                    break;
+                }
+
+                if (preg_match('/^\*\s+(\d+)\s+FETCH\s*\((.*)$/i', $line, $m)) {
+                    if ($currentSeq > 0) {
+                        $flags = self::parseFlagsString($currentFlags);
+                        $result[$currentSeq] = [
+                            'is_seen' => $flags['is_seen'],
+                            'is_flagged' => $flags['is_flagged'],
+                            'message_id' => self::extractMessageIdFromHeaderBlock($currentHeaders),
+                        ];
+                    }
+                    $currentSeq = (int)$m[1];
+                    $currentFlags = '';
+                    $currentHeaders = '';
+                    if (preg_match('/FLAGS\s*\(([^)]*)\)/i', $m[2], $fm)) {
+                        $currentFlags = $fm[1];
+                    }
+                } elseif ($currentSeq > 0 && preg_match('/FLAGS\s*\(([^)]*)\)/i', $line, $fm)) {
+                    $currentFlags = $fm[1];
+                }
+
+                if ($currentSeq > 0 && preg_match('/\{(\d+)\}\r?\n?$/', $line, $lm)) {
+                    $bytesRemaining = (int)$lm[1];
+                    $headerBuf = '';
+                    while ($bytesRemaining > 0 && is_resource($this->socket) && !feof($this->socket)) {
+                        $chunkData = fread($this->socket, min(8192, $bytesRemaining));
+                        if ($chunkData === false || $chunkData === '') {
+                            $meta = stream_get_meta_data($this->socket);
+                            if (!empty($meta['timed_out'])) {
+                                throw new RuntimeException('IMAP socket timed out while reading header literal.');
+                            }
+                            break;
+                        }
+                        if (strlen($headerBuf) < $maxHeaderLiteralBytes) {
+                            $remainingCap = $maxHeaderLiteralBytes - strlen($headerBuf);
+                            $headerBuf .= substr($chunkData, 0, $remainingCap);
+                        }
+                        $bytesRemaining -= strlen($chunkData);
+                    }
+                    $currentHeaders .= $headerBuf;
+                }
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * Extract Message-ID value from a raw RFC 2822 header block (supports folded lines).
+     */
+    public static function extractMessageIdFromHeaderBlock(string $rawHeaders): string
+    {
+        $normalized = str_replace(["\r\n", "\r"], "\n", $rawHeaders);
+        $headers = self::parseHeaderBlock($normalized);
+        return trim((string)($headers['message-id'] ?? ''));
+    }
+
+    /**
+     * Parse an IMAP FLAGS(...) inner string into normalized boolean flags.
+     *
+     * @return array{is_seen: bool, is_flagged: bool}
+     */
+    public static function parseFlagsString(string $flags): array
+    {
+        return [
+            'is_seen' => (bool)preg_match('/\\\\Seen\b/i', $flags),
+            'is_flagged' => (bool)preg_match('/\\\\Flagged\b/i', $flags),
+        ];
     }
 
     /**
@@ -710,7 +837,14 @@ class ImapClient
             return '';
         }
         $line = fgets($this->socket, 4096);
-        return $line !== false ? $line : '';
+        if ($line === false) {
+            $meta = stream_get_meta_data($this->socket);
+            if (!empty($meta['timed_out'])) {
+                throw new RuntimeException('IMAP socket read timed out.');
+            }
+            return '';
+        }
+        return $line;
     }
 
     private function readUntilTagged(string $tag): array
