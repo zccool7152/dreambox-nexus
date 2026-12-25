@@ -10016,6 +10016,8 @@ html[data-ws-collapsed="1"] .nx-admin-shell {
 
 .nx-admin-main {
     min-width: 0;
+    position: relative;
+    z-index: 1;
 }
 
 .nx-admin-main > .container {
@@ -10027,6 +10029,7 @@ html[data-ws-collapsed="1"] .nx-admin-shell {
 .nx-ws-rail {
     position: sticky;
     top: 82px;
+    z-index: 60;
     max-height: calc(100vh - 102px);
     display: flex;
     flex-direction: column;
@@ -10440,6 +10443,7 @@ html[data-ws-collapsed="1"] .nx-ws-rail {
     max-height: none;
     height: fit-content;
     overflow: visible;
+    z-index: 80;
 }
 
 html[data-ws-collapsed="1"] .nx-ws-scroll {
