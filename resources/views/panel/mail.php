@@ -183,6 +183,47 @@ $wmLaunch = (string)($wm['launch_url'] ?? '/webmail/');
     <div class="dbp-card">
         <div class="dbp-card-head">
             <div>
+                <h2>Email Deliverability Check (Live MX / SPF / DKIM / DMARC)</h2>
+                <p class="dbp-muted dbp-small">Verify whether your domain's DNS records are configured properly so your emails land in Inboxes instead of Spam.</p>
+            </div>
+            <?= dbp_impact_badge('safe', 'Read-Only Check') ?>
+        </div>
+
+        <form id="dbpMailDnsVerifyForm" class="dbp-guided-form">
+            <div class="dbp-form-grid">
+                <?= dbp_field_open('Email Domain', 'dbpMailVerifyDomain', 'Email Domain', 'The domain part after @ in your email addresses (example: t1md.com).', true) ?>
+                <input type="text" id="dbpMailVerifyDomain" name="domain" data-dbp-sanitize="domain" placeholder="e.g. t1md.com" required class="dbp-input">
+                <?= dbp_field_close('Example: t1md.com (do not include @ or https://).') ?>
+
+                <?= dbp_field_open('DKIM Selector', 'dbpMailVerifySelector', 'DKIM Selector', 'Prefix used in your DKIM DNS record (<selector>._domainkey.domain). Default in DBPanel is dbpanel.') ?>
+                <input type="text" id="dbpMailVerifySelector" name="selector" value="dbpanel" placeholder="dbpanel" class="dbp-input dbp-mono">
+                <?= dbp_field_close('Default: dbpanel') ?>
+            </div>
+            <div class="dbp-form-actions">
+                <button type="submit" id="dbpMailVerifyBtn" class="dbp-btn-primary">Verify MX / SPF / DKIM / DMARC</button>
+            </div>
+        </form>
+
+        <div id="dbpMailVerifySummary" class="dbp-preflight-card" hidden></div>
+        <div id="dbpMailVerifyWrap" class="dbp-table-wrap dbp-divider-top" hidden>
+            <table id="dbpMailDnsVerifyTable" class="dbp-table">
+                <thead>
+                    <tr>
+                        <th>Record</th>
+                        <th>DNS Host</th>
+                        <th>Status</th>
+                        <th>Current Value</th>
+                        <th>Recommended Value</th>
+                    </tr>
+                </thead>
+                <tbody id="dbpMailVerifyBody"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="dbp-card">
+        <div class="dbp-card-head">
+            <div>
                 <h2>Automated SPF, DKIM &amp; DMARC (Cloudflare DNS Dry-Run)</h2>
                 <p class="dbp-muted dbp-small">Generates 2048-bit RSA DKIM keys stored in <code>SecretsVault</code> and builds deterministic MX/SPF/DKIM/DMARC diff plans.</p>
             </div>

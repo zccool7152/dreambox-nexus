@@ -3,7 +3,10 @@ declare(strict_types=1);
 
 use Nexus\View\View;
 
+require_once __DIR__ . '/partials/field_helpers.php';
+
 $bk = is_array($backupsOverview ?? null) ? $backupsOverview : [];
+$tenantsList = is_array($tenants ?? null) ? $tenants : [];
 $bkList = is_array($bk['backups'] ?? null) ? $bk['backups'] : [];
 $bkTargets = is_array($bk['targets'] ?? null) ? $bk['targets'] : [];
 $bkScheds = is_array($bk['schedules'] ?? null) ? $bk['schedules'] : [];
@@ -20,7 +23,7 @@ $defaultTenant = ($activeRole === 'user' && $activeTenant !== 'global') ? $activ
         </div>
 
         <form id="dbpBackupCreateForm" class="dbp-form-grid">
-            <input type="text" name="tenant_id" placeholder="Tenant slug (or 'system' for admin)" value="<?= View::escape($defaultTenant) ?>" required maxlength="32" class="dbp-input">
+            <?= dbp_account_select($tenantsList, $defaultTenant, 'tenant_id', '', true, true) ?>
             <select name="mode" class="dbp-select" aria-label="Backup mode">
                 <option value="incremental">Incremental (Deduped)</option>
                 <option value="full">Full Baseline</option>
@@ -42,7 +45,7 @@ $defaultTenant = ($activeRole === 'user' && $activeTenant !== 'global') ? $activ
         </form>
 
         <form id="dbpBackupScheduleForm" class="dbp-inline-form">
-            <input type="text" name="tenant_id" placeholder="Tenant slug" value="<?= View::escape($defaultTenant) ?>" required maxlength="32" class="dbp-input">
+            <?= dbp_account_select($tenantsList, $defaultTenant, 'tenant_id', '', true, true) ?>
             <select name="cadence" class="dbp-select" aria-label="Schedule cadence">
                 <option value="@daily">@daily</option>
                 <option value="@hourly">@hourly</option>
@@ -56,6 +59,35 @@ $defaultTenant = ($activeRole === 'user' && $activeTenant !== 'global') ? $activ
             <input type="number" name="retention_days" value="30" min="1" max="365" class="dbp-input" aria-label="Retention days">
             <button type="submit" class="dbp-btn-secondary">Save Schedule</button>
         </form>
+
+        <div class="dbp-table-wrap dbp-divider-top">
+            <table id="dbpBackupSchedulesTable" class="dbp-table">
+                <thead>
+                    <tr>
+                        <th>Account</th>
+                        <th>Cadence</th>
+                        <th>Mode</th>
+                        <th>Retention</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php if ($bkScheds === []): ?>
+                        <tr><td colspan="5" class="dbp-empty">No automated backup schedules configured yet.</td></tr>
+                    <?php else: ?>
+                        <?php foreach ($bkScheds as $bs): ?>
+                            <tr>
+                                <td class="dbp-mono"><strong><?= View::escape((string)($bs['tenant_id'] ?? '')) ?></strong></td>
+                                <td class="dbp-mono dbp-small"><?= View::escape((string)($bs['cadence'] ?? '@daily')) ?></td>
+                                <td><span class="dbp-pill pill-info"><?= View::escape(strtoupper((string)($bs['mode'] ?? 'incremental'))) ?></span></td>
+                                <td class="dbp-mono dbp-small"><?= (int)($bs['retention_days'] ?? 30) ?> days</td>
+                                <td><span class="dbp-pill pill-ok">ACTIVE</span></td>
+                            </tr>
+                        <?php endforeach; ?>
+                    <?php endif; ?>
+                </tbody>
+            </table>
+        </div>
     </div>
 
     <div class="dbp-card">

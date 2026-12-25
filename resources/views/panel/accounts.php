@@ -139,12 +139,64 @@ $tenantsList = is_array($tenants ?? null) ? $tenants : [];
                                 <td><span class="dbp-pill <?= $tStatus === 'active' ? 'pill-ok' : 'pill-warn' ?>"><?= View::escape(strtoupper($tStatus)) ?></span></td>
                                 <td class="dbp-actions-cell">
                                     <button type="button" class="dbp-btn-secondary dbp-btn-sm" data-dbp-acc-add-site="<?= View::escape($tSlug) ?>">+ Add Website</button>
+                                    <button type="button"
+                                            class="dbp-btn-secondary dbp-btn-sm"
+                                            data-dbp-acc-quota-id="<?= View::escape((string)($t['id'] ?? '')) ?>"
+                                            data-dbp-acc-quota-slug="<?= View::escape($tSlug) ?>"
+                                            data-dbp-acc-quota-mb="<?= $tQuota ?>"
+                                            data-dbp-acc-quota-inodes="<?= (int)($t['inode_hard'] ?? $t['inode_soft'] ?? 100000) ?>">Edit Quota</button>
                                 </td>
                             </tr>
                         <?php endforeach; ?>
                     <?php endif; ?>
                 </tbody>
             </table>
+        </div>
+    </div>
+
+    <!-- WHM Edit Customer Account Quota Modal -->
+    <div id="dbpEditQuotaModal" class="dbp-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="dbpQuotaModalTitle" hidden>
+        <div class="dbp-modal dbp-modal-form">
+            <div class="dbp-card-head">
+                <div>
+                    <h2 id="dbpQuotaModalTitle">Edit Disk &amp; File Quota</h2>
+                    <p class="dbp-muted dbp-small">Account: <strong id="dbpQuotaModalSlug" class="dbp-mono">—</strong></p>
+                </div>
+                <button type="button" id="dbpQuotaCloseBtn" class="dbp-btn-secondary dbp-btn-sm" aria-label="Close modal">×</button>
+            </div>
+            <form id="dbpEditQuotaForm" class="dbp-guided-form">
+                <input type="hidden" id="dbpQuotaTenantId" value="">
+                <div class="dbp-field">
+                    <div class="dbp-label-row">
+                        <label class="dbp-label" for="dbpQuotaPresetSel">Disk Space Limit</label>
+                    </div>
+                    <select id="dbpQuotaPresetSel" class="dbp-select">
+                        <option value="1024">Starter — 1 GB (1,024 MB)</option>
+                        <option value="5120">Standard — 5 GB (5,120 MB)</option>
+                        <option value="20480">Pro — 20 GB (20,480 MB)</option>
+                        <option value="51200">Enterprise — 50 GB (51,200 MB)</option>
+                        <option value="102400">Ultra — 100 GB (102,400 MB)</option>
+                        <option value="custom">Custom MB…</option>
+                    </select>
+                </div>
+                <div class="dbp-field">
+                    <div class="dbp-label-row">
+                        <label class="dbp-label" for="dbpQuotaHardMb">Hard Limit (MB)</label>
+                    </div>
+                    <input type="number" id="dbpQuotaHardMb" name="hard_mb" min="64" max="1048576" required class="dbp-input">
+                </div>
+                <div class="dbp-field">
+                    <div class="dbp-label-row">
+                        <label class="dbp-label" for="dbpQuotaInodes">Max File Count (Inodes)</label>
+                    </div>
+                    <input type="number" id="dbpQuotaInodes" name="hard_inodes" min="1000" max="10000000" required class="dbp-input">
+                </div>
+                <div id="dbpQuotaError" class="dbp-preflight-card is-error" hidden></div>
+                <div class="dbp-form-actions">
+                    <button type="button" id="dbpQuotaCancelBtn" class="dbp-btn-secondary">Cancel</button>
+                    <button type="submit" id="dbpQuotaSaveBtn" class="dbp-btn-primary">Save Quota</button>
+                </div>
+            </form>
         </div>
     </div>
 </section>

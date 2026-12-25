@@ -178,6 +178,127 @@ class MailController
         return [$user, $active, null];
     }
 
+    /**
+     * GET /api/v1/panel/mail/domains/{domain}/dns-verify?selector=dbpanel
+     * Read-only live DNS check for MX, SPF, DKIM, and DMARC records.
+     */
+    public function verifyDns(Request $request, string $domain): Response
+    {
+        $user = $this->authenticate($request);
+        if ($user === null) {
+            return Response::error('Unauthorized: authentication required.', [], 401, [], $request->getTraceId());
+        }
+        $active = $this->contextMgr->resolveActiveContext($user, $this->session, $user['jwt_claims'] ?? null);
+        if ($active === null) {
+            return Response::error('Forbidden: authorized DBPanel context required.', [], 403, [], $request->getTraceId());
+        }
+
+        $clean = strtolower(trim($domain));
+        $clean = preg_replace('#^https?://#i', '', $clean) ?? $clean;
+        $clean = trim(explode('/', $clean)[0], " \t\n\r\0\x0B.");
+        if ($clean === '' || str_contains($clean, '..') || preg_match(\Nexus\Panel\WebServer\VhostTemplateEngine::FQDN_PATTERN, $clean) !== 1) {
+            return Response::error('Please enter a valid mail domain (example: t1md.com).', ['domain' => ['Invalid domain format.']], 422, [], $request->getTraceId());
+        }
+
+        $selector = strtolower(trim((string)$request->get('selector', 'dbpanel')));
+        if (preg_match('/^[a-z0-9_-]{1,32}$/', $selector) !== 1) {
+            $selector = 'dbpanel';
+        }
+
+        $mxFound = [];
+        $mxRaw = @dns_get_record($clean, DNS_MX);
+        if (is_array($mxRaw)) {
+            foreach ($mxRaw as $r) {
+                if (!empty($r['target'])) {
+                    $mxFound[] = (int)($r['pri'] ?? 10) . ' ' . (string)$r['target'];
+                }
+            }
+        }
+
+        $spfFound = '';
+        $txtRaw = @dns_get_record($clean, DNS_TXT);
+        if (is_array($txtRaw)) {
+            foreach ($txtRaw as $r) {
+                $t = trim((string)($r['txt'] ?? ''));
+                if (stripos($t, 'v=spf1') === 0) {
+                    $spfFound = $t;
+                    break;
+                }
+            }
+        }
+
+        $dmarcHost = '_dmarc.' . $clean;
+        $dmarcFound = '';
+        $dmarcRaw = @dns_get_record($dmarcHost, DNS_TXT);
+        if (is_array($dmarcRaw)) {
+            foreach ($dmarcRaw as $r) {
+                $t = trim((string)($r['txt'] ?? ''));
+                if (stripos($t, 'v=DMARC1') === 0) {
+                    $dmarcFound = $t;
+                    break;
+                }
+            }
+        }
+
+        $dkimHost = $selector . '._domainkey.' . $clean;
+        $dkimFound = '';
+        $dkimRaw = @dns_get_record($dkimHost, DNS_TXT);
+        if (is_array($dkimRaw)) {
+            foreach ($dkimRaw as $r) {
+                $t = trim((string)($r['txt'] ?? ''));
+                if (stripos($t, 'v=DKIM1') === 0) {
+                    $dkimFound = $t;
+                    break;
+                }
+            }
+        }
+
+        $checks = [
+            [
+                'type' => 'MX',
+                'host' => $clean,
+                'status' => $mxFound !== [] ? 'pass' : 'missing',
+                'found' => $mxFound !== [] ? implode(', ', $mxFound) : 'Not found',
+                'recommended' => '10 mail.' . $clean,
+                'purpose' => 'Tells the internet where to deliver incoming email for this domain.',
+            ],
+            [
+                'type' => 'SPF (TXT)',
+                'host' => $clean,
+                'status' => $spfFound !== '' ? 'pass' : 'missing',
+                'found' => $spfFound !== '' ? $spfFound : 'Not found',
+                'recommended' => 'v=spf1 mx a ~all',
+                'purpose' => 'Proves which servers are allowed to send email for your domain.',
+            ],
+            [
+                'type' => 'DKIM (TXT)',
+                'host' => $dkimHost,
+                'status' => $dkimFound !== '' ? 'pass' : 'missing',
+                'found' => $dkimFound !== '' ? (strlen($dkimFound) > 64 ? substr($dkimFound, 0, 64) . '…' : $dkimFound) : 'Not found',
+                'recommended' => 'Use "Generate DNS Plan" below to create your 2048-bit DKIM TXT record.',
+                'purpose' => 'Cryptographically signs outgoing emails so Gmail/Outlook trust them.',
+            ],
+            [
+                'type' => 'DMARC (TXT)',
+                'host' => $dmarcHost,
+                'status' => $dmarcFound !== '' ? 'pass' : 'missing',
+                'found' => $dmarcFound !== '' ? $dmarcFound : 'Not found',
+                'recommended' => 'v=DMARC1; p=quarantine; rua=mailto:postmaster@' . $clean,
+                'purpose' => 'Tells receiving servers how to handle spoofed emails using your domain.',
+            ],
+        ];
+
+        $passedCount = count(array_filter($checks, static fn(array $c): bool => $c['status'] === 'pass'));
+
+        return Response::json([
+            'domain' => $clean,
+            'selector' => $selector,
+            'passed' => $passedCount,
+            'total' => count($checks),
+            'checks' => $checks,
+        ], "Checked {$clean}: {$passedCount}/4 email DNS records verified.", 200, [], $request->getTraceId());
+    }
+
     /** @return array<string, mixed>|null */
     private function authenticate(Request $request): ?array
     {

@@ -3,7 +3,10 @@ declare(strict_types=1);
 
 use Nexus\View\View;
 
+require_once __DIR__ . '/partials/field_helpers.php';
+
 $sftpList = is_array($sftpAccounts ?? null) ? $sftpAccounts : [];
+$tenantsList = is_array($tenants ?? null) ? $tenants : [];
 $defaultTenant = ($activeRole === 'user' && $activeTenant !== 'global') ? $activeTenant : '';
 ?>
 <!-- Scoped File Manager, Trash, Disk Usage & Chrooted SFTP -->
@@ -17,8 +20,8 @@ $defaultTenant = ($activeRole === 'user' && $activeTenant !== 'global') ? $activ
         </div>
 
         <form id="dbpFilesBrowseForm" class="dbp-inline-form">
-            <input type="text" name="tenant_slug" placeholder="Tenant slug" value="<?= View::escape($defaultTenant) ?>" required maxlength="32" class="dbp-input">
-            <input type="text" name="path" placeholder="Relative path (empty = tenant root)" class="dbp-input">
+            <?= dbp_account_select($tenantsList, $defaultTenant, 'tenant_slug', '', true, true) ?>
+            <input type="text" name="path" placeholder="Relative path (empty = account root)" class="dbp-input">
             <button type="submit" class="dbp-btn-primary">Browse</button>
             <button type="button" id="dbpFilesTrashRefreshBtn" class="dbp-btn-secondary">Load Trash</button>
             <button type="button" id="dbpFilesUsageRefreshBtn" class="dbp-btn-secondary">Analyze Disk Usage</button>
@@ -43,8 +46,10 @@ $defaultTenant = ($activeRole === 'user' && $activeTenant !== 'global') ? $activ
         </div>
 
         <form id="dbpFileWriteForm" class="dbp-form-grid">
-            <input type="text" name="tenant_slug" placeholder="Tenant slug" value="<?= View::escape($defaultTenant) ?>" required maxlength="32" class="dbp-input">
+            <?= dbp_account_select($tenantsList, $defaultTenant, 'tenant_slug', '', true, true) ?>
+            <?= dbp_field_open('File Path', '', 'File Path', 'Relative path inside the account folder. Example: public_html/index.html.', true) ?>
             <input type="text" name="path" placeholder="File path (e.g. public/index.html)" required class="dbp-input">
+            <?= dbp_field_close('Example: public/index.html') ?>
             <input type="file" name="upload_file" class="dbp-input" aria-label="Optional file upload">
             <textarea name="content" rows="3" placeholder="UTF-8 file content (or select file above)" class="dbp-input"></textarea>
             <button type="submit" class="dbp-btn-primary">Save / Upload File</button>
@@ -52,16 +57,23 @@ $defaultTenant = ($activeRole === 'user' && $activeTenant !== 'global') ? $activ
 
         <div class="dbp-form-grid">
             <form id="dbpFileRenameForm" class="dbp-inline-form">
-                <input type="text" name="tenant_slug" placeholder="Tenant slug" value="<?= View::escape($defaultTenant) ?>" required maxlength="32" class="dbp-input">
+                <?= dbp_account_select($tenantsList, $defaultTenant, 'tenant_slug', '', true, true) ?>
                 <input type="text" name="from" placeholder="From path" required class="dbp-input">
                 <input type="text" name="to" placeholder="To path" required class="dbp-input">
                 <button type="submit" class="dbp-btn-secondary">Rename</button>
             </form>
             <form id="dbpFileChmodForm" class="dbp-inline-form">
-                <input type="text" name="tenant_slug" placeholder="Tenant slug" value="<?= View::escape($defaultTenant) ?>" required maxlength="32" class="dbp-input">
-                <input type="text" name="path" placeholder="Path" required class="dbp-input">
-                <input type="text" name="mode" placeholder="Octal (e.g. 0640)" required maxlength="4" class="dbp-input">
-                <button type="submit" class="dbp-btn-secondary">Apply Chmod</button>
+                <?= dbp_account_select($tenantsList, $defaultTenant, 'tenant_slug', '', true, true) ?>
+                <input type="text" name="path" placeholder="File or folder path" required class="dbp-input">
+                <select id="dbpChmodPreset" class="dbp-select" aria-label="Permission preset">
+                    <option value="0644">0644 — Website File (Recommended)</option>
+                    <option value="0640">0640 — App Config (Owner + Group)</option>
+                    <option value="0600">0600 — Private Secret / Key (Owner Only)</option>
+                    <option value="0755">0755 — Folder or Script (Executable)</option>
+                    <option value="custom">Custom Octal…</option>
+                </select>
+                <input type="text" name="mode" value="0644" placeholder="Octal (e.g. 0644)" required maxlength="4" class="dbp-input dbp-mono">
+                <button type="submit" class="dbp-btn-secondary">Apply Permissions</button>
             </form>
         </div>
     </div>
@@ -119,7 +131,7 @@ $defaultTenant = ($activeRole === 'user' && $activeTenant !== 'global') ? $activ
         </div>
 
         <form id="dbpSftpCreateForm" class="dbp-form-grid">
-            <input type="text" name="tenant_slug" placeholder="Tenant slug" value="<?= View::escape($defaultTenant) ?>" required maxlength="32" class="dbp-input">
+            <?= dbp_account_select($tenantsList, $defaultTenant, 'tenant_slug', '', true, true) ?>
             <input type="text" name="username" placeholder="Username suffix (e.g. deploy)" required maxlength="24" class="dbp-input">
             <select name="auth_mode" class="dbp-select" aria-label="SFTP auth mode">
                 <option value="ssh_key">SSH Public Key Only</option>

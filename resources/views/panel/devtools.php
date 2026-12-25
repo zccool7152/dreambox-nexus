@@ -3,6 +3,10 @@ declare(strict_types=1);
 
 use Nexus\View\View;
 
+require_once __DIR__ . '/partials/field_helpers.php';
+
+$tenantsList = is_array($tenants ?? null) ? $tenants : [];
+
 $gitList = is_array($gitPipelines ?? null) ? $gitPipelines : [];
 $stgList = is_array($stagingEnvs ?? null) ? $stagingEnvs : [];
 $cronList = is_array($cronJobs ?? null) ? $cronJobs : [];
@@ -20,7 +24,7 @@ $defaultTenant = ($activeRole === 'user' && $activeTenant !== 'global') ? $activ
 
     <form id="dbpGitDeployForm" class="dbp-form-grid">
         <input type="text" name="slug" placeholder="Pipeline slug" required maxlength="40" class="dbp-input">
-        <input type="text" name="tenant_slug" placeholder="Tenant slug" value="<?= View::escape($defaultTenant) ?>" required maxlength="32" class="dbp-input">
+        <?= dbp_account_select($tenantsList, $defaultTenant, 'tenant_slug', '', true, true) ?>
         <input type="text" name="repo_url" placeholder="https://github.com/org/repo.git" required class="dbp-input">
         <input type="text" name="branch" value="main" placeholder="Branch" required class="dbp-input">
         <select name="auth_type" class="dbp-select" aria-label="Git auth type">
@@ -76,7 +80,7 @@ $defaultTenant = ($activeRole === 'user' && $activeTenant !== 'global') ? $activ
     </div>
 
     <form id="dbpStagingForm" class="dbp-form-grid">
-        <input type="text" name="tenant_slug" placeholder="Tenant slug" value="<?= View::escape($defaultTenant) ?>" required class="dbp-input">
+        <?= dbp_account_select($tenantsList, $defaultTenant, 'tenant_slug', '', true, true) ?>
         <input type="text" name="source_domain" placeholder="Production domain" required class="dbp-input">
         <input type="text" name="staging_domain" placeholder="staging.example.com" required class="dbp-input">
         <select name="mode" class="dbp-select" aria-label="Staging vhost mode">
@@ -130,7 +134,7 @@ $defaultTenant = ($activeRole === 'user' && $activeTenant !== 'global') ? $activ
 
     <form id="dbpCronForm" class="dbp-form-grid">
         <input type="text" name="slug" placeholder="Job slug" required maxlength="40" class="dbp-input">
-        <input type="text" name="tenant_slug" placeholder="Tenant slug" value="<?= View::escape($defaultTenant) ?>" required class="dbp-input">
+        <?= dbp_account_select($tenantsList, $defaultTenant, 'tenant_slug', '', true, true) ?>
         <input type="text" name="schedule" placeholder="*/15 * * * * or @daily" required class="dbp-input">
         <input type="text" name="command" placeholder="/usr/bin/php /srv/tenants/.../cron.php" required class="dbp-input">
         <button type="submit" class="dbp-btn-primary">Save Cron Job</button>

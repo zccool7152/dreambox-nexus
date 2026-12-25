@@ -3244,4 +3244,148 @@
     }
     wireInstallEngineBtn('dbpInstallMariaDbBtn', 'mariadb', 'MariaDB / MySQL');
     wireInstallEngineBtn('dbpInstallPostgresBtn', 'postgresql', 'PostgreSQL');
+
+    // ── DBPanel v2 Phase 4: Mail DNS Verify, Chmod Presets & WHM Quotas ──────
+    const mailVerifyForm = document.getElementById('dbpMailDnsVerifyForm');
+    const mailVerifySummary = document.getElementById('dbpMailVerifySummary');
+    const mailVerifyWrap = document.getElementById('dbpMailVerifyWrap');
+    const mailVerifyBody = document.getElementById('dbpMailVerifyBody');
+    if (mailVerifyForm) {
+        mailVerifyForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const btn = document.getElementById('dbpMailVerifyBtn');
+            const orig = btn ? btn.textContent : '';
+            if (btn) { btn.disabled = true; btn.textContent = 'Checking DNS…'; }
+            const dom = sanitizeDomainValue((document.getElementById('dbpMailVerifyDomain') || {}).value || '');
+            const sel = String((document.getElementById('dbpMailVerifySelector') || {}).value || 'dbpanel').trim();
+            try {
+                const payload = await apiFetch('/api/v1/panel/mail/domains/' + encodeURIComponent(dom) + '/dns-verify?selector=' + encodeURIComponent(sel));
+                const d = payload.data || {};
+                if (mailVerifySummary) {
+                    mailVerifySummary.hidden = false;
+                    mailVerifySummary.className = 'dbp-preflight-card ' + (d.passed === d.total ? 'is-ok' : 'is-warn');
+                    mailVerifySummary.textContent = payload.message || ('Verified ' + d.passed + '/' + d.total + ' records.');
+                }
+                if (mailVerifyBody && mailVerifyWrap) {
+                    mailVerifyBody.textContent = '';
+                    (d.checks || []).forEach((c) => {
+                        const tr = document.createElement('tr');
+                        const mk = (t, cls) => { const td = document.createElement('td'); if (cls) td.className = cls; td.textContent = t; return td; };
+                        const tdT = mk(String(c.type || ''), 'dbp-mono');
+                        if (c.purpose) {
+                            const p = document.createElement('div'); p.className = 'dbp-small dbp-muted'; p.textContent = c.purpose;
+                            tdT.appendChild(p);
+                        }
+                        tr.appendChild(tdT);
+                        tr.appendChild(mk(String(c.host || ''), 'dbp-mono dbp-small'));
+                        const tdS = document.createElement('td');
+                        const sp = document.createElement('span'); sp.className = 'dbp-pill ' + (c.status === 'pass' ? 'pill-ok' : 'pill-warn');
+                        sp.textContent = c.status === 'pass' ? 'PASS' : 'MISSING';
+                        tdS.appendChild(sp); tr.appendChild(tdS);
+                        tr.appendChild(mk(String(c.found || ''), 'dbp-mono dbp-small'));
+                        const tdR = document.createElement('td'); tdR.className = 'dbp-mono dbp-small';
+                        tdR.textContent = String(c.recommended || '');
+                        if (c.recommended && !String(c.recommended).startsWith('Use ')) {
+                            const cp = document.createElement('button'); cp.type = 'button'; cp.className = 'dbp-btn-secondary dbp-btn-sm';
+                            cp.style.marginLeft = '6px'; cp.textContent = 'Copy';
+                            cp.addEventListener('click', () => {
+                                if (navigator.clipboard) navigator.clipboard.writeText(String(c.recommended));
+                                showToast('Copied ' + c.type + ' record.');
+                            });
+                            tdR.appendChild(cp);
+                        }
+                        tr.appendChild(tdR);
+                        mailVerifyBody.appendChild(tr);
+                    });
+                    mailVerifyWrap.hidden = false;
+                }
+            } catch (err) {
+                if (mailVerifySummary) {
+                    mailVerifySummary.hidden = false;
+                    mailVerifySummary.className = 'dbp-preflight-card is-error';
+                    mailVerifySummary.textContent = err.message || 'DNS verification failed.';
+                }
+                showToast(err.message || 'DNS verification failed.', true);
+            } finally {
+                if (btn) { btn.disabled = false; btn.textContent = orig; }
+            }
+        });
+    }
+
+    const chmodPreset = document.getElementById('dbpChmodPreset');
+    const chmodModeInp = document.querySelector('#dbpFileChmodForm input[name="mode"]');
+    if (chmodPreset && chmodModeInp) {
+        chmodPreset.addEventListener('change', () => {
+            if (chmodPreset.value !== 'custom') chmodModeInp.value = chmodPreset.value;
+        });
+    }
+
+    const quotaModal = document.getElementById('dbpEditQuotaModal');
+    const quotaForm = document.getElementById('dbpEditQuotaForm');
+    const quotaTenantId = document.getElementById('dbpQuotaTenantId');
+    const quotaModalSlug = document.getElementById('dbpQuotaModalSlug');
+    const quotaPresetSel = document.getElementById('dbpQuotaPresetSel');
+    const quotaHardMb = document.getElementById('dbpQuotaHardMb');
+    const quotaInodes = document.getElementById('dbpQuotaInodes');
+    const quotaErr = document.getElementById('dbpQuotaError');
+
+    function closeQuotaModal() {
+        if (quotaModal) quotaModal.hidden = true;
+    }
+
+    document.addEventListener('click', (e) => {
+        const btn = e.target && e.target.closest ? e.target.closest('[data-dbp-acc-quota-id]') : null;
+        if (!btn || !quotaModal) return;
+        if (quotaTenantId) quotaTenantId.value = btn.getAttribute('data-dbp-acc-quota-id') || '';
+        if (quotaModalSlug) quotaModalSlug.textContent = btn.getAttribute('data-dbp-acc-quota-slug') || '—';
+        const mb = btn.getAttribute('data-dbp-acc-quota-mb') || '5120';
+        if (quotaHardMb) quotaHardMb.value = mb;
+        if (quotaInodes) quotaInodes.value = btn.getAttribute('data-dbp-acc-quota-inodes') || '100000';
+        if (quotaPresetSel) {
+            const has = Array.prototype.some.call(quotaPresetSel.options, (o) => o.value === mb);
+            quotaPresetSel.value = has ? mb : 'custom';
+        }
+        if (quotaErr) { quotaErr.hidden = true; quotaErr.textContent = ''; }
+        quotaModal.hidden = false;
+    });
+
+    if (quotaPresetSel && quotaHardMb) {
+        quotaPresetSel.addEventListener('change', () => {
+            if (quotaPresetSel.value !== 'custom') quotaHardMb.value = quotaPresetSel.value;
+        });
+    }
+    const qClose = document.getElementById('dbpQuotaCloseBtn');
+    const qCancel = document.getElementById('dbpQuotaCancelBtn');
+    if (qClose) qClose.addEventListener('click', closeQuotaModal);
+    if (qCancel) qCancel.addEventListener('click', closeQuotaModal);
+    if (quotaModal) quotaModal.addEventListener('click', (e) => { if (e.target === quotaModal) closeQuotaModal(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && quotaModal && !quotaModal.hidden) closeQuotaModal(); });
+
+    if (quotaForm) {
+        quotaForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const tid = quotaTenantId ? quotaTenantId.value : '';
+            if (!tid) return;
+            const btn = document.getElementById('dbpQuotaSaveBtn');
+            const orig = btn ? btn.textContent : '';
+            if (btn) { btn.disabled = true; btn.textContent = 'Saving Quota…'; }
+            if (quotaErr) { quotaErr.hidden = true; quotaErr.textContent = ''; }
+            const hardMb = Number(quotaHardMb ? quotaHardMb.value : 5120);
+            const hardInodes = Number(quotaInodes ? quotaInodes.value : 100000);
+            try {
+                await apiFetch('/api/v1/panel/tenants/' + encodeURIComponent(tid) + '/quota', {
+                    method: 'PATCH',
+                    body: JSON.stringify({ soft_mb: hardMb, hard_mb: hardMb, soft_inodes: hardInodes, hard_inodes: hardInodes }),
+                });
+                showToast('Account quota updated to ' + hardMb + ' MB.');
+                closeQuotaModal();
+                window.setTimeout(() => window.location.reload(), 600);
+            } catch (err) {
+                if (quotaErr) { quotaErr.hidden = false; quotaErr.textContent = err.message || 'Could not update quota.'; }
+                showToast(err.message || 'Could not update quota.', true);
+            } finally {
+                if (btn) { btn.disabled = false; btn.textContent = orig; }
+            }
+        });
+    }
 })();

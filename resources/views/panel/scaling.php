@@ -3,6 +3,10 @@ declare(strict_types=1);
 
 use Nexus\View\View;
 
+require_once __DIR__ . '/partials/field_helpers.php';
+
+$tenantsList = is_array($tenants ?? null) ? $tenants : [];
+
 $policiesList = is_array($scalingPolicies ?? null) ? $scalingPolicies : [];
 $cfToks = is_array($cfTokens ?? null) ? $cfTokens : [];
 $defaultTenant = ($activeRole === 'user' && $activeTenant !== 'global') ? $activeTenant : '';
@@ -21,7 +25,7 @@ $defaultTenant = ($activeRole === 'user' && $activeTenant !== 'global') ? $activ
 
     <form id="dbpScalePolicyForm" class="dbp-form-grid">
         <input type="text" name="app_slug" placeholder="App slug" required maxlength="40" class="dbp-input">
-        <input type="text" name="tenant_id" placeholder="Tenant slug" value="<?= View::escape($defaultTenant) ?>" required maxlength="32" class="dbp-input">
+        <?= dbp_account_select($tenantsList, $defaultTenant, 'tenant_id', '', true, true) ?>
         <select name="token_secret_id" class="dbp-select" required aria-label="Cloudflare LB token">
             <option value="">Select CF LB Token…</option>
             <?php foreach ($cfToks as $tok): ?>

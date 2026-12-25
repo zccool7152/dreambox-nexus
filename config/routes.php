@@ -2930,6 +2930,10 @@ $router->post('/api/v1/panel/mail/domains/{domain}/dns-plan', function (Request 
     return $getMailController()->generateDnsPlan($req, $domain);
 }, [], 'api.panel.mail.domains.dns_plan');
 
+$router->get('/api/v1/panel/mail/domains/{domain}/dns-verify', function (Request $req, string $domain) use ($getMailController) {
+    return $getMailController()->verifyDns($req, $domain);
+}, [], 'api.panel.mail.domains.dns_verify');
+
 // ── DBPanel Tier 0 Telemetry & Scoped Log Viewer API (DBPANEL-24) ────────────
 $getTelemetryController = function () use ($app): \Nexus\Panel\Telemetry\TelemetryController {
     /** @var Database $db */
