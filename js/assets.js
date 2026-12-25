@@ -1666,6 +1666,12 @@
         });
     });
 
+    var initAstTab = new URLSearchParams(window.location.search).get('tab');
+    if (initAstTab) {
+        var astTargetBtn = doc.querySelector('[data-ast-tab="' + initAstTab.replace(/[^a-z0-9_-]/gi, '') + '"]');
+        if (astTargetBtn) { astTargetBtn.click(); }
+    }
+
     doc.querySelectorAll('[data-ast-view]').forEach(function (btn) {
         btn.addEventListener('click', function () {
             state.viewMode = btn.getAttribute('data-ast-view');

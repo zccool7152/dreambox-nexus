@@ -645,7 +645,12 @@ $pageTitle = 'Dreambox Nexus // Telemetry & Observability HUD';
                 });
             }
 
-            loadTelemetry('vitals');
+            const initMonTab = new URLSearchParams(window.location.search).get('tab');
+            if (initMonTab && document.querySelector(`.tab-btn[data-tab="${initMonTab.replace(/[^a-z0-9_-]/gi, '')}"]`)) {
+                switchTab(initMonTab.replace(/[^a-z0-9_-]/gi, ''));
+            } else {
+                loadTelemetry('vitals');
+            }
             // Auto refresh active telemetry every 10 seconds
             setInterval(() => {
                 const activePane = document.querySelector('.tab-pane.active');

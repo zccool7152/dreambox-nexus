@@ -315,6 +315,12 @@ $pageTitle = 'Dreambox Nexus // Regulatory Compliance Matrix';
                 });
             });
 
+            const initCompTab = new URLSearchParams(window.location.search).get('tab');
+            if (initCompTab) {
+                const targetBtn = document.querySelector('.tab-btn[data-tab="' + initCompTab.replace(/[^a-z0-9_-]/gi, '') + '"]');
+                if (targetBtn) targetBtn.click();
+            }
+
             // Toggle Raw JSON Drawer
             const btnJson = document.getElementById('btn-toggle-json');
             const drawer = document.getElementById('json-drawer');

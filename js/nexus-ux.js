@@ -1621,7 +1621,7 @@
             });
         }
 
-        doc.querySelectorAll('.nx-ws-branch .nx-ws-link.is-branch-parent').forEach(function (parentLink) {
+        doc.querySelectorAll('.nx-ws-branch .nx-ws-link.is-branch-parent.is-active').forEach(function (parentLink) {
             parentLink.addEventListener('click', function (e) {
                 if (root.dataset.wsCollapsed !== '1') { return; }
                 var branch = parentLink.closest('.nx-ws-branch');

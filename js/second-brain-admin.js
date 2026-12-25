@@ -577,6 +577,11 @@
         });
     });
 
+    var initSbTab = new URLSearchParams(window.location.search).get('tab');
+    if (initSbTab && doc.querySelector('.sb-tab[data-sb-tab="' + initSbTab.replace(/[^a-z0-9_-]/gi, '') + '"]')) {
+        switchTab(initSbTab);
+    }
+
     var refreshBtn = byId('sbRefreshBtn');
     if (refreshBtn) {
         refreshBtn.addEventListener('click', function () {

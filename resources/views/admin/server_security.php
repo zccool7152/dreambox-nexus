@@ -494,6 +494,12 @@ $lastScanHash = is_array($lastScan ?? null) ? (string)($lastScan['hash'] ?? '') 
                 });
             });
 
+            const initSrvTab = new URLSearchParams(window.location.search).get('tab');
+            if (initSrvTab) {
+                const targetBtn = document.querySelector('.tab-btn[data-tab="' + initSrvTab.replace(/[^a-z0-9_-]/gi, '') + '"]');
+                if (targetBtn) targetBtn.click();
+            }
+
             let activeStatus = 'all';
             const statusPills = document.querySelectorAll('.srv-sec-pill');
             const searchInput = document.getElementById('srvSecSearchInput');

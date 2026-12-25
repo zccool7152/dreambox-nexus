@@ -2166,6 +2166,11 @@
         });
     });
 
+    var initGitTab = new URLSearchParams(window.location.search).get('tab');
+    if (initGitTab === 'repos' || initGitTab === 'connections') {
+        switchTab(initGitTab);
+    }
+
     doc.querySelectorAll('[data-git-subtab]').forEach(function (btn) {
         btn.addEventListener('click', function () {
             switchSubTab(btn.getAttribute('data-git-subtab'));

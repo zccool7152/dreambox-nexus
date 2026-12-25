@@ -81,6 +81,12 @@
         });
     });
 
+    // Honor ?tab=<slug> deep link from Console Menu folder submenus
+    const initialDbpTab = new URLSearchParams(window.location.search).get('tab');
+    if (initialDbpTab && document.querySelector('[data-dbp-tab="' + CSS.escape(initialDbpTab) + '"]')) {
+        activateTab(initialDbpTab);
+    }
+
     // Context switcher dropdown
     if (contextSelect) {
         contextSelect.addEventListener('change', () => {

@@ -10224,6 +10224,19 @@ html[data-ws-collapsed="1"] .nx-ws-toggle svg {
     border-color: rgba(2, 132, 199, 0.45);
 }
 
+.nx-ws-branch:not(.is-active-branch) .nx-ws-branch-toggle {
+    background: rgba(248, 250, 252, 0.85);
+    border-color: rgba(148, 163, 184, 0.28);
+    color: #64748b;
+}
+
+.nx-ws-branch:not(.is-active-branch) .nx-ws-branch-toggle:hover,
+.nx-ws-branch:not(.is-active-branch).is-open .nx-ws-branch-toggle {
+    background: #e0f2fe;
+    border-color: rgba(2, 132, 199, 0.35);
+    color: #0369a1;
+}
+
 .nx-ws-branch-toggle svg {
     transition: transform 0.16s ease;
     transform: rotate(-90deg);
@@ -10505,6 +10518,10 @@ html[data-ws-collapsed="1"] .nx-ws-branch-row .nx-ws-link.is-branch-parent::befo
     background: #0284c7;
     box-shadow: 0 0 0 2px #ffffff;
     pointer-events: none;
+}
+
+html[data-ws-collapsed="1"] .nx-ws-branch:not(.is-active-branch) .nx-ws-link.is-branch-parent::before {
+    background: #94a3b8;
 }
 
 html[data-ws-collapsed="1"] .nx-ws-branch .nx-ws-link.is-branch-parent[data-tooltip]::after {
@@ -12239,6 +12256,19 @@ html.nx-veil-active body > *:not(.nx-veil) {
 :root[data-theme="dark"] .nx-ws-branch-toggle {
     background: rgba(30, 41, 59, 0.85);
     border-color: rgba(56, 189, 248, 0.3);
+    color: #7dd3fc;
+}
+
+:root[data-theme="dark"] .nx-ws-branch:not(.is-active-branch) .nx-ws-branch-toggle {
+    background: rgba(15, 23, 42, 0.7);
+    border-color: rgba(148, 163, 184, 0.22);
+    color: #94a3b8;
+}
+
+:root[data-theme="dark"] .nx-ws-branch:not(.is-active-branch) .nx-ws-branch-toggle:hover,
+:root[data-theme="dark"] .nx-ws-branch:not(.is-active-branch).is-open .nx-ws-branch-toggle {
+    background: rgba(30, 41, 59, 0.9);
+    border-color: rgba(56, 189, 248, 0.35);
     color: #7dd3fc;
 }
 

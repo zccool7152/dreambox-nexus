@@ -127,6 +127,145 @@ if ($wsActiveSubmenu === null && isset($project) && is_array($project) && !empty
 $wsSubmenuParent = is_array($wsActiveSubmenu) ? (string)($wsActiveSubmenu['parent'] ?? '') : '';
 $wsSubmenuItems = (is_array($wsActiveSubmenu) && is_array($wsActiveSubmenu['items'] ?? null)) ? $wsActiveSubmenu['items'] : [];
 $wsSubmenuHeading = is_array($wsActiveSubmenu) ? trim((string)($wsActiveSubmenu['heading'] ?? '')) : '';
+
+// Central catalog of deep-link submenus so every multi-section app shows the `>` folder arrow
+$wsCatalogSubmenus = [
+    '/panel' => [
+        'heading' => 'Control Plane',
+        'items' => [
+            ['label' => 'Overview & Health', 'href' => '/panel/?tab=overview'],
+            ['label' => 'Domains, Vhosts & SSL', 'href' => '/panel/?tab=domains'],
+            ['label' => 'Cloudflare Edge & DNS', 'href' => '/panel/?tab=cloudflare'],
+            ['label' => 'Rootless Apps & PHP', 'href' => '/panel/?tab=apps'],
+            ['label' => 'Databases', 'href' => '/panel/?tab=databases'],
+            ['label' => 'File Manager & SFTP', 'href' => '/panel/?tab=files'],
+            ['label' => 'Mail Stack', 'href' => '/panel/?tab=mail'],
+            ['label' => 'Telemetry & Logs', 'href' => '/panel/?tab=telemetry'],
+            ['label' => 'Security Center', 'href' => '/panel/?tab=security'],
+            ['label' => 'Backups & Restore', 'href' => '/panel/?tab=backups'],
+            ['label' => 'Migrator', 'href' => '/panel/?tab=migrator'],
+            ['label' => 'Secrets Vault', 'href' => '/panel/?tab=secrets'],
+            ['label' => 'Audit Ledger', 'href' => '/panel/?tab=audit'],
+            ['label' => 'Contexts & Access', 'href' => '/panel/?tab=contexts'],
+        ],
+    ],
+    '/admin/server-security' => [
+        'heading' => 'Audit Domains',
+        'items' => [
+            ['label' => 'All Checks', 'href' => '/admin/server-security/?tab=all'],
+            ['label' => 'PHP Runtime', 'href' => '/admin/server-security/?tab=php_runtime'],
+            ['label' => 'Web Server', 'href' => '/admin/server-security/?tab=web_server'],
+            ['label' => 'TLS & Transport', 'href' => '/admin/server-security/?tab=transport_tls'],
+            ['label' => 'Filesystem', 'href' => '/admin/server-security/?tab=filesystem_perms'],
+            ['label' => 'OS & Kernel', 'href' => '/admin/server-security/?tab=os_kernel'],
+            ['label' => 'Network & Ports', 'href' => '/admin/server-security/?tab=network_ports'],
+            ['label' => 'Remediation Queue', 'href' => '/admin/server-security/?tab=remediation'],
+        ],
+    ],
+    '/admin/second-brain' => [
+        'heading' => 'Monitor Views',
+        'items' => [
+            ['label' => 'Overview & Audit', 'href' => '/admin/second-brain/?tab=overview'],
+            ['label' => 'Documents', 'href' => '/admin/second-brain/?tab=docs'],
+            ['label' => 'KV State', 'href' => '/admin/second-brain/?tab=state'],
+            ['label' => 'Hybrid Search', 'href' => '/admin/second-brain/?tab=search'],
+        ],
+    ],
+    '/nexus/monitor' => [
+        'heading' => 'Subsystems',
+        'items' => [
+            ['label' => 'System Vitals', 'href' => '/nexus/monitor/?tab=vitals'],
+            ['label' => 'Security & SOC', 'href' => '/nexus/monitor/?tab=security'],
+            ['label' => 'Traffic & Ingress', 'href' => '/nexus/monitor/?tab=traffic'],
+            ['label' => 'Database & Schema', 'href' => '/nexus/monitor/?tab=database'],
+            ['label' => 'Queue & Workers', 'href' => '/nexus/monitor/?tab=queue'],
+            ['label' => 'Audit Hash-Chain', 'href' => '/nexus/monitor/?tab=audit'],
+            ['label' => 'Privacy & GDPR', 'href' => '/nexus/monitor/?tab=gdpr'],
+            ['label' => 'Route Registry', 'href' => '/nexus/monitor/?tab=routes'],
+        ],
+    ],
+    '/assets' => [
+        'heading' => 'Asset Vault',
+        'items' => [
+            ['label' => 'Asset Catalog', 'href' => '/assets/?tab=catalog'],
+            ['label' => 'External Storage', 'href' => '/assets/?tab=external'],
+            ['label' => 'Deep Access Logs', 'href' => '/assets/?tab=logs'],
+        ],
+    ],
+    '/git' => [
+        'heading' => 'Git Views',
+        'items' => [
+            ['label' => 'Repositories', 'href' => '/git/?tab=repos'],
+            ['label' => 'Connections', 'href' => '/git/?tab=connections'],
+        ],
+    ],
+    '/mail' => [
+        'heading' => 'Mailbox',
+        'items' => [
+            ['label' => 'Inbox', 'href' => '/mail/?folder=inbox'],
+            ['label' => 'Starred', 'href' => '/mail/?folder=starred'],
+            ['label' => 'Sent', 'href' => '/mail/?folder=sent'],
+            ['label' => 'Drafts', 'href' => '/mail/?folder=drafts'],
+            ['label' => 'Archive', 'href' => '/mail/?folder=archive'],
+            ['label' => 'Trash', 'href' => '/mail/?folder=trash'],
+        ],
+    ],
+    '/compliance' => [
+        'heading' => 'Frameworks',
+        'items' => [
+            ['label' => 'Live Runtime Audit', 'href' => '/compliance/?tab=live'],
+            ['label' => 'PCI-DSS v4.0', 'href' => '/compliance/?tab=pci_dss'],
+            ['label' => 'HIPAA Security', 'href' => '/compliance/?tab=hipaa'],
+            ['label' => 'NIST CSF 2.0', 'href' => '/compliance/?tab=nist_csf'],
+            ['label' => 'EU GDPR', 'href' => '/compliance/?tab=eu_gdpr'],
+            ['label' => 'OWASP Defense', 'href' => '/compliance/?tab=owasp_top10'],
+        ],
+    ],
+    '/account' => [
+        'heading' => 'Identity',
+        'items' => [
+            ['label' => 'Security Posture', 'href' => '/account/#account-posture'],
+            ['label' => 'Activity Heatmap', 'href' => '/account/#account-activity'],
+            ['label' => 'Profile & Identity', 'href' => '/account/#account-profile'],
+            ['label' => 'Password Security', 'href' => '/account/#account-password'],
+            ['label' => '2FA Setup', 'href' => '/auth/2fa/setup/'],
+        ],
+    ],
+    '/health' => [
+        'heading' => 'Probes',
+        'items' => [
+            ['label' => 'Live Telemetry', 'href' => '/health/'],
+            ['label' => 'Raw JSON', 'href' => '/health/?format=json'],
+        ],
+    ],
+    '/docs' => [
+        'heading' => 'OpenAPI',
+        'items' => [
+            ['label' => 'Endpoints Explorer', 'href' => '/docs/'],
+            ['label' => 'Download YAML', 'href' => '/docs/?format=yaml'],
+        ],
+    ],
+    '/ui' => [
+        'heading' => 'Components',
+        'items' => [
+            ['label' => 'Overview & Quick Start', 'href' => '/ui/#overview'],
+            ['label' => 'Brand Assets & Logos', 'href' => '/ui/#branding'],
+            ['label' => 'Executive Patterns', 'href' => '/ui/#executive'],
+            ['label' => '12-Column Grid', 'href' => '/ui/#grid'],
+            ['label' => 'Typography', 'href' => '/ui/#typography'],
+            ['label' => 'Light Color Tokens', 'href' => '/ui/#colors'],
+            ['label' => 'Buttons & Groups', 'href' => '/ui/#buttons'],
+            ['label' => 'Form Controls', 'href' => '/ui/#forms'],
+            ['label' => 'Cards & Metrics', 'href' => '/ui/#cards'],
+            ['label' => 'Navs & Tabs', 'href' => '/ui/#navigation'],
+            ['label' => 'Tables & Grids', 'href' => '/ui/#tables'],
+            ['label' => 'Alerts & Badges', 'href' => '/ui/#alerts'],
+            ['label' => 'Modals & Offcanvas', 'href' => '/ui/#modals'],
+            ['label' => 'Progress & Spinners', 'href' => '/ui/#progress'],
+            ['label' => 'Utilities', 'href' => '/ui/#utilities'],
+        ],
+    ],
+];
 ?>
 <aside class="nx-ws-rail nx-no-print" id="nxWsSidebar" aria-label="Workspace navigation">
     <div class="nx-ws-head">
@@ -149,30 +288,40 @@ $wsSubmenuHeading = is_array($wsActiveSubmenu) ? trim((string)($wsActiveSubmenu[
                     <?php foreach ($wsVisible as [$wsHref, $wsLabel, $wsIcon]): ?>
                         <?php
                             $wsIsActive = ($wsPath === $wsHref) || str_starts_with($wsPath, $wsHref . '/');
-                            $wsHasSubmenu = ($wsSubmenuParent !== '' && $wsHref === $wsSubmenuParent && $wsSubmenuItems !== []);
-                            if ($wsHasSubmenu) {
+                            $wsIsActiveBranch = ($wsSubmenuParent !== '' && $wsHref === $wsSubmenuParent && $wsSubmenuItems !== []);
+                            $wsHasSubmenu = $wsIsActiveBranch || isset($wsCatalogSubmenus[$wsHref]);
+                            $wsBranchItems = $wsIsActiveBranch
+                                ? $wsSubmenuItems
+                                : ($wsCatalogSubmenus[$wsHref]['items'] ?? []);
+                            $wsBranchHeading = $wsIsActiveBranch
+                                ? $wsSubmenuHeading
+                                : (string)($wsCatalogSubmenus[$wsHref]['heading'] ?? '');
+                            if ($wsIsActiveBranch) {
                                 $wsIsActive = true;
                             }
+                            $wsBranchOpen = $wsIsActiveBranch;
+                            $wsBranchCls = 'nx-ws-branch' . ($wsBranchOpen ? ' is-open' : '') . ($wsIsActiveBranch ? ' is-active-branch' : '');
+                            $wsParentLinkCls = 'nx-ws-link is-branch-parent' . ($wsIsActive ? ' is-active' : '');
                         ?>
                         <?php if ($wsHasSubmenu): ?>
-                            <div class="nx-ws-branch is-open" data-nx-ws-branch="<?= htmlspecialchars($wsHref, ENT_QUOTES, 'UTF-8') ?>">
+                            <div class="<?= $wsBranchCls ?>" data-nx-ws-branch="<?= htmlspecialchars($wsHref, ENT_QUOTES, 'UTF-8') ?>">
                                 <div class="nx-ws-branch-row">
                                     <a href="<?= htmlspecialchars($wsAppBase . $wsHref . '/', ENT_QUOTES, 'UTF-8') ?>"
-                                       class="nx-ws-link is-active is-branch-parent"
+                                       class="<?= $wsParentLinkCls ?>"
                                        data-tooltip="<?= htmlspecialchars($wsLabel, ENT_QUOTES, 'UTF-8') ?>"
-                                       title="<?= htmlspecialchars($wsLabel, ENT_QUOTES, 'UTF-8') ?>" aria-current="page">
+                                       title="<?= htmlspecialchars($wsLabel, ENT_QUOTES, 'UTF-8') ?>"<?= $wsIsActive ? ' aria-current="page"' : '' ?>>
                                         <svg class="nx-ws-ico" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><?= $wsIcons[$wsIcon] ?? '' ?></svg>
                                         <span class="nx-ws-link-label"><?= htmlspecialchars($wsLabel, ENT_QUOTES, 'UTF-8') ?></span>
                                     </a>
-                                    <button type="button" class="nx-ws-branch-toggle" data-nx-ws-branch-toggle aria-expanded="true" aria-label="Toggle <?= htmlspecialchars($wsLabel, ENT_QUOTES, 'UTF-8') ?> submenu" title="Expand / collapse folder">
+                                    <button type="button" class="nx-ws-branch-toggle" data-nx-ws-branch-toggle aria-expanded="<?= $wsBranchOpen ? 'true' : 'false' ?>" aria-label="Toggle <?= htmlspecialchars($wsLabel, ENT_QUOTES, 'UTF-8') ?> submenu" title="Expand / collapse folder">
                                         <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>
                                     </button>
                                 </div>
                                 <div class="nx-ws-submenu" role="group" aria-label="<?= htmlspecialchars($wsLabel, ENT_QUOTES, 'UTF-8') ?> views">
-                                    <?php if ($wsSubmenuHeading !== ''): ?>
-                                        <span class="nx-ws-submenu-heading"><?= htmlspecialchars($wsSubmenuHeading, ENT_QUOTES, 'UTF-8') ?></span>
+                                    <?php if ($wsBranchHeading !== ''): ?>
+                                        <span class="nx-ws-submenu-heading"><?= htmlspecialchars($wsBranchHeading, ENT_QUOTES, 'UTF-8') ?></span>
                                     <?php endif; ?>
-                                    <?php foreach ($wsSubmenuItems as $sub): ?>
+                                    <?php foreach ($wsBranchItems as $sub): ?>
                                         <?php
                                             $subLabel = (string)($sub['label'] ?? '');
                                             $subHref = isset($sub['href']) ? (string)$sub['href'] : '';
