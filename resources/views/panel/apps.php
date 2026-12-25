@@ -194,6 +194,141 @@ $defaultTenant = ($activeRole === 'user' && $activeTenant !== 'global') ? $activ
         <pre id="dbpAppLogsBox" class="dbp-code-preview" hidden></pre>
     </div>
 
+    <?php if (!empty($isAdminCtx)): ?>
+    <!-- Visual PHP 8.4 Server Tuning (Tier 2 Safe Test & Auto-Rollback) -->
+    <div class="dbp-card">
+        <div class="dbp-card-head">
+            <div>
+                <h2>Visual PHP 8.4 Server Tuning</h2>
+                <p class="dbp-muted dbp-small">Change upload limits, memory, and timeout safely with simple dropdowns. Every change is tested with <code>php-fpm8.4 -t</code> and automatically rolled back on error.</p>
+            </div>
+            <?= dbp_impact_badge('reload', 'Zero-Downtime Reload') ?>
+        </div>
+
+        <form id="dbpPhpServerTuneForm" class="dbp-guided-form">
+            <div class="dbp-form-grid">
+                <?= dbp_field_open('Max Upload Size', 'dbpPhpTuneUpload', 'Max File Upload Size', 'Largest single file a visitor or admin can upload in WordPress or PHP forms.', true) ?>
+                <select id="dbpPhpTuneUpload" name="upload_max_filesize" class="dbp-select">
+                    <option value="16M">16 MB (small sites)</option>
+                    <option value="32M" selected>32 MB (recommended)</option>
+                    <option value="64M">64 MB (WordPress media)</option>
+                    <option value="128M">128 MB (large uploads)</option>
+                    <option value="256M">256 MB (backups / video)</option>
+                </select>
+                <?= dbp_field_close('Keep Post Max Size equal or larger.') ?>
+
+                <?= dbp_field_open('Post Max Size', 'dbpPhpTunePost', 'POST Max Size', 'Maximum total size of an HTTP form submission (including uploaded files). Usually matches or exceeds Max Upload Size.', true) ?>
+                <select id="dbpPhpTunePost" name="post_max_size" class="dbp-select">
+                    <option value="16M">16 MB</option>
+                    <option value="32M" selected>32 MB (recommended)</option>
+                    <option value="64M">64 MB</option>
+                    <option value="128M">128 MB</option>
+                    <option value="256M">256 MB</option>
+                </select>
+                <?= dbp_field_close('Should be >= Max Upload Size.') ?>
+
+                <?= dbp_field_open('PHP Memory Limit', 'dbpPhpTuneMem', 'Memory Limit', 'Maximum RAM a single PHP request is allowed to use. Raise to 512M for heavy WordPress builders or imports.', true) ?>
+                <select id="dbpPhpTuneMem" name="memory_limit" class="dbp-select">
+                    <option value="128M">128 MB (lightweight)</option>
+                    <option value="256M" selected>256 MB (recommended)</option>
+                    <option value="512M">512 MB (heavy apps)</option>
+                    <option value="1024M">1 GB (imports/exports)</option>
+                </select>
+                <?= dbp_field_close('Default: 256 MB.') ?>
+
+                <?= dbp_field_open('Max Execution Time', 'dbpPhpTuneExec', 'Execution Timeout', 'How long a PHP script may run before stopping safely (in seconds).', true) ?>
+                <select id="dbpPhpTuneExec" name="max_execution_time" class="dbp-select">
+                    <option value="30">30 seconds</option>
+                    <option value="60" selected>60 seconds (recommended)</option>
+                    <option value="120">120 seconds</option>
+                    <option value="300">300 seconds (5 min)</option>
+                </select>
+                <?= dbp_field_close('Default: 60s.') ?>
+
+                <?= dbp_field_open('Max Input Vars', 'dbpPhpTuneVars', 'Max Input Variables', 'How many fields a single form can submit (increase to 5000 for large WordPress menus).', true) ?>
+                <select id="dbpPhpTuneVars" name="max_input_vars" class="dbp-select">
+                    <option value="2000" selected>2,000 (recommended)</option>
+                    <option value="5000">5,000 (large forms/menus)</option>
+                    <option value="10000">10,000</option>
+                </select>
+                <?= dbp_field_close('Default: 2,000.') ?>
+
+                <?= dbp_field_open('Display Errors', 'dbpPhpTuneErr', 'Show Errors in Browser', 'Keep Off on live websites so attackers cannot see internal file paths.', true) ?>
+                <select id="dbpPhpTuneErr" name="display_errors" class="dbp-select">
+                    <option value="Off" selected>Off — Recommended (Secure)</option>
+                    <option value="On">On — Temporary Debug Only</option>
+                </select>
+                <?= dbp_field_close('Always keep Off in production.') ?>
+            </div>
+            <div class="dbp-form-actions">
+                <button type="submit" id="dbpPhpTuneSaveBtn" class="dbp-btn-primary">Test &amp; Apply PHP 8.4 Settings</button>
+            </div>
+        </form>
+        <div id="dbpPhpTuneStatus" class="dbp-preflight-card" hidden></div>
+    </div>
+
+    <!-- 1-Click Systemd App Service Deployer (Admin-Only, Non-Root) -->
+    <div class="dbp-card">
+        <div class="dbp-card-head">
+            <div>
+                <h2>1-Click Background App Service Deployer (Non-Root)</h2>
+                <p class="dbp-muted dbp-small">Deploy a Python, Node.js, or custom app as a managed <code>systemd</code> service running safely as <code>www-data</code> or <code>nexus</code> with memory/CPU caps and <code>127.0.0.1</code> binding.</p>
+            </div>
+            <?= dbp_impact_badge('safe', 'Isolated Service') ?>
+        </div>
+
+        <form id="dbpSystemdAppForm" class="dbp-guided-form">
+            <div class="dbp-form-grid">
+                <?= dbp_field_open('App Service Name', 'dbpSysAppSlug', 'App Slug', 'Short unique name (lowercase, numbers, dashes). Creates dbpanel-app-<name>.service.', true) ?>
+                <input type="text" id="dbpSysAppSlug" name="slug" data-dbp-sanitize="slug" required maxlength="32" placeholder="e.g. my_api" class="dbp-input dbp-mono">
+                <?= dbp_field_close('Example: billing_api or docs_bot') ?>
+
+                <?= dbp_account_select($tenantsList, $defaultTenant, 'tenant_slug', 'dbpSysAppTenant', true, true) ?>
+
+                <?= dbp_field_open('Runtime', 'dbpSysAppRt', 'App Runtime', 'Type of application you are running.') ?>
+                <select id="dbpSysAppRt" name="runtime" class="dbp-select">
+                    <option value="python">Python (Flask / FastAPI / Uvicorn)</option>
+                    <option value="node">Node.js (Express / Next.js)</option>
+                    <option value="php">PHP Worker / Queue</option>
+                    <option value="custom">Custom Binary / Script</option>
+                </select>
+                <?= dbp_field_close('Pick the runtime matching your app.') ?>
+
+                <?= dbp_field_open('Resource Preset', 'dbpSysAppPreset', 'CPU & Memory Caps', 'Sets safe limits so one app can never exhaust server RAM.') ?>
+                <select id="dbpSysAppPreset" class="dbp-select">
+                    <option value="256:100" selected>Starter — 256 MB RAM / 100% CPU</option>
+                    <option value="512:200">Standard — 512 MB RAM / 200% CPU</option>
+                    <option value="1024:300">Pro — 1 GB RAM / 300% CPU</option>
+                </select>
+                <?= dbp_field_close('Default: Starter (256 MB).') ?>
+
+                <?= dbp_field_open('App Folder Path', 'dbpSysAppDir', 'Working Directory', 'Must start with /srv/tenants/ or /opt/.', true) ?>
+                <input type="text" id="dbpSysAppDir" name="working_dir" required placeholder="/srv/tenants/my_account/app" class="dbp-input dbp-mono">
+                <?= dbp_field_close('Example: /srv/tenants/acme_web/api') ?>
+
+                <?= dbp_field_open('Start Command (Full Path)', 'dbpSysAppExec', 'ExecStart Command', 'Absolute path to binary and arguments. Shell symbols like ; | & are blocked for safety.', true) ?>
+                <input type="text" id="dbpSysAppExec" name="exec_start" required placeholder="/usr/bin/python3 app.py" class="dbp-input dbp-mono">
+                <?= dbp_field_close('Example: /usr/bin/python3 /opt/myapp/server.py') ?>
+
+                <?= dbp_field_open('Local Port', 'dbpSysAppPort', 'Loopback Port', 'Your app binds to 127.0.0.1:<port>, then wire a Website Reverse Proxy to it.') ?>
+                <input type="number" id="dbpSysAppPort" name="port" value="8090" min="1024" max="65535" class="dbp-input">
+                <?= dbp_field_close('Range: 1024–65535.') ?>
+
+                <?= dbp_field_open('Run As User', 'dbpSysAppUser', 'Run As Non-Root User', 'Root execution is unconditionally blocked.') ?>
+                <select id="dbpSysAppUser" name="run_user" class="dbp-select">
+                    <option value="www-data" selected>www-data (recommended)</option>
+                    <option value="nexus">nexus</option>
+                </select>
+                <?= dbp_field_close('Never runs as root.') ?>
+            </div>
+            <div class="dbp-form-actions">
+                <button type="submit" id="dbpSysAppSubmitBtn" class="dbp-btn-primary">Deploy &amp; Start App Service</button>
+            </div>
+        </form>
+        <div id="dbpSysAppStatus" class="dbp-preflight-card" hidden></div>
+    </div>
+    <?php endif; ?>
+
     <!-- 2. Deploy User-Space App / Rootless Container -->
     <div class="dbp-card">
         <div class="dbp-card-head">

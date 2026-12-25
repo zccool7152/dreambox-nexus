@@ -34,6 +34,11 @@ class SafeProcessRunner
         '/usr/bin/systemctl',
         '/usr/bin/journalctl',
         '/usr/bin/timedatectl',
+        '/usr/sbin/php-fpm8.4',
+        '/usr/bin/mongosh',
+        '/usr/bin/mongodump',
+        '/usr/bin/mariadb',
+        '/usr/bin/mysqldump',
     ];
 
     /** @var callable|null */

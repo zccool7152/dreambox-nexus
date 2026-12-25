@@ -25,11 +25,11 @@ class DatabaseManager
 {
     public const COLLECTION = 'panel_databases';
     /** @var list<string> */
-    public const VALID_ENGINES = ['mysql', 'postgres'];
+    public const VALID_ENGINES = ['mongodb', 'mysql', 'postgres'];
     public const IDENTIFIER_PATTERN = '/^[a-z0-9_]{1,48}$/';
     /** @var list<string> */
     public const RESERVED_NAMES = [
-        'mysql', 'information_schema', 'performance_schema', 'sys',
+        'dreambox_nexus', 'mysql', 'information_schema', 'performance_schema', 'sys',
         'postgres', 'template0', 'template1', 'dbpanel', 'admin', 'local', 'config', 'root',
     ];
 
@@ -437,6 +437,9 @@ class DatabaseManager
             'psql_client' => is_executable('/usr/bin/psql'),
             'pg_dump' => is_executable('/usr/bin/pg_dump'),
             'pdo_pgsql' => extension_loaded('pdo_pgsql'),
+            'mongosh' => is_executable('/usr/bin/mongosh'),
+            'mongodump' => is_executable('/usr/bin/mongodump'),
+            'mongodb_ext' => extension_loaded('mongodb'),
             'db_admin_url' => $adminUrl !== '' && str_starts_with($adminUrl, 'https://') ? $adminUrl : null,
         ];
     }

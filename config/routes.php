@@ -3220,3 +3220,54 @@ $router->post('/api/v1/panel/server/cron', function (Request $req) use ($getServ
 $router->delete('/api/v1/panel/server/cron/{slug}', function (Request $req, string $slug) use ($getServerManagerController) {
     return $getServerManagerController()->deleteCron($req, $slug);
 }, [], 'api.panel.server.cron.delete');
+
+// ── DBPanel v2 Phase 3: PHP Tuning, Systemd Apps & MongoDB/Engine Suite (DBPANEL-36) ──
+$getServerAppsDbController = function () use ($app): \Nexus\Panel\Server\ServerAppsDbController {
+    /** @var Database $db */
+    $db = $app->getContainer()->make(Database::class);
+    $session = new \Nexus\Security\Session($db);
+    $hasher = new \Nexus\Crypto\Hasher();
+    $auth = new \Nexus\Auth\Auth($session, $hasher, $db);
+
+    $basePath = $app->getBasePath();
+    $panelConfigFile = $basePath . '/config/panel.php';
+    $panelConfig = is_file($panelConfigFile) ? (require $panelConfigFile) : [];
+    if (!is_array($panelConfig)) {
+        $panelConfig = [];
+    }
+
+    $panelDb = new \Nexus\Panel\PanelDatabase(
+        is_array($panelConfig['database'] ?? null) ? $panelConfig['database'] : null
+    );
+    $audit = new \Nexus\Panel\AuditLedger($panelDb);
+    $broker = new \Nexus\Panel\Broker\BrokerClient((string)($panelConfig['broker_socket'] ?? '/run/panel/agent.sock'));
+    $contextMgr = new \Nexus\Panel\ContextManager($panelDb, $audit);
+    $jwtService = new \Nexus\Panel\PanelJwtService();
+    $csrf = new \Nexus\Security\Csrf((string)\Nexus\Core\Env::get('APP_KEY', ''));
+
+    return new \Nexus\Panel\Server\ServerAppsDbController($auth, $contextMgr, $broker, $jwtService, $csrf, $session);
+};
+
+$router->post('/api/v1/panel/php/tuning', function (Request $req) use ($getServerAppsDbController) {
+    return $getServerAppsDbController()->tunePhp($req);
+}, [], 'api.panel.php.tuning');
+
+$router->post('/api/v1/panel/apps/deploy-service', function (Request $req) use ($getServerAppsDbController) {
+    return $getServerAppsDbController()->deploySystemdApp($req);
+}, [], 'api.panel.apps.deploy_service');
+
+$router->delete('/api/v1/panel/apps/deploy-service/{slug}', function (Request $req, string $slug) use ($getServerAppsDbController) {
+    return $getServerAppsDbController()->removeSystemdApp($req, $slug);
+}, [], 'api.panel.apps.remove_service');
+
+$router->post('/api/v1/panel/databases/mongo/provision', function (Request $req) use ($getServerAppsDbController) {
+    return $getServerAppsDbController()->provisionMongoDatabase($req);
+}, [], 'api.panel.databases.mongo.provision');
+
+$router->post('/api/v1/panel/databases/mongo/dump', function (Request $req) use ($getServerAppsDbController) {
+    return $getServerAppsDbController()->dumpMongoDatabase($req);
+}, [], 'api.panel.databases.mongo.dump');
+
+$router->post('/api/v1/panel/databases/engines/install', function (Request $req) use ($getServerAppsDbController) {
+    return $getServerAppsDbController()->installDbEngine($req);
+}, [], 'api.panel.databases.engines.install');

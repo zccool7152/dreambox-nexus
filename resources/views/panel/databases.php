@@ -82,12 +82,45 @@ $defaultTenant = ($activeRole === 'user' && $activeTenant !== 'global') ? $activ
                 <p class="dbp-muted dbp-small">Strict tenant-prefixed identifiers (<code>^[a-z0-9_]{1,48}$</code>), least-privilege grants, <code>localhost</code> default allowlist, and <code>0600</code> logical dumps.</p>
             </div>
             <div class="dbp-actions-cell">
+                <span class="dbp-pill <?= !empty($engInfo['mongodb_ext']) ? 'pill-ok' : 'pill-warn' ?>">MongoDB 8.0: <?= !empty($engInfo['mongodb_ext']) ? 'READY' : 'N/A' ?></span>
                 <span class="dbp-pill <?= !empty($engInfo['mysql_client']) ? 'pill-ok' : 'pill-warn' ?>">MySQL/MariaDB: <?= !empty($engInfo['mysql_client']) ? 'READY' : 'N/A' ?></span>
                 <span class="dbp-pill <?= !empty($engInfo['psql_client']) ? 'pill-ok' : 'pill-warn' ?>">PostgreSQL: <?= !empty($engInfo['psql_client']) ? 'READY' : 'N/A' ?></span>
+                <?php if (!empty($isAdminCtx) && empty($engInfo['mysql_client'])): ?>
+                    <button type="button" id="dbpInstallMariaDbBtn" class="dbp-btn-secondary dbp-btn-sm">Install MariaDB</button>
+                <?php endif; ?>
+                <?php if (!empty($isAdminCtx) && empty($engInfo['psql_client'])): ?>
+                    <button type="button" id="dbpInstallPostgresBtn" class="dbp-btn-secondary dbp-btn-sm">Install PostgreSQL</button>
+                <?php endif; ?>
                 <?php if (!empty($engInfo['db_admin_url'])): ?>
                     <a href="<?= View::escape((string)$engInfo['db_admin_url']) ?>" target="_blank" rel="noopener noreferrer" class="dbp-btn-secondary dbp-btn-sm">DB Admin UI</a>
                 <?php endif; ?>
             </div>
+        </div>
+
+        <?php if (!empty($isAdminCtx)): ?>
+            <div class="dbp-divider-top">
+                <h3>Quick Create: MongoDB 8.0 Database + User (Recommended)</h3>
+                <p class="dbp-muted dbp-small">Creates an isolated MongoDB database with a least-privilege <code>readWrite</code> user and a strong auto-generated password shown <strong>only once</strong>. Control-plane databases (<code>dreambox_nexus</code>, <code>dbpanel</code>) are protected.</p>
+                <form id="dbpMongoCreateForm" class="dbp-guided-form">
+                    <div class="dbp-form-grid">
+                        <?= dbp_account_select($tenantsList, $defaultTenant, 'tenant_slug', 'dbpMongoTenant', true, true) ?>
+                        <?= dbp_field_open('Short Database Name', 'dbpMongoName', 'Database Name', 'We automatically prefix this with your Customer Account name so databases never collide. Example: "shop" becomes "acme_shop".', true) ?>
+                        <input type="text" id="dbpMongoName" name="name" data-dbp-sanitize="osuser" placeholder="e.g. shop" required maxlength="36" class="dbp-input dbp-mono">
+                        <?= dbp_field_close('Example: shop or crm (lowercase letters, numbers, underscores).') ?>
+                        <?= dbp_field_open('Username Suffix (Optional)', 'dbpMongoUser', 'Database Username', 'Leave blank to match the database name automatically.') ?>
+                        <input type="text" id="dbpMongoUser" name="username" data-dbp-sanitize="osuser" placeholder="Auto-matches DB name" maxlength="36" class="dbp-input dbp-mono">
+                        <?= dbp_field_close('Optional. Auto-prefixed to your account.') ?>
+                    </div>
+                    <div class="dbp-form-actions">
+                        <button type="submit" id="dbpMongoCreateBtn" class="dbp-btn-primary">Create MongoDB Database &amp; Show Credentials</button>
+                    </div>
+                </form>
+                <div id="dbpMongoCredBox" class="dbp-preflight-card is-ok" hidden></div>
+            </div>
+        <?php endif; ?>
+
+        <div class="dbp-divider-top">
+            <h3>MySQL / MariaDB &amp; PostgreSQL Databases</h3>
         </div>
 
         <form id="dbpDbCreateForm" class="dbp-form-grid">

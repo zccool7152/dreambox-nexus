@@ -3078,4 +3078,170 @@
     if (window.location.search.includes('tab=server') && srvSection) {
         loadServerOverview(false);
     }
+
+    // ── DBPanel v2 Phase 3: Visual PHP Tuning, Systemd Apps & MongoDB Suite ──
+    const phpTuneForm = document.getElementById('dbpPhpServerTuneForm');
+    const phpTuneStatus = document.getElementById('dbpPhpTuneStatus');
+    if (phpTuneForm) {
+        phpTuneForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const btn = document.getElementById('dbpPhpTuneSaveBtn');
+            const orig = btn ? btn.textContent : '';
+            if (btn) { btn.disabled = true; btn.textContent = 'Testing & Reloading…'; }
+            const fd = new FormData(phpTuneForm);
+            try {
+                const payload = await apiFetch('/api/v1/panel/php/tuning', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        upload_max_filesize: String(fd.get('upload_max_filesize') || '32M'),
+                        post_max_size: String(fd.get('post_max_size') || '32M'),
+                        memory_limit: String(fd.get('memory_limit') || '256M'),
+                        max_execution_time: Number(fd.get('max_execution_time') || 60),
+                        max_input_vars: Number(fd.get('max_input_vars') || 2000),
+                        display_errors: String(fd.get('display_errors') || 'Off'),
+                    }),
+                });
+                if (phpTuneStatus) {
+                    phpTuneStatus.hidden = false;
+                    phpTuneStatus.className = 'dbp-preflight-card is-ok';
+                    phpTuneStatus.textContent = payload.message || 'PHP 8.4 settings applied safely.';
+                }
+                showToast(payload.message || 'PHP 8.4 settings applied.');
+            } catch (err) {
+                if (phpTuneStatus) {
+                    phpTuneStatus.hidden = false;
+                    phpTuneStatus.className = 'dbp-preflight-card is-error';
+                    phpTuneStatus.textContent = err.message || 'PHP tuning rolled back.';
+                }
+                showToast(err.message || 'PHP tuning failed.', true);
+            } finally {
+                if (btn) { btn.disabled = false; btn.textContent = orig; }
+            }
+        });
+    }
+
+    const sysAppForm = document.getElementById('dbpSystemdAppForm');
+    const sysAppStatus = document.getElementById('dbpSysAppStatus');
+    const sysAppPreset = document.getElementById('dbpSysAppPreset');
+    if (sysAppForm) {
+        sysAppForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const btn = document.getElementById('dbpSysAppSubmitBtn');
+            const orig = btn ? btn.textContent : '';
+            if (btn) { btn.disabled = true; btn.textContent = 'Deploying Service…'; }
+            const fd = new FormData(sysAppForm);
+            const [memMb, cpuPct] = String(sysAppPreset ? sysAppPreset.value : '256:100').split(':').map(Number);
+            try {
+                const payload = await apiFetch('/api/v1/panel/apps/deploy-service', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        slug: sanitizeSlugValue(fd.get('slug')),
+                        tenant_slug: String(fd.get('tenant_slug') || '').trim(),
+                        runtime: String(fd.get('runtime') || 'custom'),
+                        working_dir: String(fd.get('working_dir') || '').trim(),
+                        exec_start: String(fd.get('exec_start') || '').trim(),
+                        port: Number(fd.get('port') || 8090),
+                        memory_max_mb: memMb || 256,
+                        cpu_quota_pct: cpuPct || 100,
+                        run_user: String(fd.get('run_user') || 'www-data'),
+                    }),
+                });
+                if (sysAppStatus) {
+                    sysAppStatus.hidden = false;
+                    sysAppStatus.className = 'dbp-preflight-card is-ok';
+                    sysAppStatus.textContent = payload.message || 'App service deployed.';
+                }
+                showToast(payload.message || 'App service deployed.');
+            } catch (err) {
+                if (sysAppStatus) {
+                    sysAppStatus.hidden = false;
+                    sysAppStatus.className = 'dbp-preflight-card is-error';
+                    sysAppStatus.textContent = err.message || 'Could not deploy app service.';
+                }
+                showToast(err.message || 'Could not deploy app service.', true);
+            } finally {
+                if (btn) { btn.disabled = false; btn.textContent = orig; }
+            }
+        });
+    }
+
+    const mongoCreateForm = document.getElementById('dbpMongoCreateForm');
+    const mongoCredBox = document.getElementById('dbpMongoCredBox');
+    if (mongoCreateForm) {
+        mongoCreateForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const btn = document.getElementById('dbpMongoCreateBtn');
+            const orig = btn ? btn.textContent : '';
+            if (btn) { btn.disabled = true; btn.textContent = 'Provisioning…'; }
+            const fd = new FormData(mongoCreateForm);
+            try {
+                const payload = await apiFetch('/api/v1/panel/databases/mongo/provision', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        tenant_slug: String(fd.get('tenant_slug') || '').trim(),
+                        name: sanitizeOsUserValue(fd.get('name')),
+                        username: sanitizeOsUserValue(fd.get('username') || fd.get('name')),
+                    }),
+                });
+                const d = payload.data || {};
+                const creds = d.one_time_credentials || {};
+                if (mongoCredBox) {
+                    mongoCredBox.textContent = '';
+                    mongoCredBox.hidden = false;
+                    mongoCredBox.className = 'dbp-preflight-card is-ok';
+                    const head = document.createElement('strong');
+                    head.textContent = 'Created ' + (d.database || '') + ' — Save this password NOW (shown once only):';
+                    mongoCredBox.appendChild(head);
+                    [
+                        ['URI', creds.uri],
+                        ['PHP', creds.php_snippet],
+                        ['Node.js', creds.node_snippet],
+                        ['Python', creds.python_snippet],
+                    ].forEach(([label, val]) => {
+                        if (!val) return;
+                        const row = document.createElement('div');
+                        row.className = 'dbp-small dbp-mono';
+                        row.style.marginTop = '6px';
+                        row.textContent = label + ': ' + val;
+                        mongoCredBox.appendChild(row);
+                    });
+                }
+                showToast(payload.message || 'MongoDB database provisioned.');
+            } catch (err) {
+                if (mongoCredBox) {
+                    mongoCredBox.hidden = false;
+                    mongoCredBox.className = 'dbp-preflight-card is-error';
+                    mongoCredBox.textContent = err.message || 'Could not provision MongoDB database.';
+                }
+                showToast(err.message || 'Could not provision MongoDB database.', true);
+            } finally {
+                if (btn) { btn.disabled = false; btn.textContent = orig; }
+            }
+        });
+    }
+
+    function wireInstallEngineBtn(btnId, engine, label) {
+        const btn = document.getElementById(btnId);
+        if (!btn) return;
+        btn.addEventListener('click', async () => {
+            if (!window.confirm('Install and enable ' + label + ' server on this host?')) return;
+            const orig = btn.textContent;
+            btn.disabled = true;
+            btn.textContent = 'Installing…';
+            try {
+                const payload = await apiFetch('/api/v1/panel/databases/engines/install', {
+                    method: 'POST',
+                    body: JSON.stringify({ engine }),
+                });
+                showToast(payload.message || (label + ' installed.'));
+                window.setTimeout(() => window.location.reload(), 900);
+            } catch (err) {
+                showToast(err.message || ('Could not install ' + label + '.'), true);
+                btn.disabled = false;
+                btn.textContent = orig;
+            }
+        });
+    }
+    wireInstallEngineBtn('dbpInstallMariaDbBtn', 'mariadb', 'MariaDB / MySQL');
+    wireInstallEngineBtn('dbpInstallPostgresBtn', 'postgresql', 'PostgreSQL');
 })();
