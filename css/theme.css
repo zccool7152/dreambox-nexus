@@ -14536,7 +14536,7 @@ body::after {
 }
 
 .nx-hm-tooltip {
-    position: fixed;
+    position: absolute;
     z-index: 90;
     pointer-events: none;
     padding: 0.45rem 0.65rem;
@@ -14547,6 +14547,7 @@ body::after {
     box-shadow: var(--shadow-md);
     font-size: 12px;
     max-width: 240px;
+    white-space: nowrap;
 }
 
 .nx-hm-tt-date {

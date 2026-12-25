@@ -131,13 +131,14 @@
             }
 
             tooltipEl.hidden = false;
+            var rootRect = root.getBoundingClientRect();
             var rect = cell.getBoundingClientRect();
             var ttRect = tooltipEl.getBoundingClientRect();
-            var left = rect.left + (rect.width / 2) - (ttRect.width / 2);
-            left = Math.max(8, Math.min(window.innerWidth - ttRect.width - 8, left));
-            var top = rect.top - ttRect.height - 8;
+            var left = (rect.left - rootRect.left) + (rect.width / 2) - (ttRect.width / 2);
+            left = Math.max(8, Math.min(rootRect.width - ttRect.width - 8, left));
+            var top = (rect.top - rootRect.top) - ttRect.height - 8;
             if (top < 8) {
-                top = rect.bottom + 8;
+                top = (rect.bottom - rootRect.top) + 8;
             }
             tooltipEl.style.left = left + 'px';
             tooltipEl.style.top = top + 'px';
