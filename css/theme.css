@@ -14562,4 +14562,135 @@ body::after {
     color: #ffffff;
 }
 
+/* ── Split Combo Action Button (e.g. Archive | v Move to folder) ────────── */
+.nx-split-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: stretch;
+    vertical-align: middle;
+}
+
+.nx-split-btn > .nx-split-main {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+    margin: 0;
+}
+
+.nx-split-btn > .nx-split-caret {
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+    border-left: 1px solid rgba(148, 163, 184, 0.45);
+    margin: 0 0 0 -1px;
+    padding-left: 0.42rem;
+    padding-right: 0.42rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.nx-split-btn > .nx-split-caret svg {
+    transition: transform 0.14s ease;
+}
+
+.nx-split-btn.is-open > .nx-split-caret svg {
+    transform: rotate(180deg);
+}
+
+.nx-split-menu {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 5px);
+    min-width: 178px;
+    padding: 0.35rem;
+    border-radius: 12px;
+    border: 1px solid rgba(148, 163, 184, 0.32);
+    background: rgba(255, 255, 255, 0.98);
+    box-shadow: 0 16px 36px -12px rgba(15, 23, 42, 0.28);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    z-index: 120;
+    display: flex;
+    flex-direction: column;
+    gap: 0.12rem;
+}
+
+.nx-split-menu[hidden] {
+    display: none;
+}
+
+.nx-split-menu-head {
+    font: 700 0.62rem/1.2 var(--mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #64748b;
+    padding: 0.2rem 0.5rem 0.28rem;
+}
+
+.nx-split-menu-sep {
+    height: 1px;
+    background: rgba(148, 163, 184, 0.25);
+    margin: 0.22rem 0.3rem;
+}
+
+.nx-split-menu-item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.38rem 0.55rem;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    color: #334155;
+    font: 500 0.78rem/1.25 Inter, system-ui, sans-serif;
+    text-align: left;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.13s ease, color 0.13s ease, border-color 0.13s ease;
+}
+
+.nx-split-menu-item:hover {
+    background: rgba(2, 132, 199, 0.09);
+    border-color: rgba(3, 105, 161, 0.2);
+    color: #0369a1;
+}
+
+.nx-mail-reader-orgbar:not(:has(select)):not(:has(.nx-mail-tag-chip)) {
+    display: none;
+}
+
+:root[data-theme="dark"] .nx-split-menu {
+    background: rgba(15, 23, 42, 0.97);
+    border-color: rgba(56, 189, 248, 0.28);
+    box-shadow: 0 18px 40px -14px rgba(2, 6, 23, 0.75);
+}
+
+:root[data-theme="dark"] .nx-split-menu-head {
+    color: #94a3b8;
+}
+
+:root[data-theme="dark"] .nx-split-menu-item {
+    color: #e2e8f0;
+}
+
+:root[data-theme="dark"] .nx-split-menu-item:hover {
+    background: rgba(56, 189, 248, 0.14);
+    border-color: rgba(56, 189, 248, 0.32);
+    color: #7dd3fc;
+}
+
+:root[data-theme="contrast"] .nx-split-menu {
+    background: #ffffff;
+    border: 2px solid #0f172a;
+}
+
+:root[data-theme="contrast"] .nx-split-menu-item {
+    color: #0f172a;
+}
+
+:root[data-theme="contrast"] .nx-split-menu-item:hover {
+    background: #0f172a;
+    color: #ffffff;
+}
+
 

@@ -373,7 +373,27 @@
                                 <h2 class="nx-mail-reader-subject" id="nxReaderSubject"><?= htmlspecialchars($activeMessage['subject'] ?? '') ?></h2>
                                 <div class="nx-mail-jail-actions">
                                     <button type="button" class="btn btn-primary btn-xs <?= ($activeMessage['folder'] ?? $folder) === 'drafts' ? '' : 'hidden' ?>" id="btnEditDraft">Edit Draft</button>
-                                    <button type="button" class="btn btn-secondary btn-xs" id="btnArchiveMail"><?= $folder === 'archive' ? 'Move to Inbox' : 'Archive' ?></button>
+                                    <div class="nx-split-btn" id="nxArchiveSplit">
+                                        <button type="button" class="btn btn-secondary btn-xs nx-split-main" id="btnArchiveMail"><?= $folder === 'archive' ? 'Move to Inbox' : 'Archive' ?></button>
+                                        <button type="button" class="btn btn-secondary btn-xs nx-split-caret" id="btnArchiveMenuToggle" aria-haspopup="menu" aria-expanded="false" aria-controls="nxArchiveFolderMenu" aria-label="Move to folder" title="Move to folder">
+                                            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>
+                                        </button>
+                                        <div class="nx-split-menu" id="nxArchiveFolderMenu" role="menu" aria-label="Move to folder" hidden>
+                                            <div class="nx-split-menu-head">Move to folder</div>
+                                            <button type="button" class="nx-split-menu-item" role="menuitem" data-move-folder="inbox">Inbox</button>
+                                            <button type="button" class="nx-split-menu-item" role="menuitem" data-move-folder="archive">Archive</button>
+                                            <button type="button" class="nx-split-menu-item" role="menuitem" data-move-folder="trash">Trash</button>
+                                            <?php if (!empty($wsFolders)): ?>
+                                                <div class="nx-split-menu-sep" role="separator"></div>
+                                                <?php foreach ($wsFolders as $cf): ?>
+                                                    <button type="button" class="nx-split-menu-item" role="menuitem" data-move-folder="folder:<?= htmlspecialchars((string)$cf['id'], ENT_QUOTES, 'UTF-8') ?>">
+                                                        <span class="nx-mail-color-dot" style="background-color: <?= htmlspecialchars((string)$cf['color'], ENT_QUOTES, 'UTF-8') ?>;"></span>
+                                                        <span><?= htmlspecialchars((string)$cf['name'], ENT_QUOTES, 'UTF-8') ?></span>
+                                                    </button>
+                                                <?php endforeach; ?>
+                                            <?php endif; ?>
+                                        </div>
+                                    </div>
                                     <button type="button" class="btn btn-secondary btn-xs" id="btnReplyMail">Reply</button>
                                     <button type="button" class="btn btn-secondary btn-xs" id="btnTrashMail">
                                         <?= $folder === 'trash' ? 'Delete Forever' : 'Trash' ?>
@@ -382,15 +402,6 @@
                                 </div>
                             </div>
                             <div class="nx-mail-reader-orgbar">
-                                <select id="nxReaderMoveFolder" class="nx-mail-org-select" aria-label="Move to folder">
-                                    <option value="">Move to folder…</option>
-                                    <option value="inbox">Inbox</option>
-                                    <option value="archive">Archive</option>
-                                    <option value="trash">Trash</option>
-                                    <?php foreach ($wsFolders as $cf): ?>
-                                        <option value="folder:<?= htmlspecialchars($cf['id']) ?>"><?= htmlspecialchars($cf['name']) ?></option>
-                                    <?php endforeach; ?>
-                                </select>
                                 <?php if (!empty($wsTags)): ?>
                                     <select id="nxReaderAddTag" class="nx-mail-org-select" aria-label="Add tag">
                                         <option value="">+ Add tag…</option>

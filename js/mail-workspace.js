@@ -532,15 +532,45 @@
         });
     }
 
-    var moveFolderSel = document.getElementById('nxReaderMoveFolder');
-    if (moveFolderSel) {
-        moveFolderSel.addEventListener('change', async function () {
-            var msgId = getSelectedMessageId();
-            var target = moveFolderSel.value;
-            if (!msgId || !target) return;
-            var out = await postAction({ _action: 'move_folder', message_id: msgId, folder: target });
-            if (out.res.ok) {
-                window.location.href = appBase + '/mail/?folder=' + encodeURIComponent(target);
+    var archiveSplit = document.getElementById('nxArchiveSplit');
+    var archiveMenuBtn = document.getElementById('btnArchiveMenuToggle');
+    var archiveMenu = document.getElementById('nxArchiveFolderMenu');
+
+    function setArchiveMenuOpen(open) {
+        if (!archiveMenu || !archiveMenuBtn) return;
+        archiveMenu.hidden = !open;
+        archiveMenuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (archiveSplit) archiveSplit.classList.toggle('is-open', open);
+    }
+
+    if (archiveMenuBtn && archiveMenu) {
+        archiveMenuBtn.addEventListener('click', function (e) {
+            e.stopPropagation();
+            setArchiveMenuOpen(archiveMenu.hidden);
+        });
+
+        archiveMenu.querySelectorAll('[data-move-folder]').forEach(function (item) {
+            item.addEventListener('click', async function () {
+                var msgId = getSelectedMessageId();
+                var target = item.getAttribute('data-move-folder') || '';
+                setArchiveMenuOpen(false);
+                if (!msgId || !target) return;
+                var out = await postAction({ _action: 'move_folder', message_id: msgId, folder: target });
+                if (out.res.ok) {
+                    window.location.href = appBase + '/mail/?folder=' + encodeURIComponent(target);
+                }
+            });
+        });
+
+        document.addEventListener('click', function (e) {
+            if (archiveMenu.hidden) return;
+            if (archiveSplit && archiveSplit.contains(e.target)) return;
+            setArchiveMenuOpen(false);
+        });
+
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' && !archiveMenu.hidden) {
+                setArchiveMenuOpen(false);
             }
         });
     }
