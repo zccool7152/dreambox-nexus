@@ -744,7 +744,7 @@
             if (fvShowTab) fvShowTab.checked = folderObj.show_as_tab !== false;
             if (fvIncArch) fvIncArch.checked = Boolean(folderObj.include_archived);
             if (fvMatchMode) fvMatchMode.value = folderObj.match_mode === 'all' ? 'all' : 'any';
-            if (fvDeleteBtn) fvDeleteBtn.classList.remove('hidden');
+            if (fvDeleteBtn) fvDeleteBtn.hidden = false;
             var rules = Array.isArray(folderObj.filter_rules) ? folderObj.filter_rules : [];
             if (rules.length === 0) addFvRuleRow();
             else rules.forEach(addFvRuleRow);
@@ -756,15 +756,19 @@
             if (fvShowTab) fvShowTab.checked = true;
             if (fvIncArch) fvIncArch.checked = false;
             if (fvMatchMode) fvMatchMode.value = 'any';
-            if (fvDeleteBtn) fvDeleteBtn.classList.add('hidden');
+            if (fvDeleteBtn) fvDeleteBtn.hidden = true;
             addFvRuleRow();
         }
-        fvModal.classList.remove('hidden');
+        fvModal.classList.add('show');
+        fvModal.setAttribute('aria-hidden', 'false');
         if (fvName) fvName.focus();
     }
 
     function closeFolderViewModal() {
-        if (fvModal) fvModal.classList.add('hidden');
+        if (fvModal) {
+            fvModal.classList.remove('show');
+            fvModal.setAttribute('aria-hidden', 'true');
+        }
     }
 
     var btnNewFv = document.getElementById('btnNewFolderViewTab');
@@ -774,7 +778,7 @@
             e.preventDefault();
             e.stopPropagation();
             var id = btn.getAttribute('data-edit-folder-view') || '';
-            var found = (wsData.customFolders || []).find(function (f) { return String(f.id) === id; });
+            var found = (wsData.folders || wsData.customFolders || []).find(function (f) { return String(f.id) === id; });
             openFolderViewModal(found || null);
         });
     });
@@ -782,6 +786,16 @@
     var btnCancelFv = document.getElementById('btnFvCancel');
     if (btnCloseFv) btnCloseFv.addEventListener('click', closeFolderViewModal);
     if (btnCancelFv) btnCancelFv.addEventListener('click', closeFolderViewModal);
+    if (fvModal) {
+        fvModal.addEventListener('click', function (e) {
+            if (e.target === fvModal) closeFolderViewModal();
+        });
+    }
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && fvModal && fvModal.classList.contains('show')) {
+            closeFolderViewModal();
+        }
+    });
     var btnAddRule = document.getElementById('btnFvAddRule');
     if (btnAddRule) btnAddRule.addEventListener('click', function () { addFvRuleRow(); });
 
@@ -809,20 +823,33 @@
                     });
                 });
             }
-            var out = await postAction({
-                _action: 'save_folder',
-                id: fvId ? fvId.value : '',
-                name: fvName ? fvName.value.trim() : '',
-                color: fvColor ? fvColor.value : '#0284c7',
-                show_as_tab: fvShowTab ? fvShowTab.checked : true,
-                include_archived: fvIncArch ? fvIncArch.checked : false,
-                match_mode: fvMatchMode ? fvMatchMode.value : 'any',
-                filter_rules: rules,
-            });
-            if (out.res.ok && out.json && out.json.data && out.json.data.folder) {
-                window.location.href = appBase + '/mail/?folder=' + encodeURIComponent('folder:' + out.json.data.folder.id);
-            } else if (fvStatus) {
-                fvStatus.textContent = (out.json && out.json.message) || 'Could not save folder view.';
+            var btnSaveFv = document.getElementById('btnFvSave');
+            if (btnSaveFv) btnSaveFv.disabled = true;
+            if (fvStatus) fvStatus.textContent = 'Saving...';
+            try {
+                var out = await postAction({
+                    _action: 'save_folder',
+                    id: fvId ? fvId.value : '',
+                    name: fvName ? fvName.value.trim() : '',
+                    color: fvColor ? fvColor.value : '#0284c7',
+                    show_as_tab: fvShowTab ? fvShowTab.checked : true,
+                    include_archived: fvIncArch ? fvIncArch.checked : false,
+                    match_mode: fvMatchMode ? fvMatchMode.value : 'any',
+                    filter_rules: rules,
+                });
+                if (out.res.ok && out.json && out.json.data && out.json.data.folder) {
+                    window.location.href = appBase + '/mail/?folder=' + encodeURIComponent('folder:' + out.json.data.folder.id);
+                    return;
+                }
+                if (fvStatus) {
+                    fvStatus.textContent = (out.json && out.json.message) || 'Could not save folder view.';
+                }
+            } catch (err) {
+                if (fvStatus) {
+                    fvStatus.textContent = (err && err.message) || 'Network error saving folder view.';
+                }
+            } finally {
+                if (btnSaveFv) btnSaveFv.disabled = false;
             }
         });
     }
@@ -971,7 +998,7 @@
     }
 
     function anyModalOpen() {
-        return ['composeModal', 'mailSettingsModal', 'accountsModal', 'trustedSendersModal'].some(function (id) {
+        return ['composeModal', 'mailSettingsModal', 'accountsModal', 'trustedSendersModal', 'nxFolderViewModal'].some(function (id) {
             var el = document.getElementById(id);
             return el && el.classList.contains('show');
         });

@@ -14891,6 +14891,8 @@ body::after {
 .nx-mail-fv-modal {
     max-width: 580px;
     width: min(94vw, 580px);
+    max-height: 88vh;
+    overflow-y: auto;
 }
 
 .nx-mail-fv-form {

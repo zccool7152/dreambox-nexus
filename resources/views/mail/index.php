@@ -9,8 +9,8 @@
     <link rel="icon" type="image/png" sizes="16x16" href="<?= htmlspecialchars($appBase) ?>/brand/favicon-16x16.png">
     <link rel="apple-touch-icon" sizes="180x180" href="<?= htmlspecialchars($appBase) ?>/brand/apple-touch-icon.png">
     <link rel="manifest" href="<?= htmlspecialchars($appBase) ?>/brand/site.webmanifest">
-    <link rel="stylesheet" href="<?= htmlspecialchars($appBase) ?>/css/theme.css?v=<?= file_exists(dirname(__DIR__, 2) . '/css/theme.css') ? filemtime(dirname(__DIR__, 2) . '/css/theme.css') : time() ?>">
-    <link rel="stylesheet" href="<?= htmlspecialchars($appBase) ?>/css/mail-workspace.css?v=<?= file_exists(dirname(__DIR__, 2) . '/css/mail-workspace.css') ? filemtime(dirname(__DIR__, 2) . '/css/mail-workspace.css') : time() ?>">
+    <link rel="stylesheet" href="<?= htmlspecialchars($appBase) ?>/css/theme.css?v=<?= file_exists(dirname(__DIR__, 3) . '/css/theme.css') ? filemtime(dirname(__DIR__, 3) . '/css/theme.css') : time() ?>">
+    <link rel="stylesheet" href="<?= htmlspecialchars($appBase) ?>/css/mail-workspace.css?v=<?= file_exists(dirname(__DIR__, 3) . '/css/mail-workspace.css') ? filemtime(dirname(__DIR__, 3) . '/css/mail-workspace.css') : time() ?>">
 </head>
 <body>
     <?php include dirname(__DIR__) . "/partials/topbar.php"; ?>
@@ -2642,9 +2642,9 @@
         }
     })();
     </script>
-    <!-- Folder View & Dynamic Filter Modal (NEXUS-66) -->
-    <div class="nx-mail-modal-backdrop hidden" id="nxFolderViewModal" role="dialog" aria-modal="true" aria-labelledby="nxFvModalTitle">
-        <div class="nx-mail-modal nx-mail-fv-modal">
+    <!-- Folder View & Dynamic Filter Modal (NEXUS-66 / NEXUS-67) -->
+    <div class="nx-mail-modal" id="nxFolderViewModal" role="dialog" aria-modal="true" aria-labelledby="nxFvModalTitle" aria-hidden="true">
+        <div class="nx-mail-modal-card nx-mail-fv-modal">
             <div class="nx-mail-modal-head">
                 <h2 class="h5 mb-0" id="nxFvModalTitle">Folder View &amp; Filters</h2>
                 <button type="button" class="btn btn-secondary btn-xs" id="btnCloseFvModal" aria-label="Close">×</button>
@@ -2685,7 +2685,7 @@
                 <div id="nxFvRulesList" class="nx-fv-rules-list"></div>
                 <div id="nxFvStatus" class="small text-muted" role="status" aria-live="polite"></div>
                 <div class="nx-mail-fv-foot">
-                    <button type="button" class="btn btn-danger btn-xs hidden" id="btnFvDelete">Delete Folder</button>
+                    <button type="button" class="btn btn-danger btn-xs" id="btnFvDelete" hidden>Delete Folder</button>
                     <div class="d-flex gap-2">
                         <button type="button" class="btn btn-secondary btn-sm" id="btnFvCancel">Cancel</button>
                         <button type="submit" class="btn btn-primary btn-sm" id="btnFvSave">Save Folder View</button>
@@ -2698,7 +2698,7 @@
     <?php if (!empty($hasMailAccess) && empty($needsClaim) && isset($wsJson)): ?>
         <script type="application/json" id="nxMailWorkspaceData"><?= $wsJson ?></script>
     <?php endif; ?>
-    <script src="<?= htmlspecialchars($appBase) ?>/js/mail-workspace.js?v=<?= file_exists(dirname(__DIR__, 2) . '/js/mail-workspace.js') ? filemtime(dirname(__DIR__, 2) . '/js/mail-workspace.js') : time() ?>" nonce="<?= htmlspecialchars($nonce ?? '') ?>" defer></script>
+    <script src="<?= htmlspecialchars($appBase) ?>/js/mail-workspace.js?v=<?= file_exists(dirname(__DIR__, 3) . '/js/mail-workspace.js') ? filemtime(dirname(__DIR__, 3) . '/js/mail-workspace.js') : time() ?>" nonce="<?= htmlspecialchars($nonce ?? '') ?>" defer></script>
         </div>
     </div>
 </body>
