@@ -520,14 +520,30 @@
     }
 
     var btnArchive = document.getElementById('btnArchiveMail');
+    var isOrganizeBusy = false;
     if (btnArchive) {
         btnArchive.addEventListener('click', async function () {
+            if (isOrganizeBusy) return;
             var msgId = getSelectedMessageId();
             if (!msgId) return;
-            var act = activeFolder === 'archive' ? 'unarchive' : 'archive';
-            var out = await postAction({ _action: act, message_id: msgId });
-            if (out.res.ok) {
-                window.location.href = appBase + '/mail/?folder=' + encodeURIComponent(activeFolder);
+            isOrganizeBusy = true;
+            var origText = btnArchive.textContent;
+            btnArchive.disabled = true;
+            btnArchive.textContent = activeFolder === 'archive' ? 'Moving…' : 'Archiving…';
+            try {
+                var act = activeFolder === 'archive' ? 'unarchive' : 'archive';
+                var out = await postAction({ _action: act, message_id: msgId });
+                if (out.res.ok) {
+                    window.location.href = appBase + '/mail/?folder=' + encodeURIComponent(activeFolder);
+                    return;
+                }
+                isOrganizeBusy = false;
+                btnArchive.disabled = false;
+                btnArchive.textContent = origText;
+            } catch (err) {
+                isOrganizeBusy = false;
+                btnArchive.disabled = false;
+                btnArchive.textContent = origText;
             }
         });
     }
@@ -537,15 +553,68 @@
     var archiveMenu = document.getElementById('nxArchiveFolderMenu');
 
     // 10. Bulk Action Bar & Per-Row Checkboxes (NEXUS-66)
+    var mailBulkbar = document.getElementById('nxMailBulkbar');
     var bulkSelectAll = document.getElementById('nxBulkSelectAll');
     var bulkSelectMenuBtn = document.getElementById('nxBulkSelectMenuBtn');
     var bulkSelectMenu = document.getElementById('nxBulkSelectMenu');
     var bulkSelectBanner = document.getElementById('nxBulkSelectBanner');
     var bulkActionsGroup = document.getElementById('nxBulkActionsGroup');
     var bulkCountLabel = document.getElementById('nxBulkCountLabel');
+    var bulkBusyStatus = document.getElementById('nxBulkBusyStatus');
+    var bulkBusyText = document.getElementById('nxBulkBusyText');
     var bulkMoveBtn = document.getElementById('btnBulkMoveToggle');
     var bulkMoveMenu = document.getElementById('nxBulkMoveMenu');
     var btnMailRefresh = document.getElementById('btnMailRefresh');
+    var isBulkBusy = false;
+
+    function describeBulkOp(op, count) {
+        var n = count + ' ' + (count === 1 ? 'message' : 'messages');
+        switch (op) {
+            case 'archive': return 'Archiving ' + n + '…';
+            case 'unarchive': return 'Moving ' + n + ' to Inbox…';
+            case 'mark_read': return 'Marking ' + n + ' as read…';
+            case 'mark_unread': return 'Marking ' + n + ' as unread…';
+            case 'star': return 'Starring ' + n + '…';
+            case 'unstar': return 'Unstarring ' + n + '…';
+            case 'trash': return 'Moving ' + n + ' to Trash…';
+            case 'delete_forever': return 'Deleting ' + n + '…';
+            case 'move_folder': return 'Moving ' + n + '…';
+            default: return 'Updating ' + n + '…';
+        }
+    }
+
+    function setBulkBusyState(busy, label, isError) {
+        isBulkBusy = Boolean(busy);
+        var disabled = Boolean(busy);
+        if (mailBulkbar) {
+            mailBulkbar.classList.toggle('is-busy', disabled);
+            mailBulkbar.querySelectorAll('button, input').forEach(function (el) {
+                el.disabled = disabled;
+            });
+        }
+        if (bulkSelectBanner) {
+            bulkSelectBanner.querySelectorAll('button').forEach(function (el) {
+                el.disabled = disabled;
+            });
+        }
+        var rowsEl = document.getElementById('nxMailRows');
+        if (rowsEl) {
+            rowsEl.classList.toggle('is-busy', disabled);
+            rowsEl.querySelectorAll('.nx-mail-row-check').forEach(function (el) {
+                el.disabled = disabled;
+            });
+        }
+        if (bulkBusyStatus && bulkBusyText) {
+            if (label) {
+                bulkBusyText.textContent = label;
+                bulkBusyStatus.classList.toggle('is-error', Boolean(isError));
+                bulkBusyStatus.hidden = false;
+            } else {
+                bulkBusyStatus.classList.remove('is-error');
+                bulkBusyStatus.hidden = true;
+            }
+        }
+    }
 
     function getAllMailRows() {
         return Array.prototype.slice.call(document.querySelectorAll('#nxMailRows .nx-mail-row'));
@@ -715,20 +784,37 @@
     }
 
     async function runBulkOp(op, extraFolder) {
+        if (isBulkBusy) return;
         var ids = getSelectedBulkIds();
         if (ids.length === 0) return;
+        setBulkBusyState(true, describeBulkOp(op, ids.length), false);
         var chunkSize = 500;
-        for (var i = 0; i < ids.length; i += chunkSize) {
-            var payload = { _action: 'bulk_mutate', bulk_op: op, message_ids: ids.slice(i, i + chunkSize) };
-            if (extraFolder) payload.folder = extraFolder;
-            var out = await postAction(payload);
-            if (!out.res.ok) return;
+        try {
+            for (var i = 0; i < ids.length; i += chunkSize) {
+                if (ids.length > chunkSize) {
+                    setBulkBusyState(true, describeBulkOp(op, ids.length) + ' (' + Math.min(i + chunkSize, ids.length) + '/' + ids.length + ')', false);
+                }
+                var payload = { _action: 'bulk_mutate', bulk_op: op, message_ids: ids.slice(i, i + chunkSize) };
+                if (extraFolder) payload.folder = extraFolder;
+                var out = await postAction(payload);
+                if (!out.res.ok) {
+                    var msg = (out.json && out.json.message) || 'Bulk action failed. Please try again.';
+                    setBulkBusyState(false, msg, true);
+                    return;
+                }
+            }
+            window.location.reload();
+        } catch (err) {
+            setBulkBusyState(false, (err && err.message) || 'Network error during bulk action.', true);
         }
-        window.location.reload();
     }
 
     if (btnMailRefresh) {
-        btnMailRefresh.addEventListener('click', function () { window.location.reload(); });
+        btnMailRefresh.addEventListener('click', function () {
+            if (isBulkBusy) return;
+            setBulkBusyState(true, 'Refreshing…', false);
+            window.location.reload();
+        });
     }
     var btnBulkArchive = document.getElementById('btnBulkArchive');
     if (btnBulkArchive) {
@@ -972,13 +1058,29 @@
 
         archiveMenu.querySelectorAll('[data-move-folder]').forEach(function (item) {
             item.addEventListener('click', async function () {
+                if (isOrganizeBusy) return;
                 var msgId = getSelectedMessageId();
                 var target = item.getAttribute('data-move-folder') || '';
                 setArchiveMenuOpen(false);
                 if (!msgId || !target) return;
-                var out = await postAction({ _action: 'move_folder', message_id: msgId, folder: target });
-                if (out.res.ok) {
-                    window.location.href = appBase + '/mail/?folder=' + encodeURIComponent(target);
+                isOrganizeBusy = true;
+                if (btnArchive) btnArchive.disabled = true;
+                if (archiveMenuBtn) archiveMenuBtn.disabled = true;
+                var origText = btnArchive ? btnArchive.textContent : '';
+                if (btnArchive) btnArchive.textContent = 'Moving…';
+                try {
+                    var out = await postAction({ _action: 'move_folder', message_id: msgId, folder: target });
+                    if (out.res.ok) {
+                        window.location.href = appBase + '/mail/?folder=' + encodeURIComponent(target);
+                        return;
+                    }
+                    isOrganizeBusy = false;
+                    if (btnArchive) { btnArchive.disabled = false; btnArchive.textContent = origText; }
+                    if (archiveMenuBtn) archiveMenuBtn.disabled = false;
+                } catch (err) {
+                    isOrganizeBusy = false;
+                    if (btnArchive) { btnArchive.disabled = false; btnArchive.textContent = origText; }
+                    if (archiveMenuBtn) archiveMenuBtn.disabled = false;
                 }
             });
         });

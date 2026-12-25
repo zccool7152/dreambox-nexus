@@ -12,6 +12,7 @@ $autoloader = new \Nexus\Core\Autoloader($baseDir);
 $autoloader->addNamespace('Nexus', $baseDir . '/src');
 $autoloader->register();
 
+use Nexus\Mail\MailRepository;
 use Nexus\Mail\MailWorkspaceRepository;
 
 $passed = 0;
@@ -89,9 +90,79 @@ $assert('sanitizeFolderFilterRules drops invalid fields/operators/empty values',
     count($badRules) === 1 && $badRules[0]['value'] === 'Invoice'
 );
 
-// Cleanup
+// Cleanup workspace dir
 foreach ((array)@scandir($tmpDir) as $e) { if ($e !== '.' && $e !== '..') { @unlink($tmpDir . '/' . $e); } }
 @rmdir($tmpDir);
+
+// ── NEXUS-70: Batch bulkUpdateMessages & bulkDeleteMessagesForever ───────────
+if (getenv('APP_KEY') === false || trim((string)getenv('APP_KEY')) === '') {
+    putenv('APP_KEY=' . str_repeat('a', 64));
+}
+$tmpBulkDir = sys_get_temp_dir() . '/nexus_mail_bulk_' . bin2hex(random_bytes(6));
+mkdir($tmpBulkDir, 0700, true);
+$mailRepo = new MailRepository(null, $tmpBulkDir);
+$mailRepo->saveMessage([
+    'id' => 'msg_bulk_1',
+    'owner_user_id' => 'usr_a',
+    'mailbox_address' => 'a@nexus.local',
+    'folder' => 'inbox',
+    'from_name' => 'Sender',
+    'from_address' => 's@example.test',
+    'to_address' => 'a@nexus.local',
+    'subject' => 'One',
+    'body_text' => 'Body 1',
+    'body_html' => '<p>Body 1</p>',
+    'is_read' => false,
+]);
+$mailRepo->saveMessage([
+    'id' => 'msg_bulk_2',
+    'owner_user_id' => 'usr_a',
+    'mailbox_address' => 'a@nexus.local',
+    'folder' => 'inbox',
+    'from_name' => 'Sender',
+    'from_address' => 's@example.test',
+    'to_address' => 'a@nexus.local',
+    'subject' => 'Two',
+    'body_text' => 'Body 2',
+    'body_html' => '<p>Body 2</p>',
+    'is_read' => false,
+]);
+$mailRepo->saveMessage([
+    'id' => 'msg_bulk_other',
+    'owner_user_id' => 'usr_b',
+    'mailbox_address' => 'b@nexus.local',
+    'folder' => 'inbox',
+    'from_name' => 'Sender',
+    'from_address' => 's@example.test',
+    'to_address' => 'b@nexus.local',
+    'subject' => 'Other User',
+    'body_text' => 'Body B',
+    'body_html' => '<p>Body B</p>',
+    'is_read' => false,
+]);
+
+$archivedCnt = $mailRepo->bulkUpdateMessages('usr_a', ['msg_bulk_1', 'msg_bulk_2', 'msg_bulk_other'], [
+    'folder' => 'archive',
+    'archived_at' => '2026-12-25 01:00:00',
+    'is_read' => true,
+]);
+$assert('bulkUpdateMessages updates only owner messages in one pass',
+    $archivedCnt === 2
+    && ($mailRepo->getMessage('usr_a', 'msg_bulk_1')['folder'] ?? '') === 'archive'
+    && ($mailRepo->getMessage('usr_a', 'msg_bulk_2')['is_read'] ?? false) === true
+    && ($mailRepo->getMessage('usr_b', 'msg_bulk_other')['folder'] ?? '') === 'inbox'
+);
+
+$deletedCnt = $mailRepo->bulkDeleteMessagesForever('usr_a', ['msg_bulk_1', 'msg_bulk_2', 'msg_bulk_other']);
+$assert('bulkDeleteMessagesForever deletes only owner messages',
+    $deletedCnt === 2
+    && $mailRepo->getMessage('usr_a', 'msg_bulk_1') === null
+    && $mailRepo->getMessage('usr_a', 'msg_bulk_2') === null
+    && $mailRepo->getMessage('usr_b', 'msg_bulk_other') !== null
+);
+
+foreach ((array)@scandir($tmpBulkDir) as $e) { if ($e !== '.' && $e !== '..') { @unlink($tmpBulkDir . '/' . $e); } }
+@rmdir($tmpBulkDir);
 
 echo "\n\033[1;37mRESULT:\033[0m \033[0;32m{$passed} Passed\033[0m | \033[0;31m{$failed} Failed\033[0m\n\n";
 exit($failed > 0 ? 1 : 0);

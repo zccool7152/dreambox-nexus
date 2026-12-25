@@ -750,6 +750,80 @@ class MailRepository
         return $updated;
     }
 
+    /**
+     * Batch-update multiple messages belonging to a single user in one storage operation.
+     *
+     * @param list<string> $messageIds
+     * @param array<string, mixed> $fields
+     */
+    public function bulkUpdateMessages(string $userId, array $messageIds, array $fields): int
+    {
+        $ids = array_values(array_unique(array_filter(array_map('strval', $messageIds), static fn(string $v): bool => $v !== '')));
+        if ($ids === []) {
+            return 0;
+        }
+
+        $persistedFields = [];
+        foreach (['is_read', 'is_starred', 'folder', 'tags', 'archived_at'] as $k) {
+            if (array_key_exists($k, $fields)) {
+                if ($k === 'tags') {
+                    $persistedFields[$k] = array_values(array_unique(array_filter(array_map('strval', (array)$fields[$k]))));
+                } else {
+                    $persistedFields[$k] = $fields[$k];
+                }
+            }
+        }
+        if ($persistedFields === []) {
+            return 0;
+        }
+
+        $idLookup = array_fill_keys($ids, true);
+        $jsonUpdated = 0;
+
+        $this->withStoreLock('messages.json', function (array $messages) use ($userId, $idLookup, $persistedFields, &$jsonUpdated): array {
+            foreach ($messages as $i => $msg) {
+                $mid = (string)($msg['id'] ?? '');
+                if (isset($idLookup[$mid]) && ($msg['owner_user_id'] ?? '') === $userId) {
+                    foreach ($persistedFields as $k => $v) {
+                        $messages[$i][$k] = $v;
+                    }
+                    $jsonUpdated++;
+                }
+            }
+            return $messages;
+        });
+
+        $dbUpdated = 0;
+        if ($this->isMongo()) {
+            $dbUpdated = $this->db->mongoUpdate(
+                'mail_messages',
+                ['owner_user_id' => $userId, 'id' => ['$in' => $ids]],
+                ['$set' => $persistedFields],
+                ['multi' => true]
+            );
+        } elseif ($this->isSqlAlive()) {
+            try {
+                $sets = [];
+                $params = [];
+                foreach ($persistedFields as $k => $v) {
+                    $sets[] = "{$k} = ?";
+                    $params[] = is_bool($v) ? ($v ? 1 : 0) : (is_array($v) ? json_encode($v) : $v);
+                }
+                $placeholders = implode(', ', array_fill(0, count($ids), '?'));
+                $params[] = $userId;
+                foreach ($ids as $id) {
+                    $params[] = $id;
+                }
+                $dbUpdated = (int)$this->db->execute(
+                    'UPDATE mail_messages SET ' . implode(', ', $sets) . " WHERE owner_user_id = ? AND id IN ({$placeholders})",
+                    $params
+                );
+            } catch (\Throwable) {}
+        }
+
+        return max($jsonUpdated, $dbUpdated);
+    }
+
     public function deleteMessageForever(string $userId, string $messageId): bool
     {
         $deleted = false;
@@ -777,6 +851,54 @@ class MailRepository
         }
 
         return $deleted;
+    }
+
+    /**
+     * Permanently delete multiple messages belonging to a single user in one storage operation.
+     *
+     * @param list<string> $messageIds
+     */
+    public function bulkDeleteMessagesForever(string $userId, array $messageIds): int
+    {
+        $ids = array_values(array_unique(array_filter(array_map('strval', $messageIds), static fn(string $v): bool => $v !== '')));
+        if ($ids === []) {
+            return 0;
+        }
+
+        $idLookup = array_fill_keys($ids, true);
+        $jsonDeleted = 0;
+
+        $this->withStoreLock('messages.json', function (array $messages) use ($userId, $idLookup, &$jsonDeleted): array {
+            $next = [];
+            foreach ($messages as $msg) {
+                $mid = (string)($msg['id'] ?? '');
+                if (isset($idLookup[$mid]) && ($msg['owner_user_id'] ?? '') === $userId) {
+                    $jsonDeleted++;
+                    continue;
+                }
+                $next[] = $msg;
+            }
+            return $next;
+        });
+
+        $dbDeleted = 0;
+        if ($this->isMongo()) {
+            $dbDeleted = $this->db->mongoDelete(
+                'mail_messages',
+                ['owner_user_id' => $userId, 'id' => ['$in' => $ids]]
+            );
+        } elseif ($this->isSqlAlive()) {
+            try {
+                $placeholders = implode(', ', array_fill(0, count($ids), '?'));
+                $params = array_merge([$userId], $ids);
+                $dbDeleted = (int)$this->db->execute(
+                    "DELETE FROM mail_messages WHERE owner_user_id = ? AND id IN ({$placeholders})",
+                    $params
+                );
+            } catch (\Throwable) {}
+        }
+
+        return max($jsonDeleted, $dbDeleted);
     }
 
     private function seedInitialMessages(string $userId, string $mailboxAddress, string $domain): void

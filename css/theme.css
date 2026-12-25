@@ -14923,6 +14923,59 @@ body::after {
     color: #0369a1;
 }
 
+.nx-mail-busy-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.2rem 0.58rem;
+    border-radius: 999px;
+    background: rgba(2, 132, 199, 0.12);
+    border: 1px solid rgba(2, 132, 199, 0.28);
+    color: #0369a1;
+    font: 600 0.72rem/1.2 Inter, system-ui, sans-serif;
+    white-space: nowrap;
+}
+
+.nx-mail-busy-pill[hidden] {
+    display: none;
+}
+
+.nx-mail-busy-pill.is-error {
+    background: rgba(220, 38, 38, 0.1);
+    border-color: rgba(220, 38, 38, 0.3);
+    color: #b91c1c;
+}
+
+.nx-mail-busy-pill.is-error .nx-spinner {
+    display: none;
+}
+
+.nx-spinner {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    border: 2px solid rgba(2, 132, 199, 0.25);
+    border-top-color: #0284c7;
+    animation: nxSpin 0.65s linear infinite;
+    flex-shrink: 0;
+}
+
+@keyframes nxSpin {
+    to { transform: rotate(360deg); }
+}
+
+.nx-mail-rows.is-busy {
+    opacity: 0.55;
+    pointer-events: none;
+    transition: opacity 0.15s ease;
+}
+
+.nx-mail-bulkbar.is-busy button:disabled,
+.nx-mail-bulkbar.is-busy input:disabled {
+    opacity: 0.55;
+    cursor: wait;
+}
+
 .nx-mail-fv-modal {
     max-width: 580px;
     width: min(94vw, 580px);
@@ -15043,6 +15096,23 @@ body::after {
 
 :root[data-theme="dark"] .nx-bulk-banner-link:hover {
     color: #bae6fd;
+}
+
+:root[data-theme="dark"] .nx-mail-busy-pill {
+    background: rgba(56, 189, 248, 0.16);
+    border-color: rgba(56, 189, 248, 0.35);
+    color: #7dd3fc;
+}
+
+:root[data-theme="dark"] .nx-mail-busy-pill.is-error {
+    background: rgba(248, 113, 113, 0.14);
+    border-color: rgba(248, 113, 113, 0.35);
+    color: #fca5a5;
+}
+
+:root[data-theme="dark"] .nx-spinner {
+    border-color: rgba(125, 211, 252, 0.25);
+    border-top-color: #38bdf8;
 }
 
 :root[data-theme="dark"] .nx-fv-toggles {

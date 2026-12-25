@@ -350,6 +350,10 @@
                                 <button type="button" class="btn btn-secondary btn-xs" id="btnBulkStar" title="Star selected">★ Star</button>
                                 <button type="button" class="btn btn-danger btn-xs" id="btnBulkTrash"><?= $folder === 'trash' ? 'Delete Forever' : 'Trash' ?></button>
                             </div>
+                            <span class="nx-mail-busy-pill" id="nxBulkBusyStatus" role="status" aria-live="polite" hidden>
+                                <span class="nx-spinner" aria-hidden="true"></span>
+                                <span id="nxBulkBusyText">Working…</span>
+                            </span>
                         </div>
 
                         <div class="nx-mail-bulk-right">

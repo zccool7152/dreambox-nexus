@@ -2121,50 +2121,28 @@ class MailController
             }
         }
 
-        $updatedCount = 0;
-        foreach ($ids as $id) {
-            if (!$this->isValidMessageId($id)) {
-                continue;
-            }
-            $msg = $this->mailRepo->getMessage($uid, $id);
-            if ($msg === null) {
-                continue;
-            }
-            switch ($op) {
-                case 'archive':
-                    $this->mailRepo->updateMessage($uid, $id, ['folder' => 'archive', 'archived_at' => gmdate('Y-m-d H:i:s')]);
-                    break;
-                case 'unarchive':
-                    $this->mailRepo->updateMessage($uid, $id, ['folder' => 'inbox', 'archived_at' => null]);
-                    break;
-                case 'mark_read':
-                    $this->mailRepo->updateMessage($uid, $id, ['is_read' => true]);
-                    break;
-                case 'mark_unread':
-                    $this->mailRepo->updateMessage($uid, $id, ['is_read' => false]);
-                    break;
-                case 'star':
-                    $this->mailRepo->updateMessage($uid, $id, ['is_starred' => true]);
-                    break;
-                case 'unstar':
-                    $this->mailRepo->updateMessage($uid, $id, ['is_starred' => false]);
-                    break;
-                case 'trash':
-                    $this->mailRepo->updateMessage($uid, $id, ['folder' => 'trash']);
-                    break;
-                case 'delete_forever':
-                    $this->mailRepo->deleteMessage($uid, $id);
-                    break;
-                case 'move_folder':
-                    $patch = ['folder' => $targetFolder];
-                    if ($targetFolder !== 'archive') {
-                        $patch['archived_at'] = null;
-                    }
-                    $this->mailRepo->updateMessage($uid, $id, $patch);
-                    break;
-            }
-            $updatedCount++;
+        $ids = array_values(array_filter($ids, fn(string $id): bool => $this->isValidMessageId($id)));
+        if ($ids === []) {
+            return Response::error('No valid message IDs provided.', 422, 'NO_MESSAGES');
         }
+
+        $updatedCount = match ($op) {
+            'archive' => $this->mailRepo->bulkUpdateMessages($uid, $ids, ['folder' => 'archive', 'archived_at' => gmdate('Y-m-d H:i:s')]),
+            'unarchive' => $this->mailRepo->bulkUpdateMessages($uid, $ids, ['folder' => 'inbox', 'archived_at' => null]),
+            'mark_read' => $this->mailRepo->bulkUpdateMessages($uid, $ids, ['is_read' => true]),
+            'mark_unread' => $this->mailRepo->bulkUpdateMessages($uid, $ids, ['is_read' => false]),
+            'star' => $this->mailRepo->bulkUpdateMessages($uid, $ids, ['is_starred' => true]),
+            'unstar' => $this->mailRepo->bulkUpdateMessages($uid, $ids, ['is_starred' => false]),
+            'trash' => $this->mailRepo->bulkUpdateMessages($uid, $ids, ['folder' => 'trash']),
+            'delete_forever' => $this->mailRepo->bulkDeleteMessagesForever($uid, $ids),
+            'move_folder' => $this->mailRepo->bulkUpdateMessages(
+                $uid,
+                $ids,
+                $targetFolder !== 'archive'
+                    ? ['folder' => $targetFolder, 'archived_at' => null]
+                    : ['folder' => $targetFolder, 'archived_at' => gmdate('Y-m-d H:i:s')]
+            ),
+        };
 
         return Response::json([
             'bulk_op' => $op,
