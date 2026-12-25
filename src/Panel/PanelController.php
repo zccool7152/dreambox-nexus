@@ -292,6 +292,7 @@ class PanelController
 
         $candidates = [
             ['id' => 'sec_overview', 'type' => 'section', 'title' => 'Overview & Tier 0 Health', 'subtitle' => 'Runtime checks, MongoDB dbpanel, and privilege tiers', 'action' => 'section:overview'],
+            ['id' => 'sec_server', 'type' => 'section', 'title' => 'Server Manager (WHM)', 'subtitle' => 'Live systemd services, UFW firewall, cron builder, timezone & updates', 'action' => 'section:server'],
             ['id' => 'sec_accounts', 'type' => 'section', 'title' => 'Customer Accounts (WHM)', 'subtitle' => 'Provision isolated cPanel-style accounts, UIDs & disk quotas', 'action' => 'section:accounts'],
             ['id' => 'sec_domains', 'type' => 'section', 'title' => 'Websites, Domains & SSL', 'subtitle' => 'Guided website wizard, Nginx vhosts & Free AutoSSL', 'action' => 'section:domains'],
             ['id' => 'sec_cloudflare', 'type' => 'section', 'title' => 'Cloudflare Edge & DNS', 'subtitle' => 'Tunnels, idempotent DNS sync, dry-run diff & DDNS', 'action' => 'section:cloudflare'],

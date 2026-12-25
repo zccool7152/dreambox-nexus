@@ -31,6 +31,9 @@ class SafeProcessRunner
         '/usr/sbin/nft',
         '/usr/sbin/sysctl',
         '/usr/bin/apt-get',
+        '/usr/bin/systemctl',
+        '/usr/bin/journalctl',
+        '/usr/bin/timedatectl',
     ];
 
     /** @var callable|null */

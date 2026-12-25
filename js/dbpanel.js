@@ -2672,4 +2672,410 @@
             if (newAccModal && !newAccModal.hidden) closeNewAccountModal();
         }
     });
+
+    // ── DBPanel v2 Phase 2: WHM Server Manager (DBPANEL-35) ──────────────────
+    const srvSection = document.getElementById('sec-server');
+    const srvRefreshBtn = document.getElementById('dbpSrvRefreshBtn');
+    const srvTzForm = document.getElementById('dbpSrvTzForm');
+    const srvTzSel = document.getElementById('dbpSrvTimezone');
+    const srvLogsWrap = document.getElementById('dbpSrvLogsWrap');
+    const srvLogsTitle = document.getElementById('dbpSrvLogsTitle');
+    const srvLogsBox = document.getElementById('dbpSrvLogsBox');
+    const srvLogsCloseBtn = document.getElementById('dbpSrvLogsCloseBtn');
+    const srvFwForm = document.getElementById('dbpSrvFwForm');
+    const srvCronForm = document.getElementById('dbpSrvCronForm');
+    const srvCronPreset = document.getElementById('dbpSrvCronPreset');
+    const srvCronSched = document.getElementById('dbpSrvCronSched');
+    const srvPkgCheckBtn = document.getElementById('dbpSrvPkgCheckBtn');
+    const srvPkgApplyBtn = document.getElementById('dbpSrvPkgApplyBtn');
+    const srvPkgOut = document.getElementById('dbpSrvPkgOut');
+    let srvLoadedOnce = false;
+
+    function formatUptime(sec) {
+        const s = Math.max(0, Number(sec || 0));
+        const d = Math.floor(s / 86400);
+        const h = Math.floor((s % 86400) / 3600);
+        const m = Math.floor((s % 3600) / 60);
+        return (d > 0 ? d + 'd ' : '') + h + 'h ' + m + 'm';
+    }
+
+    function setMeter(el, pct) {
+        if (!el) return;
+        const p = Math.max(0, Math.min(100, Number(pct || 0)));
+        el.style.width = p + '%';
+        el.classList.toggle('is-warn', p >= 75 && p < 90);
+        el.classList.toggle('is-bad', p >= 90);
+    }
+
+    function renderServerOverview(data) {
+        const host = data.host || {};
+        const elHost = document.getElementById('dbpSrvHostname');
+        const elOs = document.getElementById('dbpSrvOs');
+        const elLoad = document.getElementById('dbpSrvLoad');
+        const elUp = document.getElementById('dbpSrvUptime');
+        const elRam = document.getElementById('dbpSrvRam');
+        const elDisk = document.getElementById('dbpSrvDisk');
+        const elReboot = document.getElementById('dbpSrvRebootBanner');
+
+        if (elHost) elHost.textContent = host.hostname || '—';
+        if (elOs) elOs.textContent = (host.os || 'Linux') + ' · kernel ' + (host.kernel || '—');
+        if (elLoad) {
+            const la = Array.isArray(host.load_avg) ? host.load_avg.join(' / ') : '—';
+            elLoad.textContent = la + ' (' + String(host.cpu_cores || 1) + ' cores)';
+        }
+        if (elUp) elUp.textContent = 'Uptime: ' + formatUptime(host.uptime_seconds);
+        if (host.memory && elRam) {
+            elRam.textContent = host.memory.used_mb + ' / ' + host.memory.total_mb + ' MB (' + host.memory.percent + '%)';
+            setMeter(document.getElementById('dbpSrvRamBar'), host.memory.percent);
+        }
+        if (host.disk && elDisk) {
+            elDisk.textContent = host.disk.used_gb + ' / ' + host.disk.total_gb + ' GB (' + host.disk.percent + '%)';
+            setMeter(document.getElementById('dbpSrvDiskBar'), host.disk.percent);
+        }
+        if (elReboot) elReboot.hidden = !host.reboot_required;
+        if (srvTzSel && host.timezone) {
+            const hasOpt = Array.prototype.some.call(srvTzSel.options, (o) => o.value === host.timezone);
+            if (!hasOpt) {
+                const opt = document.createElement('option');
+                opt.value = host.timezone;
+                opt.textContent = host.timezone;
+                srvTzSel.appendChild(opt);
+            }
+            srvTzSel.value = host.timezone;
+        }
+
+        // Services table
+        const svcBody = document.getElementById('dbpSrvServicesBody');
+        if (svcBody) {
+            svcBody.textContent = '';
+            const svcs = Array.isArray(data.services) ? data.services : [];
+            if (!svcs.length) {
+                const tr = document.createElement('tr');
+                const td = document.createElement('td');
+                td.colSpan = 4; td.className = 'dbp-empty'; td.textContent = 'No services returned.';
+                tr.appendChild(td); svcBody.appendChild(tr);
+            } else {
+                svcs.forEach((sv) => {
+                    const tr = document.createElement('tr');
+                    const tdName = document.createElement('td');
+                    const st = document.createElement('strong'); st.textContent = sv.label || sv.unit;
+                    const code = document.createElement('div'); code.className = 'dbp-mono dbp-small dbp-muted'; code.textContent = sv.unit + ' — ' + (sv.role || '');
+                    tdName.appendChild(st); tdName.appendChild(code);
+
+                    const tdState = document.createElement('td');
+                    const pill = document.createElement('span');
+                    const state = !sv.installed ? 'NOT INSTALLED' : String(sv.active_state || 'inactive').toUpperCase();
+                    pill.className = 'dbp-pill ' + (!sv.installed ? 'pill-info' : (sv.active_state === 'active' ? 'pill-ok' : 'pill-warn'));
+                    pill.textContent = state;
+                    tdState.appendChild(pill);
+
+                    const tdMem = document.createElement('td');
+                    tdMem.className = 'dbp-mono dbp-small';
+                    tdMem.textContent = sv.memory_mb !== null && sv.memory_mb !== undefined ? sv.memory_mb + ' MB' : '—';
+
+                    const tdAct = document.createElement('td');
+                    tdAct.className = 'dbp-actions-cell';
+                    if (sv.installed) {
+                        const logBtn = document.createElement('button');
+                        logBtn.type = 'button'; logBtn.className = 'dbp-btn-secondary dbp-btn-sm';
+                        logBtn.setAttribute('data-dbp-srv-logs', sv.unit);
+                        logBtn.textContent = 'Logs';
+                        tdAct.appendChild(logBtn);
+                    }
+                    if (sv.protected) {
+                        const lock = document.createElement('span');
+                        lock.className = 'dbp-pill pill-warn';
+                        lock.textContent = 'PROTECTED';
+                        tdAct.appendChild(lock);
+                    } else if (sv.installed) {
+                        if (sv.can_reload && sv.active_state === 'active') {
+                            const b = document.createElement('button');
+                            b.type = 'button'; b.className = 'dbp-btn-secondary dbp-btn-sm';
+                            b.setAttribute('data-dbp-srv-unit', sv.unit); b.setAttribute('data-dbp-srv-act', 'reload');
+                            b.textContent = 'Reload'; tdAct.appendChild(b);
+                        }
+                        if (sv.can_restart && sv.active_state === 'active') {
+                            const b = document.createElement('button');
+                            b.type = 'button'; b.className = 'dbp-btn-secondary dbp-btn-sm';
+                            b.setAttribute('data-dbp-srv-unit', sv.unit); b.setAttribute('data-dbp-srv-act', 'restart');
+                            b.textContent = 'Restart'; tdAct.appendChild(b);
+                        }
+                        if (sv.active_state !== 'active') {
+                            const b = document.createElement('button');
+                            b.type = 'button'; b.className = 'dbp-btn-primary dbp-btn-sm';
+                            b.setAttribute('data-dbp-srv-unit', sv.unit); b.setAttribute('data-dbp-srv-act', 'start');
+                            b.textContent = 'Start'; tdAct.appendChild(b);
+                        } else if (sv.can_stop) {
+                            const b = document.createElement('button');
+                            b.type = 'button'; b.className = 'dbp-btn-danger dbp-btn-sm';
+                            b.setAttribute('data-dbp-srv-unit', sv.unit); b.setAttribute('data-dbp-srv-act', 'stop');
+                            b.textContent = 'Stop'; tdAct.appendChild(b);
+                        }
+                    }
+
+                    tr.appendChild(tdName); tr.appendChild(tdState); tr.appendChild(tdMem); tr.appendChild(tdAct);
+                    svcBody.appendChild(tr);
+                });
+            }
+        }
+
+        // Firewall table
+        const fw = data.firewall || {};
+        const fwPill = document.getElementById('dbpSrvFwStatusPill');
+        if (fwPill) {
+            fwPill.className = 'dbp-pill ' + (fw.active ? 'pill-ok' : 'pill-warn');
+            fwPill.textContent = fw.active ? 'ACTIVE' : 'INACTIVE';
+        }
+        const fwBody = document.getElementById('dbpSrvFwBody');
+        if (fwBody) {
+            fwBody.textContent = '';
+            const rules = Array.isArray(fw.rules) ? fw.rules : [];
+            if (!rules.length) {
+                const tr = document.createElement('tr');
+                const td = document.createElement('td'); td.colSpan = 6; td.className = 'dbp-empty'; td.textContent = 'No UFW firewall rules found.';
+                tr.appendChild(td); fwBody.appendChild(tr);
+            } else {
+                rules.forEach((r) => {
+                    const tr = document.createElement('tr');
+                    const mk = (t, cls) => { const td = document.createElement('td'); if (cls) td.className = cls; td.textContent = t; return td; };
+                    tr.appendChild(mk(String(r.num), 'dbp-mono dbp-small'));
+                    tr.appendChild(mk(String(r.to || ''), 'dbp-mono'));
+                    const tdA = document.createElement('td');
+                    const sp = document.createElement('span'); sp.className = 'dbp-pill ' + (String(r.action || '').startsWith('ALLOW') ? 'pill-ok' : 'pill-bad'); sp.textContent = String(r.action || '');
+                    tdA.appendChild(sp); tr.appendChild(tdA);
+                    tr.appendChild(mk(String(r.from || ''), 'dbp-mono dbp-small'));
+                    tr.appendChild(mk(String(r.comment || '—'), 'dbp-small dbp-muted'));
+                    const tdM = document.createElement('td'); tdM.className = 'dbp-actions-cell';
+                    if (r.protected) {
+                        const lk = document.createElement('span'); lk.className = 'dbp-pill pill-warn'; lk.textContent = 'PROTECTED';
+                        tdM.appendChild(lk);
+                    } else {
+                        const del = document.createElement('button'); del.type = 'button'; del.className = 'dbp-btn-danger dbp-btn-sm';
+                        del.setAttribute('data-dbp-fw-del', String(r.num)); del.textContent = 'Delete';
+                        tdM.appendChild(del);
+                    }
+                    tr.appendChild(tdM);
+                    fwBody.appendChild(tr);
+                });
+            }
+        }
+
+        // Cron table
+        const cronBody = document.getElementById('dbpSrvCronBody');
+        if (cronBody) {
+            cronBody.textContent = '';
+            const jobs = Array.isArray(data.cron_jobs) ? data.cron_jobs : [];
+            if (!jobs.length) {
+                const tr = document.createElement('tr');
+                const td = document.createElement('td'); td.colSpan = 5; td.className = 'dbp-empty'; td.textContent = 'No scheduled tasks found in /etc/cron.d.';
+                tr.appendChild(td); cronBody.appendChild(tr);
+            } else {
+                jobs.forEach((j) => {
+                    const tr = document.createElement('tr');
+                    const tdF = document.createElement('td'); tdF.className = 'dbp-mono dbp-small'; tdF.textContent = j.file || '';
+                    if (j.description) {
+                        const d = document.createElement('div'); d.className = 'dbp-muted dbp-small'; d.textContent = j.description;
+                        tdF.appendChild(d);
+                    }
+                    const tdS = document.createElement('td'); tdS.className = 'dbp-mono dbp-small'; tdS.textContent = j.schedule || '';
+                    const tdU = document.createElement('td'); tdU.className = 'dbp-mono dbp-small'; tdU.textContent = j.user || '';
+                    const tdC = document.createElement('td'); tdC.className = 'dbp-mono dbp-small'; tdC.textContent = j.command || '';
+                    const tdM = document.createElement('td'); tdM.className = 'dbp-actions-cell';
+                    if (j.managed && j.slug) {
+                        const del = document.createElement('button'); del.type = 'button'; del.className = 'dbp-btn-danger dbp-btn-sm';
+                        del.setAttribute('data-dbp-cron-del', j.slug); del.textContent = 'Delete';
+                        tdM.appendChild(del);
+                    } else {
+                        const lk = document.createElement('span'); lk.className = 'dbp-pill pill-info'; lk.textContent = 'SYSTEM · READ-ONLY';
+                        tdM.appendChild(lk);
+                    }
+                    tr.appendChild(tdF); tr.appendChild(tdS); tr.appendChild(tdU); tr.appendChild(tdC); tr.appendChild(tdM);
+                    cronBody.appendChild(tr);
+                });
+            }
+        }
+    }
+
+    async function loadServerOverview(showMsg) {
+        if (!srvSection) return;
+        if (srvRefreshBtn) { srvRefreshBtn.disabled = true; srvRefreshBtn.textContent = 'Loading…'; }
+        try {
+            const payload = await apiFetch('/api/v1/panel/server/overview');
+            renderServerOverview(payload.data || {});
+            srvLoadedOnce = true;
+            if (showMsg) showToast('Server status refreshed.');
+        } catch (err) {
+            showToast(err.message || 'Could not load server overview.', true);
+        } finally {
+            if (srvRefreshBtn) { srvRefreshBtn.disabled = false; srvRefreshBtn.textContent = 'Refresh Server'; }
+        }
+    }
+
+    document.addEventListener('click', async (e) => {
+        const tabBtn = e.target && e.target.closest ? e.target.closest('[data-dbp-tab="server"]') : null;
+        if (tabBtn && !srvLoadedOnce) {
+            loadServerOverview(false);
+            return;
+        }
+        const actBtn = e.target && e.target.closest ? e.target.closest('[data-dbp-srv-unit]') : null;
+        if (actBtn) {
+            const unit = actBtn.getAttribute('data-dbp-srv-unit') || '';
+            const act = actBtn.getAttribute('data-dbp-srv-act') || '';
+            if ((act === 'stop' || act === 'restart') && !window.confirm('Are you sure you want to ' + act + ' "' + unit + '"?')) return;
+            const orig = actBtn.textContent; actBtn.disabled = true; actBtn.textContent = 'Working…';
+            try {
+                const payload = await apiFetch('/api/v1/panel/server/services/' + encodeURIComponent(unit) + '/control', {
+                    method: 'POST', body: JSON.stringify({ action: act }),
+                });
+                showToast((payload.message || 'Done.'));
+                loadServerOverview(false);
+            } catch (err) {
+                showToast(err.message || 'Service action failed.', true);
+                actBtn.disabled = false; actBtn.textContent = orig;
+            }
+            return;
+        }
+        const logBtn = e.target && e.target.closest ? e.target.closest('[data-dbp-srv-logs]') : null;
+        if (logBtn) {
+            const unit = logBtn.getAttribute('data-dbp-srv-logs') || '';
+            logBtn.disabled = true;
+            try {
+                const payload = await apiFetch('/api/v1/panel/server/services/' + encodeURIComponent(unit) + '/logs?lines=80');
+                const d = payload.data || {};
+                if (srvLogsTitle) srvLogsTitle.textContent = (d.label || unit) + ' — Recent Logs';
+                if (srvLogsBox) srvLogsBox.textContent = d.logs || '(No log lines returned)';
+                if (srvLogsWrap) srvLogsWrap.hidden = false;
+            } catch (err) {
+                showToast(err.message || 'Could not load logs.', true);
+            } finally {
+                logBtn.disabled = false;
+            }
+            return;
+        }
+        const fwDel = e.target && e.target.closest ? e.target.closest('[data-dbp-fw-del]') : null;
+        if (fwDel) {
+            const num = Number(fwDel.getAttribute('data-dbp-fw-del') || 0);
+            if (!window.confirm('Delete firewall rule #' + num + '?')) return;
+            fwDel.disabled = true;
+            try {
+                await apiFetch('/api/v1/panel/server/firewall', { method: 'POST', body: JSON.stringify({ action: 'delete', rule_num: num }) });
+                showToast('Deleted firewall rule #' + num + '.');
+                loadServerOverview(false);
+            } catch (err) {
+                showToast(err.message || 'Could not delete rule.', true);
+                fwDel.disabled = false;
+            }
+            return;
+        }
+        const cronDel = e.target && e.target.closest ? e.target.closest('[data-dbp-cron-del]') : null;
+        if (cronDel) {
+            const slug = cronDel.getAttribute('data-dbp-cron-del') || '';
+            if (!window.confirm('Delete scheduled task "' + slug + '"?')) return;
+            cronDel.disabled = true;
+            try {
+                await apiFetch('/api/v1/panel/server/cron/' + encodeURIComponent(slug), { method: 'DELETE' });
+                showToast('Deleted scheduled task "' + slug + '".');
+                loadServerOverview(false);
+            } catch (err) {
+                showToast(err.message || 'Could not delete task.', true);
+                cronDel.disabled = false;
+            }
+        }
+    });
+
+    if (srvRefreshBtn) srvRefreshBtn.addEventListener('click', () => loadServerOverview(true));
+    if (srvLogsCloseBtn) srvLogsCloseBtn.addEventListener('click', () => { if (srvLogsWrap) srvLogsWrap.hidden = true; });
+    if (srvCronPreset && srvCronSched) {
+        srvCronPreset.addEventListener('change', () => {
+            if (srvCronPreset.value !== 'custom') srvCronSched.value = srvCronPreset.value;
+        });
+    }
+    if (srvTzForm) {
+        srvTzForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const btn = document.getElementById('dbpSrvTzSaveBtn');
+            const orig = btn ? btn.textContent : ''; if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+            try {
+                const payload = await apiFetch('/api/v1/panel/server/timezone', { method: 'POST', body: JSON.stringify({ timezone: srvTzSel.value }) });
+                showToast(payload.message || 'Timezone updated.');
+            } catch (err) {
+                showToast(err.message || 'Could not update timezone.', true);
+            } finally {
+                if (btn) { btn.disabled = false; btn.textContent = orig; }
+            }
+        });
+    }
+    if (srvFwForm) {
+        srvFwForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const btn = document.getElementById('dbpSrvFwSubmitBtn');
+            const orig = btn ? btn.textContent : ''; if (btn) { btn.disabled = true; btn.textContent = 'Applying…'; }
+            const fd = new FormData(srvFwForm);
+            const body = { action: String(fd.get('action') || 'allow'), proto: String(fd.get('proto') || 'tcp') };
+            if (String(fd.get('port') || '').trim()) body.port = Number(fd.get('port'));
+            if (String(fd.get('from_ip') || '').trim()) body.from_ip = String(fd.get('from_ip')).trim();
+            if (String(fd.get('comment') || '').trim()) body.comment = String(fd.get('comment')).trim();
+            try {
+                const payload = await apiFetch('/api/v1/panel/server/firewall', { method: 'POST', body: JSON.stringify(body) });
+                showToast(payload.message || 'Firewall rule applied.');
+                srvFwForm.reset();
+                loadServerOverview(false);
+            } catch (err) {
+                showToast(err.message || 'Could not apply firewall rule.', true);
+            } finally {
+                if (btn) { btn.disabled = false; btn.textContent = orig; }
+            }
+        });
+    }
+    if (srvCronForm) {
+        srvCronForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const btn = document.getElementById('dbpSrvCronSaveBtn');
+            const orig = btn ? btn.textContent : ''; if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+            const fd = new FormData(srvCronForm);
+            try {
+                const payload = await apiFetch('/api/v1/panel/server/cron', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        slug: sanitizeSlugValue(fd.get('slug')),
+                        schedule: String(fd.get('schedule') || '').trim(),
+                        user: String(fd.get('user') || 'www-data'),
+                        command: String(fd.get('command') || '').trim(),
+                        description: String(fd.get('description') || '').trim(),
+                    }),
+                });
+                showToast(payload.message || 'Scheduled task saved.');
+                srvCronForm.reset();
+                loadServerOverview(false);
+            } catch (err) {
+                showToast(err.message || 'Could not save scheduled task.', true);
+            } finally {
+                if (btn) { btn.disabled = false; btn.textContent = orig; }
+            }
+        });
+    }
+    async function runPkgAction(action, btn) {
+        const orig = btn ? btn.textContent : ''; if (btn) { btn.disabled = true; btn.textContent = action === 'status' ? 'Checking…' : 'Installing…'; }
+        if (srvPkgOut) { srvPkgOut.hidden = false; srvPkgOut.textContent = 'Contacting root broker daemon…'; }
+        try {
+            const payload = await apiFetch('/api/v1/panel/security/host/packages', { method: 'POST', body: JSON.stringify({ action }) });
+            const d = payload.data || {};
+            if (srvPkgOut) srvPkgOut.textContent = d.output || JSON.stringify(d, null, 2);
+            showToast(payload.message || 'Package operation finished.');
+        } catch (err) {
+            if (srvPkgOut) srvPkgOut.textContent = err.message || 'Package operation failed.';
+            showToast(err.message || 'Package operation failed.', true);
+        } finally {
+            if (btn) { btn.disabled = false; btn.textContent = orig; }
+        }
+    }
+    if (srvPkgCheckBtn) srvPkgCheckBtn.addEventListener('click', () => runPkgAction('status', srvPkgCheckBtn));
+    if (srvPkgApplyBtn) {
+        srvPkgApplyBtn.addEventListener('click', () => {
+            if (window.confirm('Apply pending Debian security updates now?')) runPkgAction('security_upgrade', srvPkgApplyBtn);
+        });
+    }
+    if (window.location.search.includes('tab=server') && srvSection) {
+        loadServerOverview(false);
+    }
 })();

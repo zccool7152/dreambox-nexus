@@ -90,6 +90,7 @@ $clientCfgJson = json_encode([
         'items' => [
             ['divider' => true, 'label' => 'Server (WHM)'],
             ['label' => 'Overview & Health', 'active' => true, 'attrs' => ['data-dbp-tab' => 'overview']],
+            ['label' => 'Server Manager', 'attrs' => ['data-dbp-tab' => 'server']],
             ['label' => 'Customer Accounts', 'attrs' => ['data-dbp-tab' => 'accounts']],
             ['label' => 'Security & Firewall', 'attrs' => ['data-dbp-tab' => 'security']],
             ['label' => 'Telemetry & Logs', 'attrs' => ['data-dbp-tab' => 'telemetry']],
@@ -245,6 +246,8 @@ $clientCfgJson = json_encode([
                         <?php endforeach; ?>
                     </div>
                 </section>
+
+                <?php include __DIR__ . '/server.php'; ?>
 
                 <?php include __DIR__ . '/accounts.php'; ?>
 

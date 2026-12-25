@@ -3165,3 +3165,58 @@ $getDiscoveryController = function () use ($app): \Nexus\Panel\Discovery\Discove
 $router->get('/api/v1/panel/discovery', function (Request $req) use ($getDiscoveryController) {
     return $getDiscoveryController()->index($req);
 }, [], 'api.panel.discovery.index');
+
+// ── DBPanel v2 Phase 2: WHM Server Manager API (DBPANEL-35, Admin-Only) ──────
+$getServerManagerController = function () use ($app): \Nexus\Panel\Server\ServerManagerController {
+    /** @var Database $db */
+    $db = $app->getContainer()->make(Database::class);
+    $session = new \Nexus\Security\Session($db);
+    $hasher = new \Nexus\Crypto\Hasher();
+    $auth = new \Nexus\Auth\Auth($session, $hasher, $db);
+
+    $basePath = $app->getBasePath();
+    $panelConfigFile = $basePath . '/config/panel.php';
+    $panelConfig = is_file($panelConfigFile) ? (require $panelConfigFile) : [];
+    if (!is_array($panelConfig)) {
+        $panelConfig = [];
+    }
+
+    $panelDb = new \Nexus\Panel\PanelDatabase(
+        is_array($panelConfig['database'] ?? null) ? $panelConfig['database'] : null
+    );
+    $audit = new \Nexus\Panel\AuditLedger($panelDb);
+    $broker = new \Nexus\Panel\Broker\BrokerClient((string)($panelConfig['broker_socket'] ?? '/run/panel/agent.sock'));
+    $contextMgr = new \Nexus\Panel\ContextManager($panelDb, $audit);
+    $jwtService = new \Nexus\Panel\PanelJwtService();
+    $csrf = new \Nexus\Security\Csrf((string)\Nexus\Core\Env::get('APP_KEY', ''));
+
+    return new \Nexus\Panel\Server\ServerManagerController($auth, $contextMgr, $broker, $jwtService, $csrf, $session);
+};
+
+$router->get('/api/v1/panel/server/overview', function (Request $req) use ($getServerManagerController) {
+    return $getServerManagerController()->overview($req);
+}, [], 'api.panel.server.overview');
+
+$router->post('/api/v1/panel/server/services/{unit}/control', function (Request $req, string $unit) use ($getServerManagerController) {
+    return $getServerManagerController()->controlService($req, $unit);
+}, [], 'api.panel.server.services.control');
+
+$router->get('/api/v1/panel/server/services/{unit}/logs', function (Request $req, string $unit) use ($getServerManagerController) {
+    return $getServerManagerController()->serviceLogs($req, $unit);
+}, [], 'api.panel.server.services.logs');
+
+$router->post('/api/v1/panel/server/timezone', function (Request $req) use ($getServerManagerController) {
+    return $getServerManagerController()->setTimezone($req);
+}, [], 'api.panel.server.timezone');
+
+$router->post('/api/v1/panel/server/firewall', function (Request $req) use ($getServerManagerController) {
+    return $getServerManagerController()->firewallRule($req);
+}, [], 'api.panel.server.firewall');
+
+$router->post('/api/v1/panel/server/cron', function (Request $req) use ($getServerManagerController) {
+    return $getServerManagerController()->saveCron($req);
+}, [], 'api.panel.server.cron.save');
+
+$router->delete('/api/v1/panel/server/cron/{slug}', function (Request $req, string $slug) use ($getServerManagerController) {
+    return $getServerManagerController()->deleteCron($req, $slug);
+}, [], 'api.panel.server.cron.delete');

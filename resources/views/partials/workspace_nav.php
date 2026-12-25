@@ -135,6 +135,7 @@ $wsCatalogSubmenus = [
         'items' => [
             ['divider' => true, 'label' => 'Server (WHM)'],
             ['label' => 'Overview & Health', 'href' => '/panel/?tab=overview'],
+            ['label' => 'Server Manager', 'href' => '/panel/?tab=server'],
             ['label' => 'Customer Accounts', 'href' => '/panel/?tab=accounts'],
             ['label' => 'Security & Firewall', 'href' => '/panel/?tab=security'],
             ['label' => 'Telemetry & Logs', 'href' => '/panel/?tab=telemetry'],
