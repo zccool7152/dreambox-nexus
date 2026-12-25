@@ -1591,6 +1591,11 @@
                     root.dataset.wsCollapsed = '1';
                 } else {
                     delete root.dataset.wsCollapsed;
+                    doc.querySelectorAll('.nx-ws-branch.is-flyout-open').forEach(function (br) {
+                        br.classList.remove('is-flyout-open');
+                        var pl = br.querySelector('.nx-ws-link.is-branch-parent');
+                        if (pl) { pl.setAttribute('aria-expanded', 'false'); }
+                    });
                 }
                 safeSet('nx-ws-collapsed', next);
                 syncWsLabel();
@@ -1605,6 +1610,50 @@
                 var open = branch.classList.toggle('is-open');
                 btn.setAttribute('aria-expanded', open ? 'true' : 'false');
             });
+        });
+
+        // Collapsed 64px rail: click-to-pin / close floating flyout submenu
+        function closeAllWsFlyouts() {
+            doc.querySelectorAll('.nx-ws-branch.is-flyout-open').forEach(function (br) {
+                br.classList.remove('is-flyout-open');
+                var pl = br.querySelector('.nx-ws-link.is-branch-parent');
+                if (pl) { pl.setAttribute('aria-expanded', 'false'); }
+            });
+        }
+
+        doc.querySelectorAll('.nx-ws-branch .nx-ws-link.is-branch-parent').forEach(function (parentLink) {
+            parentLink.addEventListener('click', function (e) {
+                if (root.dataset.wsCollapsed !== '1') { return; }
+                var branch = parentLink.closest('.nx-ws-branch');
+                if (!branch) { return; }
+                e.preventDefault();
+                var willOpen = !branch.classList.contains('is-flyout-open');
+                closeAllWsFlyouts();
+                if (willOpen) {
+                    branch.classList.add('is-flyout-open');
+                    parentLink.setAttribute('aria-expanded', 'true');
+                }
+            });
+        });
+
+        doc.querySelectorAll('.nx-ws-branch .nx-ws-submenu button.nx-ws-subitem').forEach(function (subBtn) {
+            subBtn.addEventListener('click', function () {
+                if (root.dataset.wsCollapsed === '1') {
+                    closeAllWsFlyouts();
+                }
+            });
+        });
+
+        doc.addEventListener('click', function (e) {
+            if (root.dataset.wsCollapsed !== '1') { return; }
+            if (e.target && e.target.closest && e.target.closest('.nx-ws-branch')) { return; }
+            closeAllWsFlyouts();
+        });
+
+        doc.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' && root.dataset.wsCollapsed === '1') {
+                closeAllWsFlyouts();
+            }
         });
 
         // Re-apply persisted custom theme cleanly on boot (default remains untouched 'light')

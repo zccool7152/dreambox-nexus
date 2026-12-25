@@ -10470,6 +10470,90 @@ html[data-ws-collapsed="1"] .nx-ws-branch-row {
     justify-content: center;
 }
 
+/* Floating Flyout Submenu for Collapsed 64px Console Menu Rail */
+html[data-ws-collapsed="1"] .nx-ws-branch {
+    position: relative;
+}
+
+html[data-ws-collapsed="1"] .nx-ws-branch::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 100%;
+    width: 14px;
+    height: 100%;
+    pointer-events: none;
+}
+
+html[data-ws-collapsed="1"] .nx-ws-branch:hover::after,
+html[data-ws-collapsed="1"] .nx-ws-branch.is-flyout-open::after {
+    pointer-events: auto;
+}
+
+html[data-ws-collapsed="1"] .nx-ws-branch-row .nx-ws-link.is-branch-parent::before {
+    content: "";
+    position: absolute;
+    right: 6px;
+    bottom: 6px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #0284c7;
+    box-shadow: 0 0 0 2px #ffffff;
+    pointer-events: none;
+}
+
+html[data-ws-collapsed="1"] .nx-ws-branch .nx-ws-link.is-branch-parent[data-tooltip]::after {
+    display: none;
+}
+
+html[data-ws-collapsed="1"] .nx-ws-branch:hover > .nx-ws-submenu,
+html[data-ws-collapsed="1"] .nx-ws-branch:focus-within > .nx-ws-submenu,
+html[data-ws-collapsed="1"] .nx-ws-branch.is-flyout-open > .nx-ws-submenu {
+    display: flex;
+    position: absolute;
+    left: calc(100% + 10px);
+    top: -4px;
+    width: 228px;
+    max-height: min(72vh, 520px);
+    overflow-y: auto;
+    z-index: 1200;
+    margin: 0;
+    padding: 0.45rem;
+    border-radius: 14px;
+    border: 1px solid rgba(148, 163, 184, 0.32);
+    border-left: 1px solid rgba(148, 163, 184, 0.32);
+    background: rgba(255, 255, 255, 0.98);
+    box-shadow: 0 18px 42px -14px rgba(15, 23, 42, 0.28);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+}
+
+html[data-ws-collapsed="1"] .nx-ws-branch > .nx-ws-submenu .nx-ws-subitem::before {
+    display: none;
+}
+
+:root[data-theme="dark"][data-ws-collapsed="1"] .nx-ws-branch:hover > .nx-ws-submenu,
+:root[data-theme="dark"][data-ws-collapsed="1"] .nx-ws-branch:focus-within > .nx-ws-submenu,
+:root[data-theme="dark"][data-ws-collapsed="1"] .nx-ws-branch.is-flyout-open > .nx-ws-submenu {
+    background: rgba(15, 23, 42, 0.97);
+    border-color: rgba(56, 189, 248, 0.3);
+    box-shadow: 0 20px 44px -14px rgba(2, 6, 23, 0.72);
+}
+
+:root[data-theme="dark"][data-ws-collapsed="1"] .nx-ws-branch-row .nx-ws-link.is-branch-parent::before {
+    background: #38bdf8;
+    box-shadow: 0 0 0 2px #0f172a;
+}
+
+:root[data-theme="contrast"][data-ws-collapsed="1"] .nx-ws-branch:hover > .nx-ws-submenu,
+:root[data-theme="contrast"][data-ws-collapsed="1"] .nx-ws-branch:focus-within > .nx-ws-submenu,
+:root[data-theme="contrast"][data-ws-collapsed="1"] .nx-ws-branch.is-flyout-open > .nx-ws-submenu {
+    background: #ffffff;
+    border: 2px solid #0f172a;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.25);
+}
+
 html[data-ws-collapsed="1"] .nx-ws-group + .nx-ws-group {
     padding-top: 0.5rem;
     border-top: 1px solid rgba(148, 163, 184, 0.24);
