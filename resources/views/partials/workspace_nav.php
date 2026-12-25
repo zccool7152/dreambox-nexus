@@ -131,22 +131,25 @@ $wsSubmenuHeading = is_array($wsActiveSubmenu) ? trim((string)($wsActiveSubmenu[
 // Central catalog of deep-link submenus so every multi-section app shows the `>` folder arrow
 $wsCatalogSubmenus = [
     '/panel' => [
-        'heading' => 'Control Plane',
+        'heading' => 'DBPanel Control Plane',
         'items' => [
+            ['divider' => true, 'label' => 'Server (WHM)'],
             ['label' => 'Overview & Health', 'href' => '/panel/?tab=overview'],
-            ['label' => 'Domains, Vhosts & SSL', 'href' => '/panel/?tab=domains'],
+            ['label' => 'Customer Accounts', 'href' => '/panel/?tab=accounts'],
+            ['label' => 'Security & Firewall', 'href' => '/panel/?tab=security'],
+            ['label' => 'Telemetry & Logs', 'href' => '/panel/?tab=telemetry'],
+            ['label' => 'Secrets Vault', 'href' => '/panel/?tab=secrets'],
+            ['label' => 'Audit Ledger', 'href' => '/panel/?tab=audit'],
+            ['label' => 'Access & Contexts', 'href' => '/panel/?tab=contexts'],
+            ['divider' => true, 'label' => 'Websites & Apps (cPanel)'],
+            ['label' => 'Websites, Domains & SSL', 'href' => '/panel/?tab=domains'],
             ['label' => 'Cloudflare Edge & DNS', 'href' => '/panel/?tab=cloudflare'],
-            ['label' => 'Rootless Apps & PHP', 'href' => '/panel/?tab=apps'],
+            ['label' => 'Apps & PHP', 'href' => '/panel/?tab=apps'],
             ['label' => 'Databases', 'href' => '/panel/?tab=databases'],
             ['label' => 'File Manager & SFTP', 'href' => '/panel/?tab=files'],
             ['label' => 'Mail Stack', 'href' => '/panel/?tab=mail'],
-            ['label' => 'Telemetry & Logs', 'href' => '/panel/?tab=telemetry'],
-            ['label' => 'Security Center', 'href' => '/panel/?tab=security'],
             ['label' => 'Backups & Restore', 'href' => '/panel/?tab=backups'],
             ['label' => 'Migrator', 'href' => '/panel/?tab=migrator'],
-            ['label' => 'Secrets Vault', 'href' => '/panel/?tab=secrets'],
-            ['label' => 'Audit Ledger', 'href' => '/panel/?tab=audit'],
-            ['label' => 'Contexts & Access', 'href' => '/panel/?tab=contexts'],
         ],
     ],
     '/admin/server-security' => [
@@ -322,6 +325,10 @@ $wsCatalogSubmenus = [
                                         <span class="nx-ws-submenu-heading"><?= htmlspecialchars($wsBranchHeading, ENT_QUOTES, 'UTF-8') ?></span>
                                     <?php endif; ?>
                                     <?php foreach ($wsBranchItems as $sub): ?>
+                                        <?php if (!empty($sub['divider'])): ?>
+                                            <span class="nx-ws-submenu-subhead"><?= htmlspecialchars((string)($sub['label'] ?? ''), ENT_QUOTES, 'UTF-8') ?></span>
+                                            <?php continue; ?>
+                                        <?php endif; ?>
                                         <?php
                                             $subLabel = (string)($sub['label'] ?? '');
                                             $subHref = isset($sub['href']) ? (string)$sub['href'] : '';

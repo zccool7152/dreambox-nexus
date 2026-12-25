@@ -2358,6 +2358,10 @@ $getDomainSslController = function () use ($app): \Nexus\Panel\DomainSslControll
     );
 };
 
+$router->get('/api/v1/panel/domains/dns-check', function (Request $req) use ($getDomainSslController) {
+    return $getDomainSslController()->dnsCheck($req);
+}, [], 'api.panel.domains.dns_check');
+
 $router->get('/api/v1/panel/domains', function (Request $req) use ($getDomainSslController) {
     return $getDomainSslController()->listDomains($req);
 }, [], 'api.panel.domains.index');

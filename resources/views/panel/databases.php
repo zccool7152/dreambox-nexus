@@ -3,7 +3,10 @@ declare(strict_types=1);
 
 use Nexus\View\View;
 
+require_once __DIR__ . '/partials/field_helpers.php';
+
 $dbsList = is_array($databases ?? null) ? $databases : [];
+$tenantsList = is_array($tenants ?? null) ? $tenants : [];
 $engInfo = is_array($dbEngines ?? null) ? $dbEngines : [];
 $defaultTenant = ($activeRole === 'user' && $activeTenant !== 'global') ? $activeTenant : '';
 ?>
@@ -92,7 +95,7 @@ $defaultTenant = ($activeRole === 'user' && $activeTenant !== 'global') ? $activ
                 <option value="mysql">MySQL / MariaDB</option>
                 <option value="postgres">PostgreSQL</option>
             </select>
-            <input type="text" name="tenant_slug" placeholder="Tenant slug" value="<?= View::escape($defaultTenant) ?>" required maxlength="32" class="dbp-input">
+            <?= dbp_account_select($tenantsList, $defaultTenant, 'tenant_slug', 'dbpDbTenant', true, true) ?>
             <input type="text" name="name" placeholder="DB name suffix (e.g. app)" required maxlength="36" class="dbp-input">
             <input type="text" name="username" placeholder="Username suffix (optional)" maxlength="36" class="dbp-input">
             <input type="text" name="allowlist" value="localhost" placeholder="IP allowlist (default: localhost)" class="dbp-input">

@@ -2196,4 +2196,480 @@
 
     if (refreshDomainsDiscBtn) refreshDomainsDiscBtn.addEventListener('click', refreshHostDiscovery);
     if (refreshDbDiscBtn) refreshDbDiscBtn.addEventListener('click', refreshHostDiscovery);
+
+    // ── DBPanel v2 Phase 1: Help Popovers, Sanitizers, WHM Accounts & Wizard ──
+    const helpPop = document.getElementById('dbpHelpPopover');
+    const helpPopTitle = document.getElementById('dbpHelpPopTitle');
+    const helpPopBody = document.getElementById('dbpHelpPopBody');
+    const helpPopClose = document.getElementById('dbpHelpPopClose');
+
+    function closeHelpPopover() {
+        if (helpPop) helpPop.hidden = true;
+    }
+
+    document.addEventListener('click', (e) => {
+        const btn = e.target && e.target.closest ? e.target.closest('[data-dbp-help-body]') : null;
+        if (btn && helpPop && helpPopTitle && helpPopBody) {
+            e.preventDefault();
+            e.stopPropagation();
+            helpPopTitle.textContent = btn.getAttribute('data-dbp-help-title') || 'Help';
+            helpPopBody.textContent = btn.getAttribute('data-dbp-help-body') || '';
+            helpPop.hidden = false;
+            const rect = btn.getBoundingClientRect();
+            const top = Math.min(window.innerHeight - 180, Math.max(12, rect.bottom + 8));
+            const left = Math.min(window.innerWidth - 356, Math.max(12, rect.left - 12));
+            helpPop.style.top = top + 'px';
+            helpPop.style.left = left + 'px';
+            return;
+        }
+        if (helpPop && !helpPop.hidden && !helpPop.contains(e.target)) {
+            closeHelpPopover();
+        }
+    });
+    if (helpPopClose) helpPopClose.addEventListener('click', closeHelpPopover);
+
+    // Input auto-sanitizers (strip https:// and paths from domain inputs; slugify account names)
+    function sanitizeDomainValue(raw) {
+        let v = String(raw || '').trim().toLowerCase();
+        v = v.replace(/^https?:\/\//i, '').replace(/\/.*$/, '').replace(/[?#].*$/, '');
+        return v.replace(/^\.+|\.+$/g, '');
+    }
+
+    function sanitizeSlugValue(raw) {
+        return String(raw || '').trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 32);
+    }
+
+    function sanitizeOsUserValue(raw) {
+        return String(raw || '').trim().toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 28);
+    }
+
+    document.querySelectorAll('[data-dbp-sanitize="domain"]').forEach((inp) => {
+        inp.addEventListener('blur', () => {
+            const cleaned = sanitizeDomainValue(inp.value);
+            if (cleaned !== inp.value.trim()) {
+                inp.value = cleaned;
+                if (cleaned) showToast('Cleaned domain to: ' + cleaned);
+            }
+        });
+    });
+
+    // Conditional Vhost mode fields
+    const vhModeSel = document.getElementById('dbpVhMode');
+    const vhDocrootWrap = document.getElementById('dbpVhDocrootWrap');
+    const vhPortWrap = document.getElementById('dbpVhPortWrap');
+    const vhPhpWrap = document.getElementById('dbpVhPhpSocketWrap');
+    function syncVhostModeFields() {
+        if (!vhModeSel) return;
+        const m = vhModeSel.value;
+        if (vhDocrootWrap) vhDocrootWrap.hidden = (m === 'reverse_proxy');
+        if (vhPortWrap) vhPortWrap.hidden = (m !== 'reverse_proxy');
+        if (vhPhpWrap) vhPhpWrap.hidden = (m !== 'php_fpm');
+    }
+    if (vhModeSel) {
+        vhModeSel.addEventListener('change', syncVhostModeFields);
+        syncVhostModeFields();
+    }
+
+    // Ensure SSL AutoSSL vs Manual PEM toggle runs cleanly on load
+    function syncSslModeFields() {
+        if (!sslModeSelect) return;
+        const isManual = sslModeSelect.value === 'manual';
+        if (sslAcmeFields) sslAcmeFields.hidden = isManual;
+        if (sslManualFields) sslManualFields.hidden = !isManual;
+    }
+    if (sslModeSelect) {
+        syncSslModeFields();
+    }
+
+    // Live DNS Pre-Flight helper
+    async function runDnsPreflight(domainInput, resultBox, triggerBtn) {
+        if (!resultBox) return;
+        const domain = sanitizeDomainValue(domainInput ? domainInput.value : '');
+        if (domainInput) domainInput.value = domain;
+        if (!domain) {
+            resultBox.className = 'dbp-preflight-card is-warn';
+            resultBox.textContent = 'Enter a domain name first (example: blog.t1md.com).';
+            resultBox.hidden = false;
+            return null;
+        }
+        const origLabel = triggerBtn ? triggerBtn.textContent : '';
+        if (triggerBtn) { triggerBtn.disabled = true; triggerBtn.textContent = 'Checking DNS…'; }
+        resultBox.className = 'dbp-preflight-card';
+        resultBox.textContent = 'Checking DNS records for ' + domain + '…';
+        resultBox.hidden = false;
+        try {
+            const payload = await apiFetch('/api/v1/panel/domains/dns-check?domain=' + encodeURIComponent(domain));
+            const d = payload.data || {};
+            resultBox.className = 'dbp-preflight-card ' + (d.points_to_server ? 'is-ok' : 'is-warn');
+            resultBox.textContent = d.hint || 'DNS check completed.';
+            return d;
+        } catch (err) {
+            resultBox.className = 'dbp-preflight-card is-error';
+            resultBox.textContent = err.message || 'Could not check DNS right now.';
+            return null;
+        } finally {
+            if (triggerBtn) { triggerBtn.disabled = false; triggerBtn.textContent = origLabel; }
+        }
+    }
+
+    const sslDnsBtn = document.getElementById('dbpSslDnsCheckBtn');
+    const sslDnsRes = document.getElementById('dbpSslDnsResult');
+    if (sslDnsBtn) {
+        sslDnsBtn.addEventListener('click', () => {
+            runDnsPreflight(document.getElementById('dbpSslDomain'), sslDnsRes, sslDnsBtn);
+        });
+    }
+
+    // WHM Customer Account creation & + New modal
+    let pendingAccountSelect = null;
+    const newAccModal = document.getElementById('dbpNewAccountModal');
+    const quickAccForm = document.getElementById('dbpQuickAccountForm');
+    const quickAccSlug = document.getElementById('dbpQuickAccSlug');
+    const quickAccUser = document.getElementById('dbpQuickAccUser');
+    const quickAccErr = document.getElementById('dbpQuickAccError');
+    const accSlugInp = document.getElementById('dbpAccSlug');
+    const accUserInp = document.getElementById('dbpAccOsUser');
+    const accQuotaPreset = document.getElementById('dbpAccQuotaPreset');
+    const accCustomQuotaWrap = document.getElementById('dbpAccCustomQuotaWrap');
+    const accQuotaMbInp = document.getElementById('dbpAccQuotaMb');
+    const createAccForm = document.getElementById('dbpCreateAccountForm');
+
+    if (accSlugInp && accUserInp) {
+        accSlugInp.addEventListener('input', () => {
+            if (!accUserInp.dataset.touched) accUserInp.value = sanitizeOsUserValue(accSlugInp.value);
+        });
+        accUserInp.addEventListener('input', () => { accUserInp.dataset.touched = '1'; });
+    }
+    if (quickAccSlug && quickAccUser) {
+        quickAccSlug.addEventListener('input', () => {
+            if (!quickAccUser.dataset.touched) quickAccUser.value = sanitizeOsUserValue(quickAccSlug.value);
+        });
+        quickAccUser.addEventListener('input', () => { quickAccUser.dataset.touched = '1'; });
+    }
+    if (accQuotaPreset && accCustomQuotaWrap && accQuotaMbInp) {
+        accQuotaPreset.addEventListener('change', () => {
+            const isCustom = accQuotaPreset.value === 'custom';
+            accCustomQuotaWrap.hidden = !isCustom;
+            if (!isCustom) accQuotaMbInp.value = accQuotaPreset.value;
+        });
+    }
+
+    function openNewAccountModal(targetSelect) {
+        pendingAccountSelect = targetSelect || null;
+        if (!newAccModal) return;
+        if (quickAccErr) { quickAccErr.hidden = true; quickAccErr.textContent = ''; }
+        if (quickAccForm) quickAccForm.reset();
+        if (quickAccUser) delete quickAccUser.dataset.touched;
+        newAccModal.hidden = false;
+        if (quickAccSlug) quickAccSlug.focus();
+    }
+
+    function closeNewAccountModal() {
+        if (newAccModal) newAccModal.hidden = true;
+        pendingAccountSelect = null;
+    }
+
+    document.addEventListener('click', (e) => {
+        const openBtn = e.target && e.target.closest ? e.target.closest('[data-dbp-open-new-account]') : null;
+        if (openBtn) {
+            const row = openBtn.closest('.dbp-account-picker-row');
+            const sel = row ? row.querySelector('[data-dbp-account-select]') : null;
+            openNewAccountModal(sel);
+            return;
+        }
+        const addSiteBtn = e.target && e.target.closest ? e.target.closest('[data-dbp-acc-add-site]') : null;
+        if (addSiteBtn) {
+            const slug = addSiteBtn.getAttribute('data-dbp-acc-add-site') || '';
+            const domTab = document.querySelector('[data-dbp-tab="domains"]');
+            if (domTab) domTab.click();
+            const wizTenant = document.getElementById('dbpWizTenant');
+            if (wizTenant && slug) wizTenant.value = slug;
+            setWizardStep(2);
+            const wizDom = document.getElementById('dbpWizDomain');
+            if (wizDom) wizDom.focus();
+        }
+    });
+
+    const newAccClose = document.getElementById('dbpNewAccCloseBtn');
+    const newAccCancel = document.getElementById('dbpNewAccCancelBtn');
+    if (newAccClose) newAccClose.addEventListener('click', closeNewAccountModal);
+    if (newAccCancel) newAccCancel.addEventListener('click', closeNewAccountModal);
+    if (newAccModal) {
+        newAccModal.addEventListener('click', (e) => { if (e.target === newAccModal) closeNewAccountModal(); });
+    }
+
+    function registerTenantInUI(tenant) {
+        const slug = String(tenant.slug || '');
+        if (!slug) return;
+        const osUser = String(tenant.os_username || slug);
+        const quotaMb = Number(tenant.quota_hard_mb || tenant.quota_soft_mb || 0);
+        const optLabel = slug + ' (' + osUser + (quotaMb > 0 ? ', ' + quotaMb + ' MB' : '') + ')';
+
+        document.querySelectorAll('[data-dbp-account-select]').forEach((sel) => {
+            const exists = Array.prototype.some.call(sel.options, (o) => o.value === slug);
+            if (!exists) {
+                const opt = document.createElement('option');
+                opt.value = slug;
+                opt.textContent = optLabel;
+                sel.appendChild(opt);
+            }
+        });
+        if (pendingAccountSelect) {
+            pendingAccountSelect.value = slug;
+        }
+
+        const tbody = document.getElementById('dbpAccountsBody');
+        if (tbody) {
+            const emptyRow = tbody.querySelector('.dbp-empty');
+            if (emptyRow) tbody.textContent = '';
+            const tr = document.createElement('tr');
+            const c1 = document.createElement('td'); c1.className = 'dbp-mono'; const st = document.createElement('strong'); st.textContent = slug; c1.appendChild(st);
+            const c2 = document.createElement('td'); c2.className = 'dbp-mono dbp-small'; c2.textContent = osUser + ' (UID ' + String(tenant.uid || 0) + ')';
+            const c3 = document.createElement('td'); c3.className = 'dbp-mono dbp-small'; c3.textContent = String(tenant.home_dir || ('/srv/tenants/' + osUser));
+            const c4 = document.createElement('td'); c4.className = 'dbp-mono dbp-small'; c4.textContent = quotaMb >= 1024 ? (Math.round(quotaMb / 102.4) / 10) + ' GB' : (quotaMb + ' MB');
+            const c5 = document.createElement('td'); const sp = document.createElement('span'); sp.className = 'dbp-pill pill-ok'; sp.textContent = 'ACTIVE'; c5.appendChild(sp);
+            const c6 = document.createElement('td'); c6.className = 'dbp-actions-cell';
+            const bt = document.createElement('button'); bt.type = 'button'; bt.className = 'dbp-btn-secondary dbp-btn-sm';
+            bt.setAttribute('data-dbp-acc-add-site', slug); bt.textContent = '+ Add Website'; c6.appendChild(bt);
+            tr.appendChild(c1); tr.appendChild(c2); tr.appendChild(c3); tr.appendChild(c4); tr.appendChild(c5); tr.appendChild(c6);
+            tbody.appendChild(tr);
+        }
+    }
+
+    async function handleCreateTenant(formEl, submitBtn, errBox) {
+        const fd = new FormData(formEl);
+        const slug = sanitizeSlugValue(fd.get('slug'));
+        const osUser = sanitizeOsUserValue(fd.get('os_username') || slug);
+        const quotaPreset = String(fd.get('quota_preset') || '');
+        const quotaMb = (quotaPreset && quotaPreset !== 'custom') ? Number(quotaPreset) : Number(fd.get('quota_mb') || 5120);
+        const inodeLimit = Number(fd.get('inode_limit') || 100000);
+        const dryRun = Boolean(fd.get('dry_run'));
+        const origLabel = submitBtn ? submitBtn.textContent : '';
+        if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Creating Account…'; }
+        if (errBox) { errBox.hidden = true; errBox.textContent = ''; }
+        try {
+            const payload = await apiFetch('/api/v1/panel/tenants', {
+                method: 'POST',
+                body: JSON.stringify({ slug, os_username: osUser, quota_mb: quotaMb, inode_limit: inodeLimit, dry_run: dryRun }),
+            });
+            const t = (payload.data && payload.data.tenant) ? payload.data.tenant : { slug, os_username: osUser, quota_hard_mb: quotaMb };
+            if (!dryRun) registerTenantInUI(t);
+            showToast(dryRun ? 'Dry-run passed: account config is valid.' : ('Customer account "' + slug + '" created.'));
+            return true;
+        } catch (err) {
+            if (errBox) {
+                errBox.className = 'dbp-preflight-card is-error';
+                errBox.textContent = err.message || 'Could not create customer account.';
+                errBox.hidden = false;
+            }
+            showToast(err.message || 'Could not create customer account.', true);
+            return false;
+        } finally {
+            if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = origLabel; }
+        }
+    }
+
+    if (quickAccForm) {
+        quickAccForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const ok = await handleCreateTenant(quickAccForm, document.getElementById('dbpQuickAccSubmitBtn'), quickAccErr);
+            if (ok) closeNewAccountModal();
+        });
+    }
+    if (createAccForm) {
+        createAccForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const ok = await handleCreateTenant(createAccForm, document.getElementById('dbpCreateAccountBtn'), null);
+            if (ok) {
+                createAccForm.reset();
+                if (accUserInp) delete accUserInp.dataset.touched;
+            }
+        });
+    }
+
+    // 3-Step Guided Add Website + Free HTTPS Wizard
+    const wizEl = document.getElementById('dbpWebsiteWizard');
+    let wizType = 'php_fpm';
+    let wizBusy = false;
+
+    function setWizardStep(stepNum) {
+        if (!wizEl) return;
+        const s = String(stepNum);
+        wizEl.querySelectorAll('[data-dbp-wiz-step]').forEach((el) => {
+            el.hidden = el.getAttribute('data-dbp-wiz-step') !== s;
+        });
+        wizEl.querySelectorAll('.dbp-wiz-step-tab').forEach((tab) => {
+            tab.classList.toggle('is-active', tab.getAttribute('data-dbp-wiz-goto') === s);
+        });
+        const badge = document.getElementById('dbpWizStepBadge');
+        if (badge) badge.textContent = 'Step ' + s + ' of 3';
+        if (s === '3') renderWizardSummary();
+    }
+
+    function syncWizardTypeUI() {
+        const proxyWrap = document.getElementById('dbpWizProxyPortWrap');
+        const redirWrap = document.getElementById('dbpWizRedirectWrap');
+        if (proxyWrap) proxyWrap.hidden = (wizType !== 'reverse_proxy');
+        if (redirWrap) redirWrap.hidden = (wizType !== 'redirect');
+    }
+
+    function renderWizardSummary() {
+        const list = document.getElementById('dbpWizChecklist');
+        if (!list) return;
+        list.textContent = '';
+        const domain = sanitizeDomainValue((document.getElementById('dbpWizDomain') || {}).value || '') || '(enter domain in Step 2)';
+        const tenant = (document.getElementById('dbpWizTenant') || {}).value || '(select account in Step 2)';
+        const wantWww = Boolean((document.getElementById('dbpWizWww') || {}).checked);
+        const wantSsl = Boolean((document.getElementById('dbpWizAutoSsl') || {}).checked);
+        const steps = [
+            'Register domain "' + domain + '"' + (wantWww ? ' (with www.' + domain + ')' : '') + ' under Customer Account "' + tenant + '".',
+        ];
+        if (wizType === 'redirect') {
+            const dest = (document.getElementById('dbpWizRedirectTo') || {}).value || 'https://...';
+            steps.push('Create a 301 redirect sending visitors to ' + dest + '.');
+        } else if (wizType === 'reverse_proxy') {
+            const port = (document.getElementById('dbpWizPort') || {}).value || '3000';
+            steps.push('Generate a hardened Nginx reverse proxy to local app port ' + port + ', test with nginx -t, and reload.');
+        } else if (wizType === 'static') {
+            steps.push('Generate a hardened Nginx static site block, test with nginx -t, and reload.');
+        } else {
+            steps.push('Generate a hardened PHP 8.4 Nginx site block, test with nginx -t, and reload.');
+        }
+        if (wantSsl && wizType !== 'redirect') {
+            steps.push("Request a free Let's Encrypt HTTPS certificate and automatically enable padlock HTTPS.");
+        }
+        steps.forEach((txt) => {
+            const li = document.createElement('li');
+            li.textContent = txt;
+            list.appendChild(li);
+        });
+    }
+
+    if (wizEl) {
+        wizEl.querySelectorAll('[data-dbp-wiz-type]').forEach((card) => {
+            card.addEventListener('click', () => {
+                wizType = card.getAttribute('data-dbp-wiz-type') || 'php_fpm';
+                wizEl.querySelectorAll('[data-dbp-wiz-type]').forEach((c) => c.classList.toggle('is-selected', c === card));
+                syncWizardTypeUI();
+            });
+        });
+        wizEl.querySelectorAll('[data-dbp-wiz-goto]').forEach((btn) => {
+            btn.addEventListener('click', () => setWizardStep(btn.getAttribute('data-dbp-wiz-goto') || '1'));
+        });
+        const wizSslChk = document.getElementById('dbpWizAutoSsl');
+        const wizEmailWrap = document.getElementById('dbpWizSslEmailWrap');
+        if (wizSslChk && wizEmailWrap) {
+            wizSslChk.addEventListener('change', () => { wizEmailWrap.hidden = !wizSslChk.checked; });
+        }
+        const wizDnsBtn = document.getElementById('dbpWizDnsCheckBtn');
+        if (wizDnsBtn) {
+            wizDnsBtn.addEventListener('click', () => {
+                runDnsPreflight(document.getElementById('dbpWizDomain'), document.getElementById('dbpWizDnsResult'), wizDnsBtn);
+            });
+        }
+        const wizLaunchBtn = document.getElementById('dbpWizLaunchBtn');
+        const wizProgress = document.getElementById('dbpWizProgress');
+        if (wizLaunchBtn) {
+            wizLaunchBtn.addEventListener('click', async () => {
+                if (wizBusy) return;
+                const domain = sanitizeDomainValue((document.getElementById('dbpWizDomain') || {}).value || '');
+                const tenant = String((document.getElementById('dbpWizTenant') || {}).value || '').trim();
+                const wantWww = Boolean((document.getElementById('dbpWizWww') || {}).checked);
+                const wantSsl = Boolean((document.getElementById('dbpWizAutoSsl') || {}).checked);
+                const email = String((document.getElementById('dbpWizEmail') || {}).value || '').trim();
+                const port = Number((document.getElementById('dbpWizPort') || {}).value || 3000);
+                const redirectTo = String((document.getElementById('dbpWizRedirectTo') || {}).value || '').trim();
+
+                if (!tenant) {
+                    setWizardStep(2);
+                    showToast('Please select or create a Customer Account first.', true);
+                    return;
+                }
+                if (!domain) {
+                    setWizardStep(2);
+                    showToast('Please enter a website address (for example: blog.t1md.com).', true);
+                    return;
+                }
+
+                wizBusy = true;
+                wizLaunchBtn.disabled = true;
+                wizLaunchBtn.textContent = 'Launching Website…';
+                if (wizProgress) {
+                    wizProgress.hidden = false;
+                    wizProgress.className = 'dbp-preflight-card';
+                    wizProgress.textContent = '1/3 Registering domain ' + domain + '…';
+                }
+
+                try {
+                    const aliases = wantWww && !domain.startsWith('www.') ? ['www.' + domain] : [];
+                    const domPayload = { fqdn: domain, tenant_id: tenant, type: wizType === 'redirect' ? 'redirect' : 'primary', aliases };
+                    if (wizType === 'redirect' && redirectTo) {
+                        domPayload.redirect_from = '/';
+                        domPayload.redirect_to = redirectTo;
+                        domPayload.redirect_code = 301;
+                    }
+                    await apiFetch('/api/v1/panel/domains', { method: 'POST', body: JSON.stringify(domPayload) });
+
+                    if (wizType !== 'redirect') {
+                        if (wizProgress) wizProgress.textContent = '2/3 Creating hardened Nginx configuration and testing nginx -t…';
+                        const vhPayload = {
+                            domain,
+                            tenant_slug: tenant,
+                            mode: wizType,
+                            tls_mode: 'http_only',
+                            client_max_body_mb: 32,
+                            security_headers: true,
+                            aliases,
+                        };
+                        if (wizType === 'reverse_proxy') {
+                            vhPayload.upstream_port = port;
+                        } else {
+                            vhPayload.docroot = '/srv/tenants/' + tenant + '/public_html';
+                            if (wizType === 'php_fpm') vhPayload.php_socket = '/run/php/php8.4-fpm.sock';
+                        }
+                        await apiFetch('/api/v1/panel/vhosts', { method: 'POST', body: JSON.stringify(vhPayload) });
+
+                        if (wantSsl) {
+                            if (wizProgress) wizProgress.textContent = "3/3 Requesting free Let's Encrypt HTTPS certificate…";
+                            await apiFetch('/api/v1/panel/ssl/issue', {
+                                method: 'POST',
+                                body: JSON.stringify({
+                                    domain,
+                                    tenant_slug: tenant,
+                                    mode: 'acme',
+                                    email,
+                                    auto_reload_vhost: true,
+                                    san_domains: aliases,
+                                }),
+                            });
+                        }
+                    }
+
+                    if (wizProgress) {
+                        wizProgress.className = 'dbp-preflight-card is-ok';
+                        wizProgress.textContent = 'Website "' + domain + '" launched successfully! Reloading…';
+                    }
+                    showToast('Website "' + domain + '" is live!');
+                    window.setTimeout(() => window.location.reload(), 900);
+                } catch (err) {
+                    if (wizProgress) {
+                        wizProgress.className = 'dbp-preflight-card is-error';
+                        wizProgress.textContent = 'Stopped safely: ' + (err.message || 'Unknown error');
+                    }
+                    showToast(err.message || 'Website launch stopped.', true);
+                    wizBusy = false;
+                    wizLaunchBtn.disabled = false;
+                    wizLaunchBtn.textContent = 'Launch Website';
+                }
+            });
+        }
+        syncWizardTypeUI();
+    }
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+            closeHelpPopover();
+            if (newAccModal && !newAccModal.hidden) closeNewAccountModal();
+        }
+    });
 })();

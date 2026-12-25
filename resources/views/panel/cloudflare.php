@@ -3,7 +3,10 @@ declare(strict_types=1);
 
 use Nexus\View\View;
 
+require_once __DIR__ . '/partials/field_helpers.php';
+
 $cfTokensList = is_array($cfTokens ?? null) ? $cfTokens : [];
+$tenantsList = is_array($tenants ?? null) ? $tenants : [];
 $cfTunnelsList = is_array($cfTunnels ?? null) ? $cfTunnels : [];
 $cfDnsRecordsList = is_array($cfDnsRecords ?? null) ? $cfDnsRecords : [];
 $cfDnsJobsList = is_array($cfDnsJobs ?? null) ? $cfDnsJobs : [];
@@ -119,7 +122,7 @@ $defaultTenant = ($activeRole === 'user' && $activeTenant !== 'global') ? $activ
                 <?php endforeach; ?>
             </select>
             <input type="text" id="dbpDnsZoneId" name="zone_id" placeholder="Cloudflare Zone ID (hex)" required class="dbp-input">
-            <input type="text" id="dbpDnsTenant" name="tenant_id" placeholder="Tenant slug" value="<?= View::escape($defaultTenant) ?>" required class="dbp-input">
+            <?= dbp_account_select($tenantsList, $defaultTenant, 'tenant_id', 'dbpDnsTenant', true, true) ?>
             <label class="dbp-checkbox-label">
                 <input type="checkbox" id="dbpDnsPrune" name="prune">
                 <span>Prune unmanaged records</span>
@@ -147,7 +150,7 @@ $defaultTenant = ($activeRole === 'user' && $activeTenant !== 'global') ? $activ
                 <?php endforeach; ?>
             </select>
             <input type="text" name="zone_id" placeholder="Cloudflare Zone ID" required class="dbp-input">
-            <input type="text" name="tenant_id" placeholder="Tenant slug" value="<?= View::escape($defaultTenant) ?>" required class="dbp-input">
+            <?= dbp_account_select($tenantsList, $defaultTenant, 'tenant_id', '', true, true) ?>
             <input type="text" name="hostname" placeholder="Hostname (e.g. home.example.com)" required class="dbp-input">
             <input type="text" name="ip" placeholder="IPv4 or IPv6 address" required class="dbp-input">
             <label class="dbp-checkbox-label">

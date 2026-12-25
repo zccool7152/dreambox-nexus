@@ -10302,6 +10302,23 @@ html[data-ws-collapsed="1"] .nx-ws-toggle svg {
     padding: 0.1rem 0.5rem 0.22rem;
 }
 
+.nx-ws-submenu-subhead {
+    display: block;
+    font: 700 0.59rem/1.2 var(--mono);
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: #0369a1;
+    padding: 0.55rem 0.5rem 0.18rem;
+    margin-top: 0.25rem;
+    border-top: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+.nx-ws-submenu-heading + .nx-ws-submenu-subhead {
+    margin-top: 0.05rem;
+    padding-top: 0.28rem;
+    border-top: 0;
+}
+
 .nx-ws-subitem {
     position: relative;
     width: 100%;
@@ -12313,6 +12330,11 @@ html.nx-veil-active body > *:not(.nx-veil) {
 
 :root[data-theme="dark"] .nx-ws-submenu-heading {
     color: #94a3b8;
+}
+
+:root[data-theme="dark"] .nx-ws-submenu-subhead {
+    color: #7dd3fc;
+    border-top-color: rgba(148, 163, 184, 0.18);
 }
 
 :root[data-theme="dark"] .nx-ws-subitem {

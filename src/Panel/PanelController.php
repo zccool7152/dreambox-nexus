@@ -58,6 +58,7 @@ class PanelController
     private ?Backups\BackupEngine $backupEngine;
     private ?Migration\MigrationEngine $migrationEngine;
     private ?Discovery\HostInventoryService $inventorySvc;
+    private TenantRepository $tenantRepo;
 
     /**
      * @param array<string, mixed> $panelConfig
@@ -95,7 +96,8 @@ class PanelController
         ?Security\SecurityCenterService $securitySvc = null,
         ?Backups\BackupEngine $backupEngine = null,
         ?Migration\MigrationEngine $migrationEngine = null,
-        ?Discovery\HostInventoryService $inventorySvc = null
+        ?Discovery\HostInventoryService $inventorySvc = null,
+        ?TenantRepository $tenantRepo = null
     ) {
         $this->auth = $auth;
         $this->roleMgr = $roleMgr;
@@ -130,6 +132,7 @@ class PanelController
         $this->backupEngine = $backupEngine;
         $this->migrationEngine = $migrationEngine;
         $this->inventorySvc = $inventorySvc;
+        $this->tenantRepo = $tenantRepo ?? new TenantRepository($this->panelDb);
     }
 
     /**
@@ -168,6 +171,12 @@ class PanelController
         }
 
         $onlyTenant = (($activeContext['context_role'] ?? '') === 'user') ? (string)($activeContext['tenant_id'] ?? '') : null;
+        $tenants = [];
+        try {
+            $tenants = $this->tenantRepo->listAll($onlyTenant);
+        } catch (\Throwable) {
+            $tenants = [];
+        }
         $domains = $this->domainRepo !== null ? $this->domainRepo->listAll($onlyTenant) : [];
         $vhosts = $this->vhostRepo !== null ? $this->vhostRepo->listAll($onlyTenant) : [];
         $sslCerts = $this->sslRepo !== null ? $this->sslRepo->listAll($onlyTenant) : [];
@@ -228,6 +237,8 @@ class PanelController
             'auditEntries' => $auditEntries,
             'auditChain' => $auditChain,
             'secrets' => $secrets,
+            'tenants' => $tenants,
+            'adminEmail' => (string)($user['email'] ?? ''),
             'domains' => $domains,
             'vhosts' => $vhosts,
             'sslCerts' => $sslCerts,
@@ -281,7 +292,8 @@ class PanelController
 
         $candidates = [
             ['id' => 'sec_overview', 'type' => 'section', 'title' => 'Overview & Tier 0 Health', 'subtitle' => 'Runtime checks, MongoDB dbpanel, and privilege tiers', 'action' => 'section:overview'],
-            ['id' => 'sec_domains', 'type' => 'section', 'title' => 'Domains, Vhosts & SSL', 'subtitle' => 'Declarative Nginx vhosts, diff preview & AutoSSL', 'action' => 'section:domains'],
+            ['id' => 'sec_accounts', 'type' => 'section', 'title' => 'Customer Accounts (WHM)', 'subtitle' => 'Provision isolated cPanel-style accounts, UIDs & disk quotas', 'action' => 'section:accounts'],
+            ['id' => 'sec_domains', 'type' => 'section', 'title' => 'Websites, Domains & SSL', 'subtitle' => 'Guided website wizard, Nginx vhosts & Free AutoSSL', 'action' => 'section:domains'],
             ['id' => 'sec_cloudflare', 'type' => 'section', 'title' => 'Cloudflare Edge & DNS', 'subtitle' => 'Tunnels, idempotent DNS sync, dry-run diff & DDNS', 'action' => 'section:cloudflare'],
             ['id' => 'sec_apps', 'type' => 'section', 'title' => 'Rootless Apps & Multi-PHP', 'subtitle' => 'systemd --user, rootless Podman, Node/Python & INI editor', 'action' => 'section:apps'],
             ['id' => 'sec_databases', 'type' => 'section', 'title' => 'Databases (MySQL & Postgres)', 'subtitle' => 'Tenant-prefixed DBs, allowlists, 0600 dumps & restores', 'action' => 'section:databases'],

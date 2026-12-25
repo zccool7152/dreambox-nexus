@@ -3,7 +3,10 @@ declare(strict_types=1);
 
 use Nexus\View\View;
 
+require_once __DIR__ . '/partials/field_helpers.php';
+
 $mbList = is_array($mailboxes ?? null) ? $mailboxes : [];
+$tenantsList = is_array($tenants ?? null) ? $tenants : [];
 $mdList = is_array($mailDomains ?? null) ? $mailDomains : [];
 $wm = is_array($webmailConfig ?? null) ? $webmailConfig : ['client' => 'Roundcube', 'launch_url' => '/webmail/'];
 $defaultTenant = ($activeRole === 'user' && $activeTenant !== 'global') ? $activeTenant : '';
@@ -96,7 +99,7 @@ $wmLaunch = (string)($wm['launch_url'] ?? '/webmail/');
         </div>
 
         <form id="dbpMailCreateForm" class="dbp-form-grid">
-            <input type="text" name="tenant_slug" placeholder="Tenant slug" value="<?= View::escape($defaultTenant) ?>" required maxlength="32" class="dbp-input">
+            <?= dbp_account_select($tenantsList, $defaultTenant, 'tenant_slug', '', true, true) ?>
             <input type="email" name="email" placeholder="Mailbox address (e.g. info@example.com)" required class="dbp-input">
             <input type="number" name="quota_mb" value="1024" min="10" max="102400" placeholder="Quota (MB)" class="dbp-input">
             <button type="submit" class="dbp-btn-primary">Create Mailbox</button>
@@ -156,7 +159,7 @@ $wmLaunch = (string)($wm['launch_url'] ?? '/webmail/');
         </div>
 
         <form id="dbpMailPolicyForm" class="dbp-form-grid">
-            <input type="text" name="tenant_slug" placeholder="Tenant slug" value="<?= View::escape($defaultTenant) ?>" required maxlength="32" class="dbp-input">
+            <?= dbp_account_select($tenantsList, $defaultTenant, 'tenant_slug', '', true, true) ?>
             <input type="text" name="domain" placeholder="Mail domain (e.g. example.com)" required class="dbp-input">
             <select name="spam_action" class="dbp-select" aria-label="SpamAssassin action">
                 <option value="tag">SpamAssassin: Tag Subject</option>
@@ -186,7 +189,7 @@ $wmLaunch = (string)($wm['launch_url'] ?? '/webmail/');
         </div>
 
         <form id="dbpMailDnsPlanForm" class="dbp-inline-form">
-            <input type="text" name="tenant_slug" placeholder="Tenant slug" value="<?= View::escape($defaultTenant) ?>" required maxlength="32" class="dbp-input">
+            <?= dbp_account_select($tenantsList, $defaultTenant, 'tenant_slug', '', true, true) ?>
             <input type="text" name="domain" placeholder="Mail domain (e.g. example.com)" required class="dbp-input">
             <input type="text" name="selector" value="dbpanel" placeholder="DKIM selector" class="dbp-input">
             <select name="spf_policy" class="dbp-select" aria-label="SPF policy">

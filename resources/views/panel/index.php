@@ -53,11 +53,19 @@ $isAdminCtx = ($activeRole === 'admin' && !empty($activeContext['can_access_admi
 $envOk = !empty($environment['ok']);
 $chainOk = !empty($auditChain['valid']);
 
+$tenants = is_array($tenants ?? null) ? $tenants : [];
+$adminEmail = (string)($adminEmail ?? '');
 $clientCfgJson = json_encode([
     'appBase' => $appBase,
     'csrfToken' => $csrfTokenStr,
     'activeContext' => $activeContext,
     'isAdmin' => $isAdminCtx,
+    'adminEmail' => $adminEmail,
+    'tenants' => array_map(static fn(array $t): array => [
+        'slug' => (string)($t['slug'] ?? ''),
+        'os_username' => (string)($t['os_username'] ?? ''),
+        'quota_hard_mb' => (int)($t['quota_hard_mb'] ?? $t['quota_soft_mb'] ?? 0),
+    ], $tenants),
 ], JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
 ?>
 <!DOCTYPE html>
@@ -76,26 +84,29 @@ $clientCfgJson = json_encode([
     <?php include dirname(__DIR__) . '/partials/topbar.php'; ?>
     <div class="nx-admin-shell">
         <?php
-            $wsSubmenu = [
-                'parent' => '/panel',
-                'heading' => 'Control Plane',
-                'items' => [
-                    ['label' => 'Overview & Health', 'active' => true, 'attrs' => ['data-dbp-tab' => 'overview']],
-                    ['label' => 'Domains, Vhosts & SSL', 'attrs' => ['data-dbp-tab' => 'domains']],
-                    ['label' => 'Cloudflare Edge & DNS', 'attrs' => ['data-dbp-tab' => 'cloudflare']],
-                    ['label' => 'Rootless Apps & PHP', 'attrs' => ['data-dbp-tab' => 'apps']],
-                    ['label' => 'Databases', 'attrs' => ['data-dbp-tab' => 'databases']],
-                    ['label' => 'File Manager & SFTP', 'attrs' => ['data-dbp-tab' => 'files']],
-                    ['label' => 'Mail Stack', 'attrs' => ['data-dbp-tab' => 'mail']],
-                    ['label' => 'Telemetry & Logs', 'attrs' => ['data-dbp-tab' => 'telemetry']],
-                    ['label' => 'Security Center', 'attrs' => ['data-dbp-tab' => 'security']],
-                    ['label' => 'Backups & Restore', 'attrs' => ['data-dbp-tab' => 'backups']],
-                    ['label' => 'Migrator', 'attrs' => ['data-dbp-tab' => 'migrator']],
-                    ['label' => 'Secrets Vault', 'attrs' => ['data-dbp-tab' => 'secrets']],
-                    ['label' => 'Audit Ledger', 'attrs' => ['data-dbp-tab' => 'audit']],
-                    ['label' => 'Contexts & Access', 'attrs' => ['data-dbp-tab' => 'contexts']],
-                ],
-            ];
+    $wsSubmenu = [
+        'parent' => '/panel',
+        'heading' => 'DBPanel Control Plane',
+        'items' => [
+            ['divider' => true, 'label' => 'Server (WHM)'],
+            ['label' => 'Overview & Health', 'active' => true, 'attrs' => ['data-dbp-tab' => 'overview']],
+            ['label' => 'Customer Accounts', 'attrs' => ['data-dbp-tab' => 'accounts']],
+            ['label' => 'Security & Firewall', 'attrs' => ['data-dbp-tab' => 'security']],
+            ['label' => 'Telemetry & Logs', 'attrs' => ['data-dbp-tab' => 'telemetry']],
+            ['label' => 'Secrets Vault', 'attrs' => ['data-dbp-tab' => 'secrets']],
+            ['label' => 'Audit Ledger', 'attrs' => ['data-dbp-tab' => 'audit']],
+            ['label' => 'Access & Contexts', 'attrs' => ['data-dbp-tab' => 'contexts']],
+            ['divider' => true, 'label' => 'Websites & Apps (cPanel)'],
+            ['label' => 'Websites, Domains & SSL', 'attrs' => ['data-dbp-tab' => 'domains']],
+            ['label' => 'Cloudflare Edge & DNS', 'attrs' => ['data-dbp-tab' => 'cloudflare']],
+            ['label' => 'Apps & PHP', 'attrs' => ['data-dbp-tab' => 'apps']],
+            ['label' => 'Databases', 'attrs' => ['data-dbp-tab' => 'databases']],
+            ['label' => 'File Manager & SFTP', 'attrs' => ['data-dbp-tab' => 'files']],
+            ['label' => 'Mail Stack', 'attrs' => ['data-dbp-tab' => 'mail']],
+            ['label' => 'Backups & Restore', 'attrs' => ['data-dbp-tab' => 'backups']],
+            ['label' => 'Migrator', 'attrs' => ['data-dbp-tab' => 'migrator']],
+        ],
+    ];
             include dirname(__DIR__) . '/partials/workspace_nav.php';
         ?>
         <main class="nx-admin-main dbp-main">
@@ -234,6 +245,8 @@ $clientCfgJson = json_encode([
                         <?php endforeach; ?>
                     </div>
                 </section>
+
+                <?php include __DIR__ . '/accounts.php'; ?>
 
                 <?php include __DIR__ . '/domains.php'; ?>
 
@@ -444,6 +457,60 @@ $clientCfgJson = json_encode([
                 <span>↵ Execute</span>
                 <span>Esc Close</span>
             </div>
+        </div>
+    </div>
+
+    <!-- Shared Floating Help Popover -->
+    <div id="dbpHelpPopover" class="dbp-help-popover" role="dialog" aria-modal="false" hidden>
+        <div class="dbp-help-pop-head">
+            <strong id="dbpHelpPopTitle">Help</strong>
+            <button type="button" id="dbpHelpPopClose" class="dbp-help-pop-close" aria-label="Close help">×</button>
+        </div>
+        <p id="dbpHelpPopBody" class="dbp-help-pop-body"></p>
+    </div>
+
+    <!-- Quick + New Customer Account Modal (WHM) -->
+    <div id="dbpNewAccountModal" class="dbp-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="dbpNewAccModalTitle" hidden>
+        <div class="dbp-modal dbp-modal-form">
+            <div class="dbp-card-head">
+                <div>
+                    <h2 id="dbpNewAccModalTitle">Create Customer Account (WHM)</h2>
+                    <p class="dbp-muted dbp-small">Creates an isolated Linux account, private folder, and disk quota — then selects it automatically.</p>
+                </div>
+                <button type="button" id="dbpNewAccCloseBtn" class="dbp-btn-secondary dbp-btn-sm" aria-label="Close modal">×</button>
+            </div>
+            <form id="dbpQuickAccountForm" class="dbp-guided-form">
+                <div class="dbp-field">
+                    <div class="dbp-label-row">
+                        <label class="dbp-label" for="dbpQuickAccSlug">Account Name (Slug) <span class="dbp-req">*</span></label>
+                    </div>
+                    <input type="text" id="dbpQuickAccSlug" name="slug" data-dbp-sanitize="slug" placeholder="e.g. my_sites or client_acme" required minlength="3" maxlength="32" class="dbp-input">
+                    <span class="dbp-hint">Lowercase letters, numbers, underscores, or hyphens (3–32 chars).</span>
+                </div>
+                <div class="dbp-field">
+                    <div class="dbp-label-row">
+                        <label class="dbp-label" for="dbpQuickAccUser">Linux Username <span class="dbp-req">*</span></label>
+                    </div>
+                    <input type="text" id="dbpQuickAccUser" name="os_username" data-dbp-sanitize="osuser" placeholder="Auto-filled from Account Name" required minlength="3" maxlength="28" class="dbp-input dbp-mono">
+                    <span class="dbp-hint">Owns files under <code>/srv/tenants/&lt;username&gt;</code>.</span>
+                </div>
+                <div class="dbp-field">
+                    <div class="dbp-label-row">
+                        <label class="dbp-label" for="dbpQuickAccQuota">Disk Space Limit</label>
+                    </div>
+                    <select id="dbpQuickAccQuota" name="quota_mb" class="dbp-select">
+                        <option value="1024">Starter — 1 GB (1,024 MB)</option>
+                        <option value="5120" selected>Standard — 5 GB (5,120 MB)</option>
+                        <option value="20480">Pro — 20 GB (20,480 MB)</option>
+                        <option value="51200">Enterprise — 50 GB (51,200 MB)</option>
+                    </select>
+                </div>
+                <div id="dbpQuickAccError" class="dbp-preflight-card is-warn" hidden></div>
+                <div class="dbp-form-actions">
+                    <button type="button" id="dbpNewAccCancelBtn" class="dbp-btn-secondary">Cancel</button>
+                    <button type="submit" id="dbpQuickAccSubmitBtn" class="dbp-btn-primary">Create &amp; Select Account</button>
+                </div>
+            </form>
         </div>
     </div>
 

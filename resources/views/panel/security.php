@@ -3,7 +3,10 @@ declare(strict_types=1);
 
 use Nexus\View\View;
 
+require_once __DIR__ . '/partials/field_helpers.php';
+
 $sec = is_array($securityOverview ?? null) ? $securityOverview : [];
+$tenantsList = is_array($tenants ?? null) ? $tenants : [];
 $secRules = is_array($sec['domain_rules'] ?? null) ? $sec['domain_rules'] : [];
 $secKeys = is_array($sec['ssh_keys'] ?? null) ? $sec['ssh_keys'] : [];
 $waf = is_array($sec['waf'] ?? null) ? $sec['waf'] : ['status' => 'not_installed', 'recent_events' => []];
@@ -23,7 +26,7 @@ $defaultTenant = ($activeRole === 'user' && $activeTenant !== 'global') ? $activ
         </div>
 
         <form id="dbpSecDomainRulesForm" class="dbp-form-grid">
-            <input type="text" name="tenant_slug" placeholder="Tenant slug" value="<?= View::escape($defaultTenant) ?>" required maxlength="32" class="dbp-input">
+            <?= dbp_account_select($tenantsList, $defaultTenant, 'tenant_slug', '', true, true) ?>
             <input type="text" name="domain" placeholder="Domain (e.g. example.com)" required class="dbp-input">
             <input type="text" name="deny_ips" placeholder="Deny IPs/CIDRs (comma-sep)" class="dbp-input">
             <input type="text" name="allow_ips" placeholder="Allow IPs/CIDRs (comma-sep)" class="dbp-input">
@@ -73,7 +76,7 @@ $defaultTenant = ($activeRole === 'user' && $activeTenant !== 'global') ? $activ
         </div>
 
         <form id="dbpSecSshKeyForm" class="dbp-form-grid">
-            <input type="text" name="tenant_slug" placeholder="Tenant slug" value="<?= View::escape($defaultTenant) ?>" required maxlength="32" class="dbp-input">
+            <?= dbp_account_select($tenantsList, $defaultTenant, 'tenant_slug', '', true, true) ?>
             <input type="text" name="label" placeholder="Key label (e.g. workstation-2026)" required maxlength="64" class="dbp-input">
             <textarea name="public_key" rows="2" placeholder="Paste ssh-ed25519 or ssh-rsa public key" required class="dbp-input"></textarea>
             <button type="submit" class="dbp-btn-primary">Add SSH Key</button>

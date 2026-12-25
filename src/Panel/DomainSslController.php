@@ -59,6 +59,101 @@ class DomainSslController
     }
 
     /**
+     * GET /api/v1/panel/domains/dns-check?domain=example.com
+     * Read-only DNS pre-flight check before requesting Let's Encrypt AutoSSL.
+     */
+    public function dnsCheck(Request $request): Response
+    {
+        $user = $this->authenticate($request);
+        if ($user === null) {
+            return Response::error('Unauthorized: authentication required.', [], 401, [], $request->getTraceId());
+        }
+
+        $active = $this->contextMgr->resolveActiveContext($user, $this->session, $user['jwt_claims'] ?? null);
+        if ($active === null) {
+            return Response::error('Forbidden: authorized DBPanel context required.', [], 403, [], $request->getTraceId());
+        }
+
+        $rawDomain = strtolower(trim((string)$request->get('domain', '')));
+        $rawDomain = preg_replace('#^https?://#i', '', $rawDomain) ?? $rawDomain;
+        $rawDomain = trim(explode('/', $rawDomain)[0], " \t\n\r\0\x0B.");
+
+        if ($rawDomain === '' || str_contains($rawDomain, '..') || preg_match(VhostTemplateEngine::FQDN_PATTERN, $rawDomain) !== 1) {
+            return Response::error(
+                'Please enter a valid domain name (for example: app.example.com, without https://).',
+                ['domain' => ['Invalid domain format.']],
+                422,
+                [],
+                $request->getTraceId()
+            );
+        }
+
+        $aRecords = [];
+        $aaaaRecords = [];
+        $aRaw = @dns_get_record($rawDomain, DNS_A);
+        if (is_array($aRaw)) {
+            foreach ($aRaw as $rec) {
+                if (!empty($rec['ip']) && is_string($rec['ip'])) {
+                    $aRecords[] = $rec['ip'];
+                }
+            }
+        }
+        $aaaaRaw = @dns_get_record($rawDomain, DNS_AAAA);
+        if (is_array($aaaaRaw)) {
+            foreach ($aaaaRaw as $rec) {
+                if (!empty($rec['ipv6']) && is_string($rec['ipv6'])) {
+                    $aaaaRecords[] = $rec['ipv6'];
+                }
+            }
+        }
+        $aRecords = array_values(array_unique($aRecords));
+        $aaaaRecords = array_values(array_unique($aaaaRecords));
+
+        $serverIp = trim((string)\Nexus\Core\Env::get('PANEL_PUBLIC_IP', ''));
+        if ($serverIp === '') {
+            $host = strtolower(trim(explode(':', (string)($_SERVER['HTTP_HOST'] ?? ''))[0]));
+            if ($host !== '' && $host !== 'localhost' && filter_var($host, FILTER_VALIDATE_IP) === false) {
+                $hostA = @dns_get_record($host, DNS_A);
+                if (is_array($hostA) && !empty($hostA[0]['ip'])) {
+                    $serverIp = (string)$hostA[0]['ip'];
+                }
+            }
+        }
+        if ($serverIp === '') {
+            $srvAddr = trim((string)($_SERVER['SERVER_ADDR'] ?? ''));
+            if ($srvAddr !== '' && !str_starts_with($srvAddr, '127.') && $srvAddr !== '::1') {
+                $serverIp = $srvAddr;
+            }
+        }
+
+        $pointsToServer = ($serverIp !== '' && in_array($serverIp, $aRecords, true));
+        $readyForAutossl = $pointsToServer || ($serverIp === '' && $aRecords !== []);
+
+        if ($aRecords === [] && $aaaaRecords === []) {
+            $hint = "No DNS records found for {$rawDomain} yet."
+                . ($serverIp !== '' ? " Add an A record pointing to {$serverIp} at your registrar or Cloudflare, wait a few minutes, then check again." : ' Add an A record pointing to this server IP at your registrar or Cloudflare.');
+        } elseif ($pointsToServer) {
+            $hint = "Great! {$rawDomain} points directly to this server ({$serverIp}). You are ready for Free AutoSSL (Let's Encrypt).";
+        } elseif ($serverIp !== '') {
+            $found = implode(', ', $aRecords);
+            $hint = "{$rawDomain} currently resolves to {$found}, not this server ({$serverIp}). If you use Cloudflare Orange-Cloud Proxy, AutoSSL may still work; otherwise update the A record to {$serverIp} before requesting HTTPS.";
+        } else {
+            $found = implode(', ', $aRecords);
+            $hint = "{$rawDomain} resolves to {$found}. Confirm that IP belongs to this server before requesting Free AutoSSL.";
+        }
+
+        return Response::json([
+            'domain' => $rawDomain,
+            'server_ip' => $serverIp,
+            'a_records' => $aRecords,
+            'aaaa_records' => $aaaaRecords,
+            'points_to_server' => $pointsToServer,
+            'ready_for_autossl' => $readyForAutossl,
+            'hint' => $hint,
+        ], 'DNS pre-flight check complete.', 200, [], $request->getTraceId());
+    }
+
+    /**
      * GET /api/v1/panel/domains — List domains joined with vhost & SSL metadata.
      */
     public function listDomains(Request $request): Response

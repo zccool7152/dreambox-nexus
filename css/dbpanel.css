@@ -501,3 +501,366 @@
 .dbp-gauge-fill { fill: none; stroke: #2563eb; stroke-width: 10; stroke-linecap: round; transform: rotate(-90deg); transform-origin: 60px 60px; transition: stroke-dashoffset 0.25s ease; }
 .dbp-gauge-label { font-size: 1.05rem; font-weight: 700; fill: currentColor; }
 .dbp-gauge-title { font-size: 0.88rem; font-weight: 600; }
+
+/* ── DBPanel v2 Phase 1: Guided UX, Help Popovers, WHM Accounts & Wizard ─── */
+.dbp-manual-grid[hidden],
+.dbp-form-grid[hidden],
+.dbp-ssl-subpanel[hidden],
+.dbp-wizard-step[hidden],
+.dbp-modal-backdrop[hidden],
+.dbp-help-popover[hidden],
+.dbp-preflight-card[hidden],
+.dbp-field[hidden] {
+    display: none !important;
+}
+
+.dbp-guided-form {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.dbp-field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+}
+
+.dbp-field-check {
+    align-self: end;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: rgba(241, 245, 249, 0.72);
+    border: 1px solid #e2e8f0;
+}
+
+.dbp-label-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.dbp-label {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #1e293b;
+}
+
+.dbp-req {
+    color: #dc2626;
+    font-weight: 700;
+}
+
+.dbp-hint {
+    font-size: 11.5px;
+    line-height: 1.35;
+    color: #64748b;
+}
+
+.dbp-help-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: 1px solid #93c5fd;
+    background: #eff6ff;
+    color: #1d4ed8;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+    padding: 0;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.dbp-help-btn:hover {
+    background: #1d4ed8;
+    color: #ffffff;
+    border-color: #1d4ed8;
+}
+
+.dbp-help-popover {
+    position: fixed;
+    z-index: 2500;
+    width: min(340px, 92vw);
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    box-shadow: 0 20px 44px -18px rgba(15, 23, 42, 0.35);
+    color: #1e293b;
+}
+
+.dbp-help-pop-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+}
+
+.dbp-help-pop-head strong {
+    font-size: 13px;
+    color: #0f172a;
+}
+
+.dbp-help-pop-close {
+    border: 0;
+    background: transparent;
+    color: #64748b;
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+    padding: 0 4px;
+}
+
+.dbp-help-pop-body {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.48;
+    color: #334155;
+}
+
+.dbp-account-picker-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.dbp-account-picker-row .dbp-account-select {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.dbp-account-new-btn {
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.dbp-impact-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+}
+
+.dbp-impact-badge.is-safe {
+    background: #ecfdf5;
+    color: #047857;
+    border: 1px solid #a7f3d0;
+}
+
+.dbp-impact-badge.is-reload {
+    background: #fffbeb;
+    color: #b45309;
+    border: 1px solid #fcd34d;
+}
+
+.dbp-impact-badge.is-danger {
+    background: #fef2f2;
+    color: #b91c1c;
+    border: 1px solid #fecaca;
+}
+
+.dbp-advanced {
+    border: 1px dashed #cbd5e1;
+    border-radius: 10px;
+    padding: 10px 14px;
+    background: #f8fafc;
+}
+
+.dbp-advanced summary {
+    cursor: pointer;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #334155;
+    list-style-position: inside;
+}
+
+.dbp-advanced[open] summary {
+    margin-bottom: 12px;
+    color: #1d4ed8;
+}
+
+.dbp-ssl-subpanel {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.dbp-modal-form {
+    width: min(500px, 94vw);
+    padding: 18px;
+}
+
+.dbp-wizard {
+    border: 1px solid #bfdbfe;
+    background: linear-gradient(180deg, #f8fbff 0%, #ffffff 42%);
+}
+
+.dbp-wiz-steps-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 14px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid #e2e8f0;
+}
+
+.dbp-wiz-step-tab {
+    border: 1px solid #e2e8f0;
+    background: #ffffff;
+    color: #475569;
+    border-radius: 999px;
+    padding: 6px 14px;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.dbp-wiz-step-tab.is-active {
+    background: #1d4ed8;
+    border-color: #1d4ed8;
+    color: #ffffff;
+}
+
+.dbp-preset-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 10px;
+    margin: 10px 0 14px;
+}
+
+.dbp-preset-card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    text-align: left;
+    padding: 14px;
+    border-radius: 12px;
+    border: 2px solid #e2e8f0;
+    background: #ffffff;
+    color: #0f172a;
+    cursor: pointer;
+    transition: border-color 0.14s ease, box-shadow 0.14s ease, background 0.14s ease;
+}
+
+.dbp-preset-card:hover {
+    border-color: #93c5fd;
+    background: #f8fbff;
+}
+
+.dbp-preset-card.is-selected {
+    border-color: #1d4ed8;
+    background: #eff6ff;
+    box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.12);
+}
+
+.dbp-preset-card strong {
+    font-size: 14px;
+    color: #0f172a;
+}
+
+.dbp-preset-card span {
+    font-size: 12px;
+    line-height: 1.4;
+    color: #475569;
+}
+
+.dbp-wiz-options-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 14px;
+    margin: 12px 0;
+}
+
+.dbp-wiz-summary {
+    padding: 14px 16px;
+    border-radius: 10px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    margin-bottom: 12px;
+}
+
+.dbp-wiz-checklist {
+    margin: 8px 0 0;
+    padding-left: 20px;
+    font-size: 13px;
+    line-height: 1.7;
+    color: #1e293b;
+}
+
+.dbp-preflight-card {
+    padding: 10px 14px;
+    border-radius: 10px;
+    font-size: 12.5px;
+    line-height: 1.45;
+    margin: 8px 0;
+    border: 1px solid #cbd5e1;
+    background: #f8fafc;
+    color: #1e293b;
+}
+
+.dbp-preflight-card.is-ok {
+    background: #ecfdf5;
+    border-color: #6ee7b7;
+    color: #065f46;
+}
+
+.dbp-preflight-card.is-warn {
+    background: #fffbeb;
+    border-color: #fcd34d;
+    color: #92400e;
+}
+
+.dbp-preflight-card.is-error {
+    background: #fef2f2;
+    border-color: #fca5a5;
+    color: #991b1b;
+}
+
+.dbp-btn-primary:disabled,
+.dbp-btn-secondary:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
+:root[data-theme="dark"] .dbp-label,
+:root[data-theme="dark"] .dbp-help-pop-head strong,
+:root[data-theme="dark"] .dbp-preset-card strong {
+    color: #f1f5f9;
+}
+
+:root[data-theme="dark"] .dbp-advanced,
+:root[data-theme="dark"] .dbp-field-check,
+:root[data-theme="dark"] .dbp-wiz-summary {
+    background: rgba(30, 41, 59, 0.72);
+    border-color: rgba(148, 163, 184, 0.25);
+}
+
+:root[data-theme="dark"] .dbp-help-popover,
+:root[data-theme="dark"] .dbp-preset-card {
+    background: #0f172a;
+    border-color: rgba(148, 163, 184, 0.3);
+    color: #e2e8f0;
+}
+
+:root[data-theme="dark"] .dbp-preset-card.is-selected {
+    background: rgba(30, 64, 175, 0.28);
+    border-color: #60a5fa;
+}
+
+:root[data-theme="dark"] .dbp-help-pop-body,
+:root[data-theme="dark"] .dbp-preset-card span,
+:root[data-theme="dark"] .dbp-wiz-checklist {
+    color: #cbd5e1;
+}

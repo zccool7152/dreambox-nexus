@@ -3,7 +3,10 @@ declare(strict_types=1);
 
 use Nexus\View\View;
 
+require_once __DIR__ . '/partials/field_helpers.php';
+
 $appsList = is_array($apps ?? null) ? $apps : [];
+$tenantsList = is_array($tenants ?? null) ? $tenants : [];
 $caps = is_array($runtimeCaps ?? null) ? $runtimeCaps : [];
 $defaultTenant = ($activeRole === 'user' && $activeTenant !== 'global') ? $activeTenant : '';
 ?>
@@ -202,7 +205,7 @@ $defaultTenant = ($activeRole === 'user' && $activeTenant !== 'global') ? $activ
 
         <form id="dbpAppForm" class="dbp-form-grid">
             <input type="text" name="slug" placeholder="App slug (e.g. api-svc)" required maxlength="40" class="dbp-input">
-            <input type="text" name="tenant_slug" placeholder="Tenant slug" value="<?= View::escape($defaultTenant) ?>" required maxlength="32" class="dbp-input">
+            <?= dbp_account_select($tenantsList, $defaultTenant, 'tenant_slug', 'dbpAppTenant', true, true) ?>
             <select id="dbpAppRuntime" name="runtime" class="dbp-select" aria-label="App runtime">
                 <option value="php">PHP (Multi-PHP)</option>
                 <option value="node">Node.js</option>
