@@ -1732,6 +1732,271 @@
         boot();
     }
 
+    // ── Universal 10-Per-Page Pagination Engine (NEXUS-63) ───────────────────
+    function initUniversalPagination() {
+        var DEFAULT_PAGE_SIZE = 10;
+        var registered = typeof WeakSet !== 'undefined' ? new WeakSet() : null;
+        var LIST_SELECTORS = [
+            '#nxMailRows',
+            '#astCatalogGrid',
+            '#astVaultMountsList',
+            '#astBrowseList',
+            '#gitRepoGrid',
+            '#gitCommitList',
+            '#gitDiscoverList',
+            '#gitConnList',
+            '[data-nx-paginate]'
+        ];
+
+        function isOptedOut(el) {
+            if (!el || !el.closest) { return true; }
+            return Boolean(el.closest('[data-nx-no-paginate]'));
+        }
+
+        function getMountAnchor(container) {
+            if (container.tagName === 'TBODY') {
+                var table = container.closest('table');
+                if (!table) { return null; }
+                return table.closest('.dbp-table-wrap, .table-wrapper, .table-card, .nx-ast-table-wrap') || table;
+            }
+            return container;
+        }
+
+        function isEligibleItem(el, isMailList, isTableBody) {
+            if (!el || el.nodeType !== 1) { return false; }
+            if (isMailList && !el.classList.contains('nx-mail-row')) { return false; }
+            if (isTableBody && el.tagName !== 'TR') { return false; }
+            if (el.hidden || el.classList.contains('d-none') || el.classList.contains('hidden')) { return false; }
+            if (el.style && el.style.display === 'none') { return false; }
+            return true;
+        }
+
+        function isEmptyPlaceholder(items, isTableBody) {
+            if (items.length !== 1) { return false; }
+            if (isTableBody) {
+                var td = items[0].querySelector('td[colspan], td.dbp-empty');
+                return Boolean(td);
+            }
+            return items[0].classList.contains('nx-mail-empty') || items[0].classList.contains('nx-ast-empty') || items[0].classList.contains('nx-git-empty');
+        }
+
+        function buildPageWindow(current, total) {
+            var pages = [];
+            if (total <= 5) {
+                for (var i = 1; i <= total; i++) { pages.push(i); }
+                return pages;
+            }
+            pages.push(1);
+            if (current > 3) { pages.push('…'); }
+            var start = Math.max(2, current - 1);
+            var end = Math.min(total - 1, current + 1);
+            for (var p = start; p <= end; p++) { pages.push(p); }
+            if (current < total - 2) { pages.push('…'); }
+            pages.push(total);
+            return pages;
+        }
+
+        function attachPaginator(container) {
+            if (!container || isOptedOut(container)) { return; }
+            if (container.id === 'gitBlobLines') { return; }
+            if (registered && registered.has(container)) { return; }
+            if (container.dataset.nxPgAttached === '1') { return; }
+            var anchor = getMountAnchor(container);
+            if (!anchor || !anchor.parentNode) { return; }
+            if (registered) { registered.add(container); }
+            container.dataset.nxPgAttached = '1';
+
+            var isMailList = container.id === 'nxMailRows';
+            var isTableBody = container.tagName === 'TBODY';
+            var parsedSize = parseInt(container.getAttribute('data-nx-page-size') || '', 10);
+            var pageSize = (parsedSize > 0 && parsedSize <= 200) ? parsedSize : DEFAULT_PAGE_SIZE;
+            var currentPage = 1;
+            var initialActiveJumped = false;
+            var mutating = false;
+            var debounceTimer = null;
+
+            var pager = doc.createElement('nav');
+            pager.className = 'nx-pager' + (isMailList ? ' nx-pager--flush' : '');
+            pager.setAttribute('aria-label', 'Pagination');
+            pager.hidden = true;
+
+            var info = doc.createElement('span');
+            info.className = 'nx-pager-info';
+            pager.appendChild(info);
+
+            var controls = doc.createElement('div');
+            controls.className = 'nx-pager-controls';
+            pager.appendChild(controls);
+
+            anchor.insertAdjacentElement('afterend', pager);
+
+            function makeBtn(label, targetPage, disabled, active, ariaLabel) {
+                var btn = doc.createElement('button');
+                btn.type = 'button';
+                btn.className = 'nx-pager-btn' + (active ? ' is-active' : '');
+                btn.textContent = label;
+                if (ariaLabel) { btn.setAttribute('aria-label', ariaLabel); }
+                if (active) { btn.setAttribute('aria-current', 'page'); }
+                btn.disabled = Boolean(disabled);
+                if (!disabled && !active) {
+                    btn.addEventListener('click', function () {
+                        currentPage = targetPage;
+                        render(true);
+                    });
+                }
+                return btn;
+            }
+
+            function render(scrollTopOnChange) {
+                if (mutating) { return; }
+                mutating = true;
+                try {
+                    var children = Array.prototype.slice.call(container.children || []);
+                    var eligible = [];
+                    for (var i = 0; i < children.length; i++) {
+                        if (isEligibleItem(children[i], isMailList, isTableBody)) {
+                            eligible.push(children[i]);
+                        } else if (children[i].classList && children[i].classList.contains('nx-pg-hidden')) {
+                            children[i].classList.remove('nx-pg-hidden');
+                        }
+                    }
+
+                    if (isEmptyPlaceholder(eligible, isTableBody) || eligible.length <= pageSize) {
+                        for (var k = 0; k < eligible.length; k++) {
+                            eligible[k].classList.remove('nx-pg-hidden');
+                        }
+                        pager.hidden = true;
+                        currentPage = 1;
+                        return;
+                    }
+
+                    var totalPages = Math.max(1, Math.ceil(eligible.length / pageSize));
+                    if (isMailList && !initialActiveJumped) {
+                        initialActiveJumped = true;
+                        for (var a = 0; a < eligible.length; a++) {
+                            if (eligible[a].classList.contains('is-active')) {
+                                currentPage = Math.floor(a / pageSize) + 1;
+                                break;
+                            }
+                        }
+                    }
+                    if (currentPage > totalPages) { currentPage = totalPages; }
+                    if (currentPage < 1) { currentPage = 1; }
+
+                    var startIdx = (currentPage - 1) * pageSize;
+                    var endIdx = Math.min(eligible.length, startIdx + pageSize);
+
+                    for (var j = 0; j < eligible.length; j++) {
+                        var hide = (j < startIdx || j >= endIdx);
+                        if (eligible[j].classList.contains('nx-pg-hidden') !== hide) {
+                            eligible[j].classList.toggle('nx-pg-hidden', hide);
+                        }
+                    }
+
+                    info.textContent = (startIdx + 1) + '–' + endIdx + ' of ' + eligible.length;
+                    controls.replaceChildren();
+                    controls.appendChild(makeBtn('‹', currentPage - 1, currentPage <= 1, false, 'Previous page'));
+
+                    var win = buildPageWindow(currentPage, totalPages);
+                    for (var w = 0; w < win.length; w++) {
+                        if (win[w] === '…') {
+                            var ell = doc.createElement('span');
+                            ell.className = 'nx-pager-ellipsis';
+                            ell.textContent = '…';
+                            controls.appendChild(ell);
+                        } else {
+                            controls.appendChild(makeBtn(String(win[w]), win[w], false, win[w] === currentPage, 'Page ' + win[w]));
+                        }
+                    }
+
+                    controls.appendChild(makeBtn('›', currentPage + 1, currentPage >= totalPages, false, 'Next page'));
+                    pager.hidden = false;
+
+                    if (scrollTopOnChange && isMailList) {
+                        container.scrollTop = 0;
+                    }
+                } finally {
+                    mutating = false;
+                }
+            }
+
+            function scheduleRender() {
+                if (mutating) { return; }
+                window.clearTimeout(debounceTimer);
+                debounceTimer = window.setTimeout(function () { render(false); }, 40);
+            }
+
+            render(false);
+
+            if (typeof MutationObserver !== 'undefined') {
+                var obs = new MutationObserver(function (mutations) {
+                    if (mutating) { return; }
+                    for (var m = 0; m < mutations.length; m++) {
+                        var mut = mutations[m];
+                        if (mut.type === 'childList') {
+                            scheduleRender();
+                            return;
+                        }
+                        if (mut.type === 'attributes' && mut.target !== pager) {
+                            scheduleRender();
+                            return;
+                        }
+                    }
+                });
+                obs.observe(container, {
+                    childList: true,
+                    subtree: false,
+                    attributes: false
+                });
+                var attrObs = new MutationObserver(function (mutations) {
+                    if (mutating) { return; }
+                    for (var m = 0; m < mutations.length; m++) {
+                        if (mutations[m].target.parentNode === container) {
+                            scheduleRender();
+                            return;
+                        }
+                    }
+                });
+                attrObs.observe(container, {
+                    attributes: true,
+                    attributeFilter: ['style', 'hidden'],
+                    subtree: true
+                });
+            }
+        }
+
+        function scanAll(rootNode) {
+            if (!rootNode || !rootNode.querySelectorAll) { return; }
+            for (var s = 0; s < LIST_SELECTORS.length; s++) {
+                var list = rootNode.querySelectorAll(LIST_SELECTORS[s]);
+                for (var i = 0; i < list.length; i++) {
+                    attachPaginator(list[i]);
+                }
+            }
+            var tbodies = rootNode.querySelectorAll('table > tbody');
+            for (var t = 0; t < tbodies.length; t++) {
+                attachPaginator(tbodies[t]);
+            }
+        }
+
+        scanAll(doc);
+
+        if (typeof MutationObserver !== 'undefined' && doc.body) {
+            var docTimer = null;
+            var docObs = new MutationObserver(function () {
+                window.clearTimeout(docTimer);
+                docTimer = window.setTimeout(function () { scanAll(doc); }, 120);
+            });
+            docObs.observe(doc.body, { childList: true, subtree: true });
+        }
+    }
+
+    if (doc.readyState === 'loading') {
+        doc.addEventListener('DOMContentLoaded', initUniversalPagination);
+    } else {
+        initUniversalPagination();
+    }
+
     window.NexusUX = Object.freeze({
         setTheme: function (th) { applyTheme(th, true); },
         setCustomTheme: function (colors, polarity) {
