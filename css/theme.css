@@ -14888,6 +14888,41 @@ body::after {
     background: rgba(2, 132, 199, 0.09);
 }
 
+.nx-mail-select-banner {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    padding: 0.48rem 0.9rem;
+    font-size: 0.8rem;
+    line-height: 1.35;
+    color: #334155;
+    background: rgba(241, 245, 249, 0.92);
+    border-bottom: 1px solid rgba(148, 163, 184, 0.26);
+    text-align: center;
+}
+
+.nx-mail-select-banner[hidden] {
+    display: none;
+}
+
+.nx-bulk-banner-link {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    margin: 0;
+    font: 600 0.8rem/1.35 Inter, system-ui, sans-serif;
+    color: #0284c7;
+    cursor: pointer;
+    text-decoration: none;
+}
+
+.nx-bulk-banner-link:hover {
+    text-decoration: underline;
+    color: #0369a1;
+}
+
 .nx-mail-fv-modal {
     max-width: 580px;
     width: min(94vw, 580px);
@@ -14994,6 +15029,20 @@ body::after {
 
 :root[data-theme="dark"] .nx-mail-row.is-selected {
     background: rgba(56, 189, 248, 0.14);
+}
+
+:root[data-theme="dark"] .nx-mail-select-banner {
+    color: #e2e8f0;
+    background: rgba(15, 23, 42, 0.88);
+    border-bottom-color: rgba(148, 163, 184, 0.2);
+}
+
+:root[data-theme="dark"] .nx-bulk-banner-link {
+    color: #7dd3fc;
+}
+
+:root[data-theme="dark"] .nx-bulk-banner-link:hover {
+    color: #bae6fd;
 }
 
 :root[data-theme="dark"] .nx-fv-toggles {

@@ -2101,7 +2101,7 @@ class MailController
         if (!is_array($rawIds) || $rawIds === []) {
             return Response::error('No messages selected.', 422, 'NO_MESSAGES');
         }
-        $ids = array_slice(array_values(array_unique(array_filter(array_map('strval', $rawIds)))), 0, 100);
+        $ids = array_slice(array_values(array_unique(array_filter(array_map('strval', $rawIds)))), 0, 500);
         $op = strtolower(trim($request->getString('bulk_op', '')));
         $allowedOps = ['archive', 'unarchive', 'mark_read', 'mark_unread', 'star', 'unstar', 'trash', 'delete_forever', 'move_folder'];
         if (!in_array($op, $allowedOps, true)) {

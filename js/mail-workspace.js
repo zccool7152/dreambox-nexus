@@ -540,14 +540,19 @@
     var bulkSelectAll = document.getElementById('nxBulkSelectAll');
     var bulkSelectMenuBtn = document.getElementById('nxBulkSelectMenuBtn');
     var bulkSelectMenu = document.getElementById('nxBulkSelectMenu');
+    var bulkSelectBanner = document.getElementById('nxBulkSelectBanner');
     var bulkActionsGroup = document.getElementById('nxBulkActionsGroup');
     var bulkCountLabel = document.getElementById('nxBulkCountLabel');
     var bulkMoveBtn = document.getElementById('btnBulkMoveToggle');
     var bulkMoveMenu = document.getElementById('nxBulkMoveMenu');
     var btnMailRefresh = document.getElementById('btnMailRefresh');
 
+    function getAllMailRows() {
+        return Array.prototype.slice.call(document.querySelectorAll('#nxMailRows .nx-mail-row'));
+    }
+
     function getVisibleMailRows() {
-        return Array.prototype.slice.call(document.querySelectorAll('#nxMailRows .nx-mail-row')).filter(function (row) {
+        return getAllMailRows().filter(function (row) {
             return !row.classList.contains('nx-pg-hidden') && !row.hidden;
         });
     }
@@ -561,8 +566,68 @@
         return ids;
     }
 
+    function setAllMailRowsChecked(checked) {
+        getAllMailRows().forEach(function (row) {
+            var c = row.querySelector('.nx-mail-row-check');
+            if (c) c.checked = checked;
+        });
+    }
+
+    function renderBulkSelectBanner(allRows, visRows, ids, visChecked) {
+        if (!bulkSelectBanner) return;
+        var folderTitle = bulkSelectBanner.getAttribute('data-folder-title') || 'this folder';
+        var hasOffPage = allRows.length > visRows.length;
+        var allSelected = allRows.length > 0 && ids.length === allRows.length;
+        var pageAllSelected = visRows.length > 0 && visChecked === visRows.length;
+
+        if (!hasOffPage || (!allSelected && !pageAllSelected)) {
+            bulkSelectBanner.hidden = true;
+            clearEl(bulkSelectBanner);
+            return;
+        }
+
+        clearEl(bulkSelectBanner);
+        if (allSelected) {
+            bulkSelectBanner.appendChild(document.createTextNode('All '));
+            var bAll = document.createElement('strong');
+            bAll.textContent = String(allRows.length);
+            bulkSelectBanner.appendChild(bAll);
+            bulkSelectBanner.appendChild(document.createTextNode(' messages in '));
+            var bFld = document.createElement('strong');
+            bFld.textContent = folderTitle;
+            bulkSelectBanner.appendChild(bFld);
+            bulkSelectBanner.appendChild(document.createTextNode(' are selected. '));
+            var clearBtn = document.createElement('button');
+            clearBtn.type = 'button';
+            clearBtn.className = 'nx-bulk-banner-link';
+            clearBtn.textContent = 'Clear selection';
+            clearBtn.addEventListener('click', function () {
+                setAllMailRowsChecked(false);
+                syncBulkToolbar();
+            });
+            bulkSelectBanner.appendChild(clearBtn);
+        } else {
+            bulkSelectBanner.appendChild(document.createTextNode('All '));
+            var bPage = document.createElement('strong');
+            bPage.textContent = String(visRows.length);
+            bulkSelectBanner.appendChild(bPage);
+            bulkSelectBanner.appendChild(document.createTextNode(' messages on this page are selected. '));
+            var selAllBtn = document.createElement('button');
+            selAllBtn.type = 'button';
+            selAllBtn.className = 'nx-bulk-banner-link';
+            selAllBtn.textContent = 'Select all ' + allRows.length + ' messages in ' + folderTitle;
+            selAllBtn.addEventListener('click', function () {
+                setAllMailRowsChecked(true);
+                syncBulkToolbar();
+            });
+            bulkSelectBanner.appendChild(selAllBtn);
+        }
+        bulkSelectBanner.hidden = false;
+    }
+
     function syncBulkToolbar() {
         var ids = getSelectedBulkIds();
+        var allRows = getAllMailRows();
         var visRows = getVisibleMailRows();
         var visChecked = visRows.filter(function (r) {
             var c = r.querySelector('.nx-mail-row-check');
@@ -572,13 +637,14 @@
         if (bulkActionsGroup) bulkActionsGroup.hidden = ids.length === 0;
         if (bulkCountLabel) bulkCountLabel.textContent = ids.length + ' selected';
         if (bulkSelectAll) {
-            bulkSelectAll.checked = visRows.length > 0 && visChecked === visRows.length;
-            bulkSelectAll.indeterminate = visChecked > 0 && visChecked < visRows.length;
+            bulkSelectAll.checked = (allRows.length > 0 && ids.length === allRows.length) || (visRows.length > 0 && visChecked === visRows.length);
+            bulkSelectAll.indeterminate = (visChecked > 0 && visChecked < visRows.length) || (ids.length > 0 && visChecked === 0);
         }
-        document.querySelectorAll('#nxMailRows .nx-mail-row').forEach(function (row) {
+        allRows.forEach(function (row) {
             var c = row.querySelector('.nx-mail-row-check');
             row.classList.toggle('is-selected', Boolean(c && c.checked));
         });
+        renderBulkSelectBanner(allRows, visRows, ids, visChecked);
     }
 
     document.querySelectorAll('#nxMailRows .nx-mail-row-check').forEach(function (chk) {
@@ -586,13 +652,30 @@
         chk.addEventListener('change', function () { syncBulkToolbar(); });
     });
 
+    var mailRowsContainer = document.getElementById('nxMailRows');
+    if (mailRowsContainer && typeof MutationObserver !== 'undefined') {
+        var pgSyncScheduled = false;
+        var pgObserver = new MutationObserver(function () {
+            if (pgSyncScheduled) return;
+            pgSyncScheduled = true;
+            window.requestAnimationFrame(function () {
+                pgSyncScheduled = false;
+                syncBulkToolbar();
+            });
+        });
+        pgObserver.observe(mailRowsContainer, { attributes: true, attributeFilter: ['class', 'hidden'], subtree: true });
+    }
+
     if (bulkSelectAll) {
         bulkSelectAll.addEventListener('change', function () {
-            var checked = bulkSelectAll.checked;
-            getVisibleMailRows().forEach(function (row) {
-                var c = row.querySelector('.nx-mail-row-check');
-                if (c) c.checked = checked;
-            });
+            if (bulkSelectAll.checked) {
+                getVisibleMailRows().forEach(function (row) {
+                    var c = row.querySelector('.nx-mail-row-check');
+                    if (c) c.checked = true;
+                });
+            } else {
+                setAllMailRowsChecked(false);
+            }
             syncBulkToolbar();
         });
     }
@@ -606,17 +689,24 @@
         bulkSelectMenu.querySelectorAll('[data-select-preset]').forEach(function (btn) {
             btn.addEventListener('click', function () {
                 var preset = btn.getAttribute('data-select-preset') || 'none';
-                getVisibleMailRows().forEach(function (row) {
-                    var c = row.querySelector('.nx-mail-row-check');
-                    if (!c) return;
-                    var isRead = row.getAttribute('data-is-read') === '1';
-                    var isStar = row.getAttribute('data-is-starred') === '1';
-                    c.checked = preset === 'all'
-                        || (preset === 'read' && isRead)
-                        || (preset === 'unread' && !isRead)
-                        || (preset === 'starred' && isStar)
-                        || (preset === 'unstarred' && !isStar);
-                });
+                if (preset === 'all_folder') {
+                    setAllMailRowsChecked(true);
+                } else if (preset === 'none') {
+                    setAllMailRowsChecked(false);
+                } else {
+                    setAllMailRowsChecked(false);
+                    getVisibleMailRows().forEach(function (row) {
+                        var c = row.querySelector('.nx-mail-row-check');
+                        if (!c) return;
+                        var isRead = row.getAttribute('data-is-read') === '1';
+                        var isStar = row.getAttribute('data-is-starred') === '1';
+                        c.checked = preset === 'all'
+                            || (preset === 'read' && isRead)
+                            || (preset === 'unread' && !isRead)
+                            || (preset === 'starred' && isStar)
+                            || (preset === 'unstarred' && !isStar);
+                    });
+                }
                 bulkSelectMenu.hidden = true;
                 bulkSelectMenuBtn.setAttribute('aria-expanded', 'false');
                 syncBulkToolbar();
@@ -627,12 +717,14 @@
     async function runBulkOp(op, extraFolder) {
         var ids = getSelectedBulkIds();
         if (ids.length === 0) return;
-        var payload = { _action: 'bulk_mutate', bulk_op: op, message_ids: ids };
-        if (extraFolder) payload.folder = extraFolder;
-        var out = await postAction(payload);
-        if (out.res.ok) {
-            window.location.reload();
+        var chunkSize = 500;
+        for (var i = 0; i < ids.length; i += chunkSize) {
+            var payload = { _action: 'bulk_mutate', bulk_op: op, message_ids: ids.slice(i, i + chunkSize) };
+            if (extraFolder) payload.folder = extraFolder;
+            var out = await postAction(payload);
+            if (!out.res.ok) return;
         }
+        window.location.reload();
     }
 
     if (btnMailRefresh) {

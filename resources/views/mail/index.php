@@ -308,6 +308,9 @@
                                 </button>
                                 <div class="nx-split-menu nx-split-menu--left" id="nxBulkSelectMenu" role="menu" hidden>
                                     <button type="button" class="nx-split-menu-item" role="menuitem" data-select-preset="all">All (this page)</button>
+                                    <?php if (count($messages) > 0): ?>
+                                        <button type="button" class="nx-split-menu-item" role="menuitem" data-select-preset="all_folder">All in <?= htmlspecialchars($wsFolderTitle) ?> (<?= count($messages) ?>)</button>
+                                    <?php endif; ?>
                                     <button type="button" class="nx-split-menu-item" role="menuitem" data-select-preset="none">None</button>
                                     <div class="nx-split-menu-sep" role="separator"></div>
                                     <button type="button" class="nx-split-menu-item" role="menuitem" data-select-preset="read">Read</button>
@@ -397,6 +400,7 @@
                         </nav>
                     <?php endif; ?>
 
+                    <div class="nx-mail-select-banner" id="nxBulkSelectBanner" data-folder-title="<?= htmlspecialchars($wsFolderTitle, ENT_QUOTES, 'UTF-8') ?>" hidden></div>
                     <div class="nx-mail-rows" id="nxMailRows">
                         <?php if (empty($messages)): ?>
                             <div class="nx-mail-empty">
