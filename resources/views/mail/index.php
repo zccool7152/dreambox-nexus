@@ -190,7 +190,8 @@
                 </div>
             </div>
 
-            <div class="nx-mail-shell"
+            <div class="nx-mail-shell<?= $activeMessage !== null ? ' is-reading-mail' : '' ?>"
+                 id="nxMailShell"
                  data-app-base="<?= htmlspecialchars($appBase) ?>"
                  data-csrf="<?= htmlspecialchars($csrfToken) ?>"
                  data-folder="<?= htmlspecialchars($folder) ?>"
@@ -369,8 +370,11 @@
 
                     <div class="nx-mail-reader-active <?= $activeMessage === null ? 'hidden' : '' ?>" id="nxMailReaderActive">
                         <div class="nx-mail-message-head">
-                            <div class="nx-mail-head-top">
-                                <h2 class="nx-mail-reader-subject" id="nxReaderSubject"><?= htmlspecialchars($activeMessage['subject'] ?? '') ?></h2>
+                            <div class="nx-mail-back-bar">
+                                <button type="button" class="btn btn-secondary btn-xs nx-mail-back-btn" id="btnBackToMailList" title="Back to <?= htmlspecialchars($wsFolderTitle, ENT_QUOTES, 'UTF-8') ?>">
+                                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
+                                    <span>Back to <?= htmlspecialchars($wsFolderTitle, ENT_QUOTES, 'UTF-8') ?></span>
+                                </button>
                                 <div class="nx-mail-jail-actions">
                                     <button type="button" class="btn btn-primary btn-xs <?= ($activeMessage['folder'] ?? $folder) === 'drafts' ? '' : 'hidden' ?>" id="btnEditDraft">Edit Draft</button>
                                     <div class="nx-split-btn" id="nxArchiveSplit">
@@ -400,6 +404,9 @@
                                     </button>
                                     <button type="button" class="btn btn-danger btn-xs" id="btnCloseJail" title="End Ephemeral Reader Jail &amp; Close">Close</button>
                                 </div>
+                            </div>
+                            <div class="nx-mail-head-top">
+                                <h2 class="nx-mail-reader-subject" id="nxReaderSubject"><?= htmlspecialchars($activeMessage['subject'] ?? '') ?></h2>
                             </div>
                             <div class="nx-mail-reader-orgbar">
                                 <?php if (!empty($wsTags)): ?>
@@ -1788,6 +1795,7 @@
 
                 document.querySelectorAll('.nx-mail-row.is-active').forEach(r => r.classList.remove('is-active'));
                 document.dispatchEvent(new CustomEvent('nx:mail-closed'));
+                restoreListPosition();
             }
 
             try {
@@ -1804,8 +1812,64 @@
             } catch (e) {}
         }
 
+        const mailShellEl = document.getElementById('nxMailShell');
+        const mailRowsEl = document.getElementById('nxMailRows');
+        let savedListScrollTop = 0;
+        let lastOpenedRowEl = null;
+
+        function restoreListPosition() {
+            if (mailShellEl) {
+                mailShellEl.classList.remove('is-reading-mail');
+            }
+            window.requestAnimationFrame(function () {
+                if (mailRowsEl) {
+                    mailRowsEl.scrollTop = savedListScrollTop;
+                }
+                if (lastOpenedRowEl) {
+                    const rowRef = lastOpenedRowEl;
+                    if (savedListScrollTop === 0 && typeof rowRef.scrollIntoView === 'function') {
+                        rowRef.scrollIntoView({ block: 'nearest' });
+                    }
+                    rowRef.classList.remove('is-last-viewed');
+                    void rowRef.offsetWidth;
+                    rowRef.classList.add('is-last-viewed');
+                    window.setTimeout(function () {
+                        rowRef.classList.remove('is-last-viewed');
+                    }, 1650);
+                }
+            });
+            try {
+                const curUrl = new URL(window.location.href);
+                if (curUrl.searchParams.has('msg')) {
+                    curUrl.searchParams.delete('msg');
+                    window.history.replaceState(null, '', curUrl.pathname + curUrl.search);
+                }
+            } catch (_e) {}
+        }
+
+        function returnToMailList() {
+            if (activeJailId) {
+                closeActiveJail(false);
+            } else {
+                if (readerActiveEl) readerActiveEl.classList.add('hidden');
+                if (placeholderEl) placeholderEl.classList.remove('hidden');
+            }
+            restoreListPosition();
+        }
+
         async function openMessageInJail(msgId, rowEl, loadImages = false) {
             const seq = ++activeLoadSeq;
+
+            if (mailShellEl && !mailShellEl.classList.contains('is-reading-mail')) {
+                savedListScrollTop = mailRowsEl ? mailRowsEl.scrollTop : 0;
+                lastOpenedRowEl = rowEl || lastOpenedRowEl;
+            }
+            if (mailShellEl) {
+                mailShellEl.classList.add('is-reading-mail');
+            }
+            if (rowEl) {
+                lastOpenedRowEl = rowEl;
+            }
 
             const previewSubjEl = rowEl ? rowEl.querySelector('.nx-mail-row-subject') : null;
             const previewFromEl = rowEl ? rowEl.querySelector('.nx-mail-row-from') : null;
@@ -1924,10 +1988,17 @@
             });
         });
 
+        const btnBackToMailList = document.getElementById('btnBackToMailList');
+        if (btnBackToMailList) {
+            btnBackToMailList.addEventListener('click', function() {
+                returnToMailList();
+            });
+        }
+
         const btnCloseJail = document.getElementById('btnCloseJail');
         if (btnCloseJail) {
             btnCloseJail.addEventListener('click', function() {
-                closeActiveJail(false);
+                returnToMailList();
             });
         }
 

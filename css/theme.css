@@ -6405,10 +6405,45 @@ body > .container.nx-mail-wrap::before {
 
 .nx-mail-shell {
     display: grid;
-    grid-template-columns: 235px minmax(300px, 360px) minmax(0, 1fr);
+    grid-template-columns: 225px minmax(0, 1fr);
     gap: 1rem;
     height: calc(100vh - 175px);
     min-height: 620px;
+}
+
+.nx-mail-shell:not(.is-reading-mail) .nx-mail-reader-pane {
+    display: none;
+}
+
+.nx-mail-shell.is-reading-mail .nx-mail-list-pane {
+    display: none;
+}
+
+.nx-mail-back-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding-bottom: 0.65rem;
+    margin-bottom: 0.65rem;
+    border-bottom: 1px dashed rgba(148, 163, 184, 0.35);
+}
+
+.nx-mail-back-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.38rem;
+    font-weight: 600;
+}
+
+.nx-mail-row.is-last-viewed {
+    animation: nxMailReturnFlash 1.6s ease;
+}
+
+@keyframes nxMailReturnFlash {
+    0% { background: rgba(2, 132, 199, 0.16); }
+    100% { background: transparent; }
 }
 
 @media (max-width: 1024px) {
@@ -7607,7 +7642,7 @@ body > .container.nx-mail-wrap::before {
     }
 
     .nx-mail-shell {
-        grid-template-columns: 255px minmax(340px, 410px) minmax(0, 1fr);
+        grid-template-columns: 235px minmax(0, 1fr);
         gap: 1.15rem;
     }
 
@@ -7639,7 +7674,7 @@ body > .container.nx-mail-wrap::before {
     }
 
     .nx-mail-shell {
-        grid-template-columns: 270px minmax(380px, 460px) minmax(0, 1fr);
+        grid-template-columns: 245px minmax(0, 1fr);
         gap: 1.25rem;
     }
 
@@ -7668,7 +7703,7 @@ body > .container.nx-mail-wrap::before {
     }
 
     .nx-mail-shell {
-        grid-template-columns: 290px minmax(420px, 520px) minmax(0, 1fr);
+        grid-template-columns: 255px minmax(0, 1fr);
         gap: 1.4rem;
     }
 
