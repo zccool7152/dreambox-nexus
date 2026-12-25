@@ -399,7 +399,10 @@ class MailWorkspaceRepository
         return null;
     }
 
-    public function createFolder(string $userId, string $name, string $color = '#0369a1'): array
+    /**
+     * @param array<string, mixed> $options Optional: show_as_tab, include_archived, match_mode, filter_rules
+     */
+    public function createFolder(string $userId, string $name, string $color = '#0369a1', array $options = []): array
     {
         $cleanName = trim(preg_replace('/\s+/', ' ', $name) ?? '');
         if ($cleanName === '' || mb_strlen($cleanName) > 48) {
@@ -424,6 +427,10 @@ class MailWorkspaceRepository
             'slug' => $slug,
             'color' => $safeColor,
             'sort_order' => count($this->getFolders($userId)) + 1,
+            'show_as_tab' => array_key_exists('show_as_tab', $options) ? (bool)$options['show_as_tab'] : true,
+            'include_archived' => !empty($options['include_archived']),
+            'match_mode' => (($options['match_mode'] ?? 'any') === 'all') ? 'all' : 'any',
+            'filter_rules' => self::sanitizeFolderFilterRules($options['filter_rules'] ?? []),
             'created_at' => gmdate('Y-m-d H:i:s'),
         ];
 
@@ -446,7 +453,10 @@ class MailWorkspaceRepository
         return $this->normalizeFolder($record);
     }
 
-    public function renameFolder(string $userId, string $folderId, string $name, ?string $color = null): ?array
+    /**
+     * @param array<string, mixed> $options Optional: show_as_tab, include_archived, match_mode, filter_rules
+     */
+    public function renameFolder(string $userId, string $folderId, string $name, ?string $color = null, array $options = []): ?array
     {
         $cleanName = trim(preg_replace('/\s+/', ' ', $name) ?? '');
         if ($cleanName === '' || mb_strlen($cleanName) > 48) {
@@ -462,6 +472,18 @@ class MailWorkspaceRepository
         }
         $safeColor = $color !== null ? self::sanitizeColor($color, $existing['color']) : $existing['color'];
         $fields = ['name' => $cleanName, 'slug' => $slug, 'color' => $safeColor];
+        if (array_key_exists('show_as_tab', $options)) {
+            $fields['show_as_tab'] = (bool)$options['show_as_tab'];
+        }
+        if (array_key_exists('include_archived', $options)) {
+            $fields['include_archived'] = (bool)$options['include_archived'];
+        }
+        if (array_key_exists('match_mode', $options)) {
+            $fields['match_mode'] = (($options['match_mode'] ?? 'any') === 'all') ? 'all' : 'any';
+        }
+        if (array_key_exists('filter_rules', $options)) {
+            $fields['filter_rules'] = self::sanitizeFolderFilterRules($options['filter_rules']);
+        }
 
         $updated = null;
         $this->withStoreLock('folders.json', function (array $rows) use ($userId, $folderId, $fields, &$updated): array {
@@ -843,17 +865,17 @@ class MailWorkspaceRepository
      *
      * @return array{folder: ?string, tags: list<string>, is_read: ?bool, is_starred: ?bool, archived_at: ?string, matched_filters: list<string>}
      */
-    public function evaluateFilters(string $userId, array $message): array
+    /**
+     * Evaluate whether a message matches a list of filter conditions.
+     *
+     * @param array<string, mixed> $message
+     * @param list<array<string, mixed>> $conditions
+     */
+    public static function messageMatchesConditions(array $message, array $conditions, string $matchMode = 'all'): bool
     {
-        $result = [
-            'folder' => null,
-            'tags' => [],
-            'is_read' => null,
-            'is_starred' => null,
-            'archived_at' => null,
-            'matched_filters' => [],
-        ];
-
+        if (empty($conditions)) {
+            return false;
+        }
         $fromAddr = strtolower(trim((string)($message['from_address'] ?? '')));
         $atPos = strrpos($fromAddr, '@');
         $fromDomain = $atPos !== false ? substr($fromAddr, $atPos + 1) : '';
@@ -865,6 +887,173 @@ class MailWorkspaceRepository
             'domain' => $fromDomain,
         ];
 
+        $matchAll = ($matchMode !== 'any');
+        $matched = $matchAll;
+        foreach ($conditions as $cond) {
+            $field = (string)($cond['field'] ?? '');
+            $op = (string)($cond['operator'] ?? 'contains');
+            $needle = strtolower(trim((string)($cond['value'] ?? '')));
+            $hay = $fieldMap[$field] ?? '';
+
+            $condOk = match ($op) {
+                'contains' => $needle !== '' && str_contains($hay, $needle),
+                'not_contains' => $needle !== '' && !str_contains($hay, $needle),
+                'equals' => $hay === $needle,
+                'starts_with' => $needle !== '' && str_starts_with($hay, $needle),
+                'ends_with' => $needle !== '' && str_ends_with($hay, $needle),
+                default => false,
+            };
+
+            if ($matchAll && !$condOk) {
+                return false;
+            }
+            if (!$matchAll && $condOk) {
+                return true;
+            }
+        }
+        return $matched;
+    }
+
+    /**
+     * Validate and normalize per-folder dynamic view filter rules.
+     *
+     * @return list<array{field: string, operator: string, value: string}>
+     */
+    public static function sanitizeFolderFilterRules(mixed $raw): array
+    {
+        if (is_string($raw)) {
+            $decoded = json_decode($raw, true);
+            $raw = is_array($decoded) ? $decoded : [];
+        }
+        if (!is_array($raw)) {
+            return [];
+        }
+        $out = [];
+        foreach ($raw as $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            $field = strtolower(trim((string)($item['field'] ?? '')));
+            $op = strtolower(trim((string)($item['operator'] ?? 'contains')));
+            $val = trim((string)($item['value'] ?? ''));
+            if (!in_array($field, self::FILTER_FIELDS, true) || !in_array($op, self::FILTER_OPERATORS, true) || $val === '') {
+                continue;
+            }
+            $out[] = [
+                'field' => $field,
+                'operator' => $op,
+                'value' => mb_substr($val, 0, 160),
+            ];
+            if (count($out) >= 10) {
+                break;
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * Resolve all messages visible in a custom folder view tab:
+     *   - messages explicitly filed in `folder:<id>`
+     *   - messages matching the folder's own `filter_rules` (or active user filters moving to `folder:<id>`)
+     *   - optionally including `archive` messages when `include_archived` is true (NEVER includes `trash`)
+     *
+     * @param array<string, mixed> $folderDef
+     * @param list<array<string, mixed>> $allUserMessages
+     * @return list<array<string, mixed>>
+     */
+    public function resolveFolderViewMessages(string $userId, array $folderDef, array $allUserMessages, string $search = ''): array
+    {
+        $folderId = (string)($folderDef['id'] ?? '');
+        $folderKey = 'folder:' . $folderId;
+        $includeArchived = !empty($folderDef['include_archived']);
+        $matchMode = (($folderDef['match_mode'] ?? 'any') === 'all') ? 'all' : 'any';
+        $directRules = self::sanitizeFolderFilterRules($folderDef['filter_rules'] ?? []);
+
+        // Also include active mail filters targeting this folder
+        $linkedFilters = [];
+        foreach ($this->getFilters($userId) as $flt) {
+            if (empty($flt['is_active'])) {
+                continue;
+            }
+            foreach ((array)($flt['actions'] ?? []) as $act) {
+                if (($act['type'] ?? '') === 'move_to_folder' && ($act['value'] ?? '') === $folderKey) {
+                    $linkedFilters[] = [
+                        'conditions' => (array)($flt['conditions'] ?? []),
+                        'match_mode' => (string)($flt['match_mode'] ?? 'all'),
+                    ];
+                    break;
+                }
+            }
+        }
+
+        $needle = strtolower(trim($search));
+        $matched = [];
+        $seen = [];
+
+        foreach ($allUserMessages as $msg) {
+            $id = (string)($msg['id'] ?? '');
+            if ($id === '' || isset($seen[$id])) {
+                continue;
+            }
+            $msgFolder = (string)($msg['folder'] ?? 'inbox');
+            if ($msgFolder === 'trash') {
+                continue;
+            }
+
+            $inFolder = ($msgFolder === $folderKey);
+            if (!$inFolder) {
+                if ($msgFolder === 'archive' && !$includeArchived) {
+                    continue;
+                }
+                $hit = false;
+                if ($directRules !== [] && self::messageMatchesConditions($msg, $directRules, $matchMode)) {
+                    $hit = true;
+                }
+                if (!$hit && $linkedFilters !== []) {
+                    foreach ($linkedFilters as $lf) {
+                        if (self::messageMatchesConditions($msg, $lf['conditions'], $lf['match_mode'])) {
+                            $hit = true;
+                            break;
+                        }
+                    }
+                }
+                if (!$hit) {
+                    continue;
+                }
+            }
+
+            if ($needle !== '') {
+                $hay = strtolower(
+                    ($msg['subject'] ?? '') . ' ' .
+                    ($msg['from_name'] ?? '') . ' ' .
+                    ($msg['from_address'] ?? '') . ' ' .
+                    ($msg['to_address'] ?? '') . ' ' .
+                    ($msg['body_text'] ?? '')
+                );
+                if (!str_contains($hay, $needle)) {
+                    continue;
+                }
+            }
+
+            $seen[$id] = true;
+            $matched[] = $msg;
+        }
+
+        usort($matched, static fn (array $a, array $b): int => strcmp((string)($b['created_at'] ?? ''), (string)($a['created_at'] ?? '')));
+        return $matched;
+    }
+
+    public function evaluateFilters(string $userId, array $message): array
+    {
+        $result = [
+            'folder' => null,
+            'tags' => [],
+            'is_read' => null,
+            'is_starred' => null,
+            'archived_at' => null,
+            'matched_filters' => [],
+        ];
+
         foreach ($this->getFilters($userId) as $filter) {
             if (empty($filter['is_active'])) {
                 continue;
@@ -874,35 +1063,8 @@ class MailWorkspaceRepository
                 continue;
             }
 
-            $matchAll = ($filter['match_mode'] ?? 'all') !== 'any';
-            $matched = $matchAll;
-
-            foreach ($conditions as $cond) {
-                $field = (string)($cond['field'] ?? '');
-                $op = (string)($cond['operator'] ?? 'contains');
-                $needle = strtolower(trim((string)($cond['value'] ?? '')));
-                $hay = $fieldMap[$field] ?? '';
-
-                $condOk = match ($op) {
-                    'contains' => $needle !== '' && str_contains($hay, $needle),
-                    'not_contains' => $needle !== '' && !str_contains($hay, $needle),
-                    'equals' => $hay === $needle,
-                    'starts_with' => $needle !== '' && str_starts_with($hay, $needle),
-                    'ends_with' => $needle !== '' && str_ends_with($hay, $needle),
-                    default => false,
-                };
-
-                if ($matchAll && !$condOk) {
-                    $matched = false;
-                    break;
-                }
-                if (!$matchAll && $condOk) {
-                    $matched = true;
-                    break;
-                }
-            }
-
-            if (!$matched) {
+            $matchMode = (($filter['match_mode'] ?? 'all') === 'any') ? 'any' : 'all';
+            if (!self::messageMatchesConditions($message, $conditions, $matchMode)) {
                 continue;
             }
 
@@ -996,6 +1158,10 @@ class MailWorkspaceRepository
             'slug' => (string)($r['slug'] ?? ''),
             'color' => self::sanitizeColor((string)($r['color'] ?? '#0369a1'), '#0369a1'),
             'sort_order' => (int)($r['sort_order'] ?? 0),
+            'show_as_tab' => array_key_exists('show_as_tab', $r) ? (bool)$r['show_as_tab'] : true,
+            'include_archived' => !empty($r['include_archived']),
+            'match_mode' => (($r['match_mode'] ?? 'any') === 'all') ? 'all' : 'any',
+            'filter_rules' => self::sanitizeFolderFilterRules($r['filter_rules'] ?? []),
             'created_at' => (string)($r['created_at'] ?? ''),
         ];
     }

@@ -292,15 +292,115 @@
 
                 <!-- Center Message List -->
                 <section class="nx-mail-list-pane" aria-label="Message List">
-                    <div class="nx-mail-list-header">
-                        <span class="nx-mail-folder-title"><?= htmlspecialchars($wsFolderTitle) ?></span>
-                        <span class="small text-muted"><?= count($messages) ?> <?= count($messages) === 1 ? 'message' : 'messages' ?></span>
+                    <?php
+                        $tabStatsMap = is_array($folderTabStats ?? null) ? $folderTabStats : [];
+                        $activeCustomFolderId = str_starts_with($folder, 'folder:') ? substr($folder, 7) : '';
+                    ?>
+                    <!-- Gmail-Style Bulk Action Toolbar -->
+                    <div class="nx-mail-bulkbar" id="nxMailBulkbar">
+                        <div class="nx-mail-bulk-left">
+                            <div class="nx-split-btn nx-bulk-select-split" id="nxBulkSelectSplit">
+                                <label class="btn btn-secondary btn-xs nx-split-main nx-bulk-check-wrap" title="Select all on page">
+                                    <input type="checkbox" id="nxBulkSelectAll" aria-label="Select all visible messages">
+                                </label>
+                                <button type="button" class="btn btn-secondary btn-xs nx-split-caret" id="nxBulkSelectMenuBtn" aria-haspopup="menu" aria-expanded="false" aria-label="Selection presets">
+                                    <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                                </button>
+                                <div class="nx-split-menu nx-split-menu--left" id="nxBulkSelectMenu" role="menu" hidden>
+                                    <button type="button" class="nx-split-menu-item" role="menuitem" data-select-preset="all">All (this page)</button>
+                                    <button type="button" class="nx-split-menu-item" role="menuitem" data-select-preset="none">None</button>
+                                    <div class="nx-split-menu-sep" role="separator"></div>
+                                    <button type="button" class="nx-split-menu-item" role="menuitem" data-select-preset="read">Read</button>
+                                    <button type="button" class="nx-split-menu-item" role="menuitem" data-select-preset="unread">Unread</button>
+                                    <button type="button" class="nx-split-menu-item" role="menuitem" data-select-preset="starred">Starred</button>
+                                    <button type="button" class="nx-split-menu-item" role="menuitem" data-select-preset="unstarred">Unstarred</button>
+                                </div>
+                            </div>
+
+                            <button type="button" class="btn btn-secondary btn-xs nx-mail-icon-btn" id="btnMailRefresh" title="Refresh folder" aria-label="Refresh folder">↻</button>
+
+                            <div class="nx-mail-bulk-actions" id="nxBulkActionsGroup" hidden>
+                                <span class="nx-mail-bulk-count" id="nxBulkCountLabel">0 selected</span>
+                                <div class="nx-split-btn" id="nxBulkArchiveSplit">
+                                    <button type="button" class="btn btn-secondary btn-xs nx-split-main" id="btnBulkArchive"><?= $folder === 'archive' ? 'Move to Inbox' : 'Archive' ?></button>
+                                    <button type="button" class="btn btn-secondary btn-xs nx-split-caret" id="btnBulkMoveToggle" aria-haspopup="menu" aria-expanded="false" aria-label="Move selected to folder" title="Move selected to folder">
+                                        <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                                    </button>
+                                    <div class="nx-split-menu nx-split-menu--left" id="nxBulkMoveMenu" role="menu" hidden>
+                                        <div class="nx-split-menu-head">Move selected to</div>
+                                        <button type="button" class="nx-split-menu-item" role="menuitem" data-bulk-move="inbox">Inbox</button>
+                                        <button type="button" class="nx-split-menu-item" role="menuitem" data-bulk-move="archive">Archive</button>
+                                        <button type="button" class="nx-split-menu-item" role="menuitem" data-bulk-move="trash">Trash</button>
+                                        <?php if (!empty($wsFolders)): ?>
+                                            <div class="nx-split-menu-sep" role="separator"></div>
+                                            <?php foreach ($wsFolders as $cf): ?>
+                                                <button type="button" class="nx-split-menu-item" role="menuitem" data-bulk-move="folder:<?= htmlspecialchars((string)$cf['id'], ENT_QUOTES, 'UTF-8') ?>">
+                                                    <span class="nx-mail-color-dot" style="background-color: <?= htmlspecialchars((string)$cf['color'], ENT_QUOTES, 'UTF-8') ?>;"></span>
+                                                    <span><?= htmlspecialchars((string)$cf['name'], ENT_QUOTES, 'UTF-8') ?></span>
+                                                </button>
+                                            <?php endforeach; ?>
+                                        <?php endif; ?>
+                                    </div>
+                                </div>
+                                <button type="button" class="btn btn-secondary btn-xs" id="btnBulkMarkRead">Mark Read</button>
+                                <button type="button" class="btn btn-secondary btn-xs" id="btnBulkMarkUnread">Mark Unread</button>
+                                <button type="button" class="btn btn-secondary btn-xs" id="btnBulkStar" title="Star selected">★ Star</button>
+                                <button type="button" class="btn btn-danger btn-xs" id="btnBulkTrash"><?= $folder === 'trash' ? 'Delete Forever' : 'Trash' ?></button>
+                            </div>
+                        </div>
+
+                        <div class="nx-mail-bulk-right">
+                            <span class="nx-mail-folder-title"><?= htmlspecialchars($wsFolderTitle) ?></span>
+                            <span class="small text-muted"><?= count($messages) ?> <?= count($messages) === 1 ? 'msg' : 'msgs' ?></span>
+                            <?php if ($activeCustomFolderId !== ''): ?>
+                                <button type="button" class="btn btn-secondary btn-xs" data-edit-folder-view="<?= htmlspecialchars($activeCustomFolderId, ENT_QUOTES, 'UTF-8') ?>" title="Configure folder view filters &amp; archive inclusion">⚙ Filter</button>
+                            <?php endif; ?>
+                        </div>
                     </div>
+
+                    <!-- Gmail-Style Top Folder-View Tabs -->
+                    <?php if ($folder === 'inbox' || $activeCustomFolderId !== '' || $wsActiveTagId === ''): ?>
+                        <nav class="nx-mail-view-tabs" aria-label="Folder view tabs">
+                            <a href="<?= htmlspecialchars($appBase) ?>/mail/?folder=inbox"
+                               class="nx-mail-view-tab<?= ($wsActiveTagId === '' && $folder === 'inbox') ? ' is-active' : '' ?>">
+                                <span>Primary</span>
+                                <?php if ((int)($counts['inbox_unread'] ?? 0) > 0): ?>
+                                    <span class="nx-mail-tab-new-pill"><?= (int)$counts['inbox_unread'] ?> new</span>
+                                <?php endif; ?>
+                            </a>
+                            <?php foreach ($wsFolders as $cf): ?>
+                                <?php if (empty($cf['show_as_tab'])) { continue; } ?>
+                                <?php
+                                    $cfId = (string)$cf['id'];
+                                    $cfKey = 'folder:' . $cfId;
+                                    $cfStat = $tabStatsMap[$cfId] ?? ['total' => 0, 'unread' => 0, 'has_rules' => false];
+                                    $cfActive = ($wsActiveTagId === '' && $folder === $cfKey);
+                                ?>
+                                <div class="nx-mail-view-tab-wrap<?= $cfActive ? ' is-active' : '' ?>">
+                                    <a href="<?= htmlspecialchars($appBase) ?>/mail/?folder=<?= urlencode($cfKey) ?>"
+                                       class="nx-mail-view-tab<?= $cfActive ? ' is-active' : '' ?>">
+                                        <span class="nx-mail-color-dot" style="background-color: <?= htmlspecialchars((string)$cf['color'], ENT_QUOTES, 'UTF-8') ?>;"></span>
+                                        <span><?= htmlspecialchars((string)$cf['name'], ENT_QUOTES, 'UTF-8') ?></span>
+                                        <?php if ((int)$cfStat['unread'] > 0): ?>
+                                            <span class="nx-mail-tab-new-pill"><?= (int)$cfStat['unread'] ?> new</span>
+                                        <?php elseif ((int)$cfStat['total'] > 0): ?>
+                                            <span class="nx-mail-tab-count"><?= (int)$cfStat['total'] ?></span>
+                                        <?php endif; ?>
+                                        <?php if (!empty($cf['include_archived'])): ?>
+                                            <span class="nx-mail-tab-arch-pill" title="Includes archived messages">+Archive</span>
+                                        <?php endif; ?>
+                                    </a>
+                                    <button type="button" class="nx-mail-tab-gear" data-edit-folder-view="<?= htmlspecialchars($cfId, ENT_QUOTES, 'UTF-8') ?>" title="Edit <?= htmlspecialchars((string)$cf['name'], ENT_QUOTES, 'UTF-8') ?> filter" aria-label="Edit <?= htmlspecialchars((string)$cf['name'], ENT_QUOTES, 'UTF-8') ?> filter">⚙</button>
+                                </div>
+                            <?php endforeach; ?>
+                            <button type="button" class="nx-mail-view-tab nx-mail-view-tab--add" id="btnNewFolderViewTab" title="Create folder view tab with filters">+ New Tab</button>
+                        </nav>
+                    <?php endif; ?>
 
                     <div class="nx-mail-rows" id="nxMailRows">
                         <?php if (empty($messages)): ?>
                             <div class="nx-mail-empty">
-                                No messages in <strong><?= htmlspecialchars(ucfirst($folder)) ?></strong><?= $search !== '' ? ' matching your search' : '' ?>.
+                                No messages in <strong><?= htmlspecialchars($wsFolderTitle) ?></strong><?= $search !== '' ? ' matching your search' : '' ?>.
                             </div>
                         <?php else: ?>
                             <?php foreach ($messages as $m): ?>
@@ -315,9 +415,15 @@
                                 <div class="nx-mail-row <?= empty($m['is_read']) ? 'is-unread' : '' ?> <?= $isSelected ? 'is-active' : '' ?>"
                                      data-msg-id="<?= htmlspecialchars($m['id']) ?>"
                                      data-folder="<?= htmlspecialchars($m['folder']) ?>"
+                                     data-is-read="<?= !empty($m['is_read']) ? '1' : '0' ?>"
+                                     data-is-starred="<?= !empty($m['is_starred']) ? '1' : '0' ?>"
                                      data-tags="<?= htmlspecialchars(implode(',', (array)($m['tags'] ?? []))) ?>"
                                      role="button"
                                      tabindex="0">
+                                    <input type="checkbox"
+                                           class="nx-mail-row-check"
+                                           data-bulk-id="<?= htmlspecialchars($m['id']) ?>"
+                                           aria-label="Select message">
                                     <button type="button"
                                             class="nx-mail-star-btn <?= !empty($m['is_starred']) ? 'is-starred' : '' ?>"
                                             data-star-id="<?= htmlspecialchars($m['id']) ?>"
@@ -2536,6 +2642,59 @@
         }
     })();
     </script>
+    <!-- Folder View & Dynamic Filter Modal (NEXUS-66) -->
+    <div class="nx-mail-modal-backdrop hidden" id="nxFolderViewModal" role="dialog" aria-modal="true" aria-labelledby="nxFvModalTitle">
+        <div class="nx-mail-modal nx-mail-fv-modal">
+            <div class="nx-mail-modal-head">
+                <h2 class="h5 mb-0" id="nxFvModalTitle">Folder View &amp; Filters</h2>
+                <button type="button" class="btn btn-secondary btn-xs" id="btnCloseFvModal" aria-label="Close">×</button>
+            </div>
+            <form id="nxFolderViewForm" class="nx-mail-fv-form">
+                <input type="hidden" id="nxFvId" value="">
+                <div class="nx-fv-grid">
+                    <label class="nx-fv-field">
+                        <span>Tab / Folder Name</span>
+                        <input type="text" id="nxFvName" class="form-control form-control-sm" maxlength="48" placeholder="e.g. Promotions, Receipts, Alerts" required>
+                    </label>
+                    <label class="nx-fv-field">
+                        <span>Color</span>
+                        <input type="color" id="nxFvColor" class="form-control form-control-sm nx-fv-color" value="#0284c7">
+                    </label>
+                </div>
+                <div class="nx-fv-toggles">
+                    <label class="nx-fv-check">
+                        <input type="checkbox" id="nxFvShowAsTab" checked>
+                        <span>Show as top folder tab</span>
+                    </label>
+                    <label class="nx-fv-check">
+                        <input type="checkbox" id="nxFvIncludeArchived">
+                        <span><strong>Include archived messages</strong> matching these filters</span>
+                    </label>
+                </div>
+                <div class="nx-fv-rules-head">
+                    <div>
+                        <strong>Filter Rules</strong>
+                        <span class="small text-muted"> — match</span>
+                        <select id="nxFvMatchMode" class="nx-mail-org-select">
+                            <option value="any">ANY rule</option>
+                            <option value="all">ALL rules</option>
+                        </select>
+                    </div>
+                    <button type="button" class="btn btn-secondary btn-xs" id="btnFvAddRule">+ Add Rule</button>
+                </div>
+                <div id="nxFvRulesList" class="nx-fv-rules-list"></div>
+                <div id="nxFvStatus" class="small text-muted" role="status" aria-live="polite"></div>
+                <div class="nx-mail-fv-foot">
+                    <button type="button" class="btn btn-danger btn-xs hidden" id="btnFvDelete">Delete Folder</button>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-secondary btn-sm" id="btnFvCancel">Cancel</button>
+                        <button type="submit" class="btn btn-primary btn-sm" id="btnFvSave">Save Folder View</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <?php if (!empty($hasMailAccess) && empty($needsClaim) && isset($wsJson)): ?>
         <script type="application/json" id="nxMailWorkspaceData"><?= $wsJson ?></script>
     <?php endif; ?>

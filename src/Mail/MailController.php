@@ -211,10 +211,38 @@ class MailController
         }
         $tagId = trim($request->getString('tag', ''));
         $search = trim($request->getString('q', ''));
-        $messages = $this->mailRepo->getMessages((string)$user['id'], $folder, $search, $tagId);
-        $counts = $this->mailRepo->getFolderCounts((string)$user['id']);
-        $accounts = $this->mailRepo->getAccounts((string)$user['id']);
-        $trustedSenders = $this->mailRepo->getTrustedSenders((string)$user['id']);
+        $uid = (string)$user['id'];
+        $allUserMessages = $this->mailRepo->getAllUserMessages($uid);
+        if ($tagId === '' && MailRepository::isCustomFolder($folder)) {
+            $activeFldDef = $this->workspaceRepo->getFolderById($uid, substr($folder, 7));
+            $messages = $activeFldDef !== null
+                ? $this->workspaceRepo->resolveFolderViewMessages($uid, $activeFldDef, $allUserMessages, $search)
+                : [];
+        } else {
+            $messages = $this->mailRepo->getMessages($uid, $folder, $search, $tagId);
+        }
+        $folderTabStats = [];
+        foreach ($ws['customFolders'] as $cf) {
+            $cfId = (string)($cf['id'] ?? '');
+            if ($cfId === '') {
+                continue;
+            }
+            $cfMsgs = $this->workspaceRepo->resolveFolderViewMessages($uid, $cf, $allUserMessages, '');
+            $cfUnread = 0;
+            foreach ($cfMsgs as $cm) {
+                if (empty($cm['is_read'])) {
+                    $cfUnread++;
+                }
+            }
+            $folderTabStats[$cfId] = [
+                'total' => count($cfMsgs),
+                'unread' => $cfUnread,
+                'has_rules' => !empty($cf['filter_rules']) || !empty($cf['include_archived']),
+            ];
+        }
+        $counts = $this->mailRepo->getFolderCounts($uid);
+        $accounts = $this->mailRepo->getAccounts($uid);
+        $trustedSenders = $this->mailRepo->getTrustedSenders($uid);
 
         $activeMessage = null;
         $activeJail = null;
@@ -226,6 +254,7 @@ class MailController
                 'mailbox' => $mailbox,
                 'folder' => $folder,
                 'counts' => $counts,
+                'folder_tab_stats' => $folderTabStats,
                 'messages' => $messages,
                 'accounts' => $accounts,
                 'trusted_senders' => $trustedSenders,
@@ -258,6 +287,7 @@ class MailController
             'search' => $search,
             'messages' => $messages,
             'counts' => $counts,
+            'folderTabStats' => $folderTabStats,
             'accounts' => $accounts,
             'trustedSenders' => $trustedSenders,
             'activeJail' => $activeJail,
@@ -2053,6 +2083,92 @@ class MailController
         return Response::json(['folders' => $this->workspaceRepo->getFolders((string)$gate['user']['id'])], 200, 'Custom folders retrieved.');
     }
 
+    public function bulkMutate(Request $request): Response
+    {
+        $gate = $this->authorizeMail($request);
+        if ($gate['response'] !== null) {
+            return $gate['response'];
+        }
+        if ($csrfErr = $this->verifyCsrf($request)) {
+            return $csrfErr;
+        }
+        $uid = (string)$gate['user']['id'];
+        $rawIds = $request->get('message_ids', []);
+        if (!is_array($rawIds) || $rawIds === []) {
+            return Response::error('No messages selected.', 422, 'NO_MESSAGES');
+        }
+        $ids = array_slice(array_values(array_unique(array_filter(array_map('strval', $rawIds)))), 0, 100);
+        $op = strtolower(trim($request->getString('bulk_op', '')));
+        $allowedOps = ['archive', 'unarchive', 'mark_read', 'mark_unread', 'star', 'unstar', 'trash', 'delete_forever', 'move_folder'];
+        if (!in_array($op, $allowedOps, true)) {
+            return Response::error('Unsupported bulk operation.', 422, 'INVALID_BULK_OP');
+        }
+
+        $targetFolder = '';
+        if ($op === 'move_folder') {
+            $targetFolder = trim($request->getString('folder', 'inbox'));
+            if (MailRepository::isCustomFolder($targetFolder)) {
+                $fldId = substr($targetFolder, 7);
+                if ($this->workspaceRepo->getFolderById($uid, $fldId) === null) {
+                    return Response::error('Custom folder not found.', 404, 'FOLDER_NOT_FOUND');
+                }
+            } elseif (!MailRepository::isValidFolder($targetFolder)) {
+                return Response::error('Invalid target folder.', 422, 'INVALID_FOLDER');
+            }
+        }
+
+        $updatedCount = 0;
+        foreach ($ids as $id) {
+            if (!$this->isValidMessageId($id)) {
+                continue;
+            }
+            $msg = $this->mailRepo->getMessage($uid, $id);
+            if ($msg === null) {
+                continue;
+            }
+            switch ($op) {
+                case 'archive':
+                    $this->mailRepo->updateMessage($uid, $id, ['folder' => 'archive', 'archived_at' => gmdate('Y-m-d H:i:s')]);
+                    break;
+                case 'unarchive':
+                    $this->mailRepo->updateMessage($uid, $id, ['folder' => 'inbox', 'archived_at' => null]);
+                    break;
+                case 'mark_read':
+                    $this->mailRepo->updateMessage($uid, $id, ['is_read' => true]);
+                    break;
+                case 'mark_unread':
+                    $this->mailRepo->updateMessage($uid, $id, ['is_read' => false]);
+                    break;
+                case 'star':
+                    $this->mailRepo->updateMessage($uid, $id, ['is_starred' => true]);
+                    break;
+                case 'unstar':
+                    $this->mailRepo->updateMessage($uid, $id, ['is_starred' => false]);
+                    break;
+                case 'trash':
+                    $this->mailRepo->updateMessage($uid, $id, ['folder' => 'trash']);
+                    break;
+                case 'delete_forever':
+                    $this->mailRepo->deleteMessage($uid, $id);
+                    break;
+                case 'move_folder':
+                    $patch = ['folder' => $targetFolder];
+                    if ($targetFolder !== 'archive') {
+                        $patch['archived_at'] = null;
+                    }
+                    $this->mailRepo->updateMessage($uid, $id, $patch);
+                    break;
+            }
+            $updatedCount++;
+        }
+
+        return Response::json([
+            'bulk_op' => $op,
+            'updated_count' => $updatedCount,
+            'counts' => $this->mailRepo->getFolderCounts($uid),
+        ], 200, "Updated {$updatedCount} message(s).");
+    }
+
     public function saveFolder(Request $request): Response
     {
         $gate = $this->authorizeMail($request);
@@ -2062,12 +2178,26 @@ class MailController
         $id = trim($request->getString('id', ''));
         $name = $request->getString('name', '');
         $color = $request->getString('color', '#0369a1');
+        $options = [];
+        $body = $request->getBody();
+        if (array_key_exists('show_as_tab', $body)) {
+            $options['show_as_tab'] = filter_var($body['show_as_tab'], FILTER_VALIDATE_BOOLEAN);
+        }
+        if (array_key_exists('include_archived', $body)) {
+            $options['include_archived'] = filter_var($body['include_archived'], FILTER_VALIDATE_BOOLEAN);
+        }
+        if (array_key_exists('match_mode', $body)) {
+            $options['match_mode'] = ((string)$body['match_mode'] === 'all') ? 'all' : 'any';
+        }
+        if (array_key_exists('filter_rules', $body)) {
+            $options['filter_rules'] = $body['filter_rules'];
+        }
         try {
             if ($id !== '') {
-                $folder = $this->workspaceRepo->renameFolder($uid, $id, $name, $color);
+                $folder = $this->workspaceRepo->renameFolder($uid, $id, $name, $color, $options);
                 if ($folder === null) return Response::error('Folder not found.', 404, 'NOT_FOUND');
             } else {
-                $folder = $this->workspaceRepo->createFolder($uid, $name, $color);
+                $folder = $this->workspaceRepo->createFolder($uid, $name, $color, $options);
             }
         } catch (InvalidArgumentException $e) {
             return Response::error($e->getMessage(), 422, 'INVALID_FOLDER');

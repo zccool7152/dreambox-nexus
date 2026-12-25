@@ -377,6 +377,7 @@ $router->post('/mail', function (Request $req) use ($getMailController) {
         'load_jail_images' => $getMailController()->loadJailImages($req, $req->getString('jail_id')),
         'close_jail' => $getMailController()->closeJail($req, $req->getString('jail_id')),
         'toggle_star', 'mark_read', 'mark_unread', 'archive', 'unarchive', 'move_folder', 'add_tag', 'remove_tag', 'set_tags', 'trash', 'restore', 'delete_forever' => $getMailController()->mutateMessage($req, $req->getString('message_id')),
+        'bulk_mutate' => $getMailController()->bulkMutate($req),
         'save_settings' => $getMailController()->saveSettings($req),
         'create_alias' => $getMailController()->createAlias($req),
         'toggle_alias' => $getMailController()->toggleAlias($req, $req->getString('alias_id')),
