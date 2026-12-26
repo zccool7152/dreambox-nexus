@@ -307,7 +307,8 @@ $initialEnvelope = json_encode([
                 var cspHdr = liveRes.headers.get('Content-Security-Policy') || '';
                 var rateRem = liveRes.headers.get('X-RateLimit-Remaining') || '--';
                 var rateLim = liveRes.headers.get('X-RateLimit-Limit') || '120';
-                var nosniff = liveRes.headers.get('X-Content-Type-Options') || 'nosniff';
+                var rawNosniff = liveRes.headers.get('X-Content-Type-Options') || 'nosniff';
+                var nosniff = Array.from(new Set(rawNosniff.split(',').map(function (s) { return s.trim(); }).filter(Boolean))).join(', ') || 'nosniff';
 
                 document.getElementById('nxHealthLivenessVal').textContent = liveRes.status + ' ' + ((liveJson.data && liveJson.data.status) ? liveJson.data.status : 'OK');
                 document.getElementById('nxHealthLatencyVal').textContent = elapsed + ' ms';

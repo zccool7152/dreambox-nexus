@@ -3558,7 +3558,73 @@
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
-    gap: 0.75rem;
+    flex-wrap: wrap;
+    gap: 0.4rem 0.75rem;
+}
+
+/* ── Visual Audit Wave 2 Responsive Polish (NEXUS-87, NEXUS-88, NEXUS-89) ──── */
+.pm-kpi-val,
+.pm-dash-kpi-val {
+    white-space: nowrap;
+}
+
+.pm-kpi-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+}
+
+.pm-col-head {
+    flex-wrap: wrap;
+    gap: 0.35rem;
+}
+
+.pm-col-head .pm-badge,
+.pm-col-head .pm-lock-badge {
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+
+.pm-gantt-wrap,
+.pm-sheet-wrap,
+.pm-wl-wrap {
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: thin;
+}
+
+.pm-key-pill,
+.pm-sheet-table td .pm-key-pill,
+.pm-sheet-table .pm-badge {
+    white-space: nowrap;
+}
+
+.pm-portfolio-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 0.55rem;
+}
+
+.pm-project-foot .pm-btn,
+.pm-project-foot a {
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+@media (max-width: 1120px) {
+    .pm-issue-tracker-top > span:not(.pm-issue-stage-pill):not(.pm-badge) {
+        flex-basis: 100%;
+        order: 3;
+    }
+}
+
+@media (max-width: 1024px) {
+    .pm-pager-btn,
+    .pm-table-pager button {
+        min-width: 34px;
+        min-height: 34px;
+    }
 }
 
 .pm-issue-stage-pill {

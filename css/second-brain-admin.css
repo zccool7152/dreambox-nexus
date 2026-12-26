@@ -160,7 +160,9 @@
 }
 
 .sb-table-wrap {
+    max-width: 100%;
     overflow-x: auto;
+    scrollbar-width: thin;
     border: 1px solid var(--line, rgba(20, 50, 100, 0.12));
     border-radius: var(--radius-md, 10px);
     background: var(--card2, #ffffff);
@@ -329,7 +331,21 @@
     margin: 0;
     font-weight: 600;
     color: var(--tx, #09111f);
-    word-break: break-all;
+    word-break: normal;
+    overflow-wrap: break-word;
+}
+
+.sb-kv-list dd code,
+.sb-meta-val {
+    overflow-wrap: anywhere;
+    white-space: normal;
+}
+
+@media (min-width: 768px) and (max-width: 1200px) {
+    .sb-stats-grid,
+    .sb-kpi-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
 }
 
 .sb-modal-backdrop {

@@ -14795,6 +14795,78 @@ body::after {
     scrollbar-width: thin;
 }
 
+/* ── Visual Audit Wave 2 Fixes (NEXUS-75, 80, 81, 83, 86) ─────────────────── */
+.nx-health-json-box pre code,
+.json-preview pre code {
+    background: transparent !important;
+    color: inherit;
+    padding: 0;
+    border: 0;
+}
+
+@media (max-height: 450px) {
+    .nexus-topbar-inner {
+        padding: 0.35rem 1rem;
+    }
+    .nexus-logo-icon {
+        width: 28px;
+        height: 28px;
+    }
+    .nx-mobile-nav-sheet.is-open {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 4px 10px;
+        padding: 0.5rem 1rem;
+        max-height: calc(100dvh - 52px);
+        overflow-y: auto;
+    }
+    .nx-mobile-nav-link {
+        padding: 0.45rem 0.7rem;
+    }
+}
+
+@media (max-width: 768px) {
+    .rx-sep {
+        display: none;
+    }
+    .rx-role-line {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.25rem 0.65rem;
+        align-items: baseline;
+    }
+    .rx-eyebrow-pill {
+        text-align: left;
+        border-radius: 12px;
+        line-height: 1.35;
+    }
+    .auth-back-link,
+    .login-back-link {
+        display: inline-flex;
+        align-items: center;
+        min-height: 34px;
+    }
+}
+
+@media (min-width: 1200px) {
+    .groups-grid,
+    .nx-groups-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+}
+
+@media (min-width: 768px) and (max-width: 1199px) {
+    .groups-grid,
+    .nx-groups-grid,
+    .nx-sec-kpi-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+.grid-cards {
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+}
+
 .nx-pager-ellipsis {
     padding: 0 0.18rem;
     color: #94a3b8;
