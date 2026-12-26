@@ -188,10 +188,10 @@ fi
 systemctl restart "${PHP_FPM_UNIT}"
 echo "[OK] ${PHP_FPM_UNIT} hardened and restarted."
 
-# 4. Filesystem & secret permissions (zero-downtime nubues:www-data group access)
-OWNER_USER="${SUDO_USER:-nubues}"
-if ! id "${OWNER_USER}" >/dev/null 2>&1; then
-    OWNER_USER="nubues"
+# 4. Filesystem & secret permissions (zero-downtime owner:www-data group access)
+OWNER_USER="${APP_OWNER_USER:-${SUDO_USER:-$(stat -c '%U' "${APP_DIR}" 2>/dev/null || echo www-data)}}"
+if [[ -z "${OWNER_USER}" || "${OWNER_USER}" == "root" ]] || ! id "${OWNER_USER}" >/dev/null 2>&1; then
+    OWNER_USER="www-data"
 fi
 
 if [[ -f "${APP_DIR}/.env" ]]; then

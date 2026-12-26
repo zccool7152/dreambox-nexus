@@ -78,7 +78,7 @@ class SslActionHandler
         if ($domain === '' || str_contains($domain, '..') || str_contains($domain, '/') || preg_match(VhostTemplateEngine::FQDN_PATTERN, $domain) !== 1) {
             throw new InvalidArgumentException("Invalid domain FQDN '{$domain}'.");
         }
-        if (in_array($domain, VhostTemplateEngine::RESERVED_DOMAINS, true)) {
+        if (VhostTemplateEngine::isReservedDomain($domain)) {
             throw new InvalidArgumentException("Domain '{$domain}' is reserved for the control plane and cannot be modified.");
         }
 
@@ -98,7 +98,7 @@ class SslActionHandler
                 if (str_contains($s, '..') || str_contains($s, '/') || preg_match(VhostTemplateEngine::FQDN_PATTERN, $s) !== 1) {
                     throw new InvalidArgumentException("Invalid SAN domain '{$s}'.");
                 }
-                if (in_array($s, VhostTemplateEngine::RESERVED_DOMAINS, true)) {
+                if (VhostTemplateEngine::isReservedDomain($s)) {
                     throw new InvalidArgumentException("SAN domain '{$s}' is reserved for the control plane.");
                 }
                 if (!in_array($s, $sanDomains, true)) {

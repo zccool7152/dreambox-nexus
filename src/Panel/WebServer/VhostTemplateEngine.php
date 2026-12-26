@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Nexus\Panel\WebServer;
 
 use InvalidArgumentException;
+use Nexus\Core\Env;
 
 /**
  * Declarative Nginx Virtual Host Template Engine
@@ -15,7 +16,79 @@ class VhostTemplateEngine
 {
     public const VALID_MODES = ['static', 'php_fpm', 'reverse_proxy'];
     public const VALID_TLS_MODES = ['http_only', 'https_redirect', 'https_only'];
-    public const RESERVED_DOMAINS = ['t1md.com', 'www.t1md.com', 'brain.t1md.com', 'localhost'];
+    public const RESERVED_DOMAINS = ['localhost'];
+
+    private static function readEnv(string $key): string
+    {
+        $raw = getenv($key);
+        if ($raw !== false) {
+            return trim((string)$raw);
+        }
+        return trim((string)Env::get($key, ''));
+    }
+
+    /**
+     * Resolve reserved control-plane domains dynamically from environment variables.
+     *
+     * @return list<string>
+     */
+    public static function getReservedDomains(): array
+    {
+        $domains = self::RESERVED_DOMAINS;
+
+        $extra = self::readEnv('DBPANEL_RESERVED_DOMAINS');
+        if ($extra !== '') {
+            foreach (explode(',', $extra) as $item) {
+                $domains[] = strtolower(trim($item));
+            }
+        }
+
+        $appUrl = self::readEnv('APP_URL');
+        if ($appUrl !== '') {
+            $host = strtolower(trim((string)(parse_url($appUrl, PHP_URL_HOST) ?? '')));
+            if ($host !== '' && filter_var($host, FILTER_VALIDATE_IP) === false) {
+                $domains[] = $host;
+                if (str_starts_with($host, 'www.')) {
+                    $domains[] = substr($host, 4);
+                } else {
+                    $domains[] = 'www.' . $host;
+                }
+            }
+        }
+
+        $brainUrl = self::readEnv('SECOND_BRAIN_BASE_URL');
+        if ($brainUrl !== '') {
+            $brainHost = strtolower(trim((string)(parse_url($brainUrl, PHP_URL_HOST) ?? '')));
+            if ($brainHost !== '' && filter_var($brainHost, FILTER_VALIDATE_IP) === false) {
+                $domains[] = $brainHost;
+            }
+        }
+
+        $mailDomain = strtolower(self::readEnv('MAIL_DOMAIN'));
+        if ($mailDomain !== '' && $mailDomain !== 'nexus.local') {
+            $domains[] = $mailDomain;
+            $domains[] = 'mail.' . $mailDomain;
+        }
+
+        foreach (['DBPANEL_IMAP_HOST', 'DBPANEL_SMTP_HOST'] as $key) {
+            $mailHost = strtolower(self::readEnv($key));
+            if ($mailHost !== '') {
+                $domains[] = $mailHost;
+            }
+        }
+
+        $normalized = array_values(array_unique(array_filter(array_map(
+            static fn (string $d): string => strtolower(trim($d)),
+            $domains
+        ))));
+
+        return $normalized;
+    }
+
+    public static function isReservedDomain(string $domain): bool
+    {
+        return in_array(strtolower(trim($domain)), self::getReservedDomains(), true);
+    }
     public const FQDN_PATTERN = '/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/';
     public const PHP_SOCKET_PATTERN = '/^\/run\/php\/php8\.[2-9]-fpm(?:-[a-z0-9_-]+)?\.sock$/';
     public const DOCROOT_PATTERN = '/^\/srv\/tenants\/[a-zA-Z0-9._\/-]{3,180}$/';
@@ -36,7 +109,7 @@ class VhostTemplateEngine
         if ($domain === '' || preg_match(self::FQDN_PATTERN, $domain) !== 1) {
             throw new InvalidArgumentException("Invalid domain FQDN '{$domain}'.");
         }
-        if (in_array($domain, self::RESERVED_DOMAINS, true)) {
+        if (self::isReservedDomain($domain)) {
             throw new InvalidArgumentException("Domain '{$domain}' is reserved for the control plane and cannot be overwritten.");
         }
 
@@ -47,7 +120,7 @@ class VhostTemplateEngine
             }
             foreach ($spec['aliases'] as $alias) {
                 $a = strtolower(trim((string)$alias));
-                if (preg_match(self::FQDN_PATTERN, $a) !== 1 || in_array($a, self::RESERVED_DOMAINS, true)) {
+                if (preg_match(self::FQDN_PATTERN, $a) !== 1 || self::isReservedDomain($a)) {
                     throw new InvalidArgumentException("Invalid or reserved alias domain '{$a}'.");
                 }
                 if ($a !== $domain && !in_array($a, $aliases, true)) {

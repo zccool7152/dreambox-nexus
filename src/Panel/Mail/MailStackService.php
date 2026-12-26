@@ -107,12 +107,14 @@ class MailStackService
             $sep = str_contains($baseUrl, '?') ? '&' : '?';
             $launchUrl .= $sep . '_task=login&_user=' . rawurlencode($email);
         }
+        $mailDomain = strtolower(trim((string)Env::get('MAIL_DOMAIN', '')));
+        $defaultMailHost = ($mailDomain !== '' && $mailDomain !== 'nexus.local') ? 'mail.' . $mailDomain : 'mail.example.com';
         return [
             'client' => 'Roundcube',
             'launch_url' => $launchUrl,
-            'imap_host' => (string)Env::get('DBPANEL_IMAP_HOST', 'mail.t1md.com'),
+            'imap_host' => (string)Env::get('DBPANEL_IMAP_HOST', $defaultMailHost),
             'imap_port' => 993,
-            'smtp_host' => (string)Env::get('DBPANEL_SMTP_HOST', 'mail.t1md.com'),
+            'smtp_host' => (string)Env::get('DBPANEL_SMTP_HOST', $defaultMailHost),
             'smtp_port' => 587,
         ];
     }
@@ -129,7 +131,7 @@ class MailStackService
         }
         $email = MailTemplateEngine::validateEmail((string)($payload['email'] ?? ''));
         $domain = substr(strrchr($email, '@') ?: '', 1);
-        if (in_array($domain, VhostTemplateEngine::RESERVED_DOMAINS, true)) {
+        if (VhostTemplateEngine::isReservedDomain($domain)) {
             throw new InvalidArgumentException("Domain '{$domain}' is reserved for the control plane.");
         }
 

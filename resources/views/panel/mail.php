@@ -191,9 +191,9 @@ $wmLaunch = (string)($wm['launch_url'] ?? '/webmail/');
 
         <form id="dbpMailDnsVerifyForm" class="dbp-guided-form">
             <div class="dbp-form-grid">
-                <?= dbp_field_open('Email Domain', 'dbpMailVerifyDomain', 'Email Domain', 'The domain part after @ in your email addresses (example: t1md.com).', true) ?>
-                <input type="text" id="dbpMailVerifyDomain" name="domain" data-dbp-sanitize="domain" placeholder="e.g. t1md.com" required class="dbp-input">
-                <?= dbp_field_close('Example: t1md.com (do not include @ or https://).') ?>
+                <?= dbp_field_open('Email Domain', 'dbpMailVerifyDomain', 'Email Domain', 'The domain part after @ in your email addresses (example: example.com).', true) ?>
+                <input type="text" id="dbpMailVerifyDomain" name="domain" data-dbp-sanitize="domain" placeholder="e.g. example.com" required class="dbp-input">
+                <?= dbp_field_close('Example: example.com (do not include @ or https://).') ?>
 
                 <?= dbp_field_open('DKIM Selector', 'dbpMailVerifySelector', 'DKIM Selector', 'Prefix used in your DKIM DNS record (<selector>._domainkey.domain). Default in DBPanel is dbpanel.') ?>
                 <input type="text" id="dbpMailVerifySelector" name="selector" value="dbpanel" placeholder="dbpanel" class="dbp-input dbp-mono">

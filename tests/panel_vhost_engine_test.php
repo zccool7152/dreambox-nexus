@@ -64,7 +64,9 @@ $diff = \Nexus\Panel\WebServer\VhostTemplateEngine::previewDiff($phpRes['config'
 $assert('previewDiff detects changed config and line delta', $diff['changed'] === true && $diff['added_lines'] > 0 && $diff['removed_lines'] > 0);
 
 // Reserved domain rejection
-foreach (['t1md.com', 'www.t1md.com', 'brain.t1md.com', 'localhost'] as $rd) {
+$prevReservedDom = getenv('DBPANEL_RESERVED_DOMAINS');
+putenv('DBPANEL_RESERVED_DOMAINS=panel.example.test,www.panel.example.test,brain.example.test');
+foreach (['panel.example.test', 'www.panel.example.test', 'brain.example.test', 'localhost'] as $rd) {
     $blocked = false;
     try {
         \Nexus\Panel\WebServer\VhostTemplateEngine::render(['domain' => $rd, 'tenant_slug' => 'acme_web', 'mode' => 'reverse_proxy', 'upstream_port' => 8085]);
@@ -73,6 +75,7 @@ foreach (['t1md.com', 'www.t1md.com', 'brain.t1md.com', 'localhost'] as $rd) {
     }
     $assert("VhostTemplateEngine blocks reserved domain '{$rd}'", $blocked);
 }
+$prevReservedDom === false ? putenv('DBPANEL_RESERVED_DOMAINS') : putenv('DBPANEL_RESERVED_DOMAINS=' . $prevReservedDom);
 
 // Injection & traversal rejection
 $badSpecs = [

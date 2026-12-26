@@ -88,7 +88,7 @@ class MailTemplateEngine
         if ($domain === '' || preg_match(VhostTemplateEngine::FQDN_PATTERN, $domain) !== 1) {
             throw new InvalidArgumentException("Invalid mail domain '{$domain}'.");
         }
-        if (in_array($domain, VhostTemplateEngine::RESERVED_DOMAINS, true)) {
+        if (VhostTemplateEngine::isReservedDomain($domain)) {
             throw new InvalidArgumentException("Domain '{$domain}' is reserved for the control plane.");
         }
 

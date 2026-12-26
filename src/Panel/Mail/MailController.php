@@ -197,7 +197,7 @@ class MailController
         $clean = preg_replace('#^https?://#i', '', $clean) ?? $clean;
         $clean = trim(explode('/', $clean)[0], " \t\n\r\0\x0B.");
         if ($clean === '' || str_contains($clean, '..') || preg_match(\Nexus\Panel\WebServer\VhostTemplateEngine::FQDN_PATTERN, $clean) !== 1) {
-            return Response::error('Please enter a valid mail domain (example: t1md.com).', ['domain' => ['Invalid domain format.']], 422, [], $request->getTraceId());
+            return Response::error('Please enter a valid mail domain (example: example.com).', ['domain' => ['Invalid domain format.']], 422, [], $request->getTraceId());
         }
 
         $selector = strtolower(trim((string)$request->get('selector', 'dbpanel')));

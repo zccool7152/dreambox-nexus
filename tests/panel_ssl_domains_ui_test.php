@@ -127,19 +127,22 @@ try {
 $assert('Expired certificate rejected before touching disk', $expiredThrew && !is_dir($sslBase . '/expired.example.test'));
 
 // 5. Reject reserved control-plane domain & path traversal
+$prevReservedDom = getenv('DBPANEL_RESERVED_DOMAINS');
+putenv('DBPANEL_RESERVED_DOMAINS=control.example.test');
 $reservedThrew = false;
 try {
-    $sslHandler->issueSsl(['domain' => 't1md.com', 'tenant_slug' => 'acme_web', 'mode' => 'acme', 'email' => 'ops@example.test']);
+    $sslHandler->issueSsl(['domain' => 'control.example.test', 'tenant_slug' => 'acme_web', 'mode' => 'acme', 'email' => 'ops@example.test']);
 } catch (\InvalidArgumentException) {
     $reservedThrew = true;
 }
+$prevReservedDom === false ? putenv('DBPANEL_RESERVED_DOMAINS') : putenv('DBPANEL_RESERVED_DOMAINS=' . $prevReservedDom);
 $traversalThrew = false;
 try {
     $sslHandler->issueSsl(['domain' => '../etc/passwd', 'tenant_slug' => 'acme_web', 'mode' => 'acme', 'email' => 'ops@example.test']);
 } catch (\InvalidArgumentException) {
     $traversalThrew = true;
 }
-$assert('Reserved domain t1md.com and path traversal rejected', $reservedThrew && $traversalThrew);
+$assert('Reserved domain control.example.test and path traversal rejected', $reservedThrew && $traversalThrew);
 
 // 6. ACME AutoSSL argv verification
 $recordedArgv = [];
@@ -267,12 +270,15 @@ $resCross = $ctrlTenantA->saveDomain(new \Nexus\Core\Request('POST', '/api/v1/pa
 ]));
 $assert('Cross-tenant POST /api/v1/panel/domains returns 403', $resCross->getStatusCode() === 403);
 
+$prevReservedDom2 = getenv('DBPANEL_RESERVED_DOMAINS');
+putenv('DBPANEL_RESERVED_DOMAINS=control.example.test');
 $resReservedDom = $ctrlAdmin->saveDomain(new \Nexus\Core\Request('POST', '/api/v1/panel/domains', [], [], [
-    'fqdn' => 't1md.com',
+    'fqdn' => 'control.example.test',
     'type' => 'primary',
     'tenant_id' => 'acme_web',
 ]));
-$assert('Reserved domain t1md.com returns 422', $resReservedDom->getStatusCode() === 422);
+$prevReservedDom2 === false ? putenv('DBPANEL_RESERVED_DOMAINS') : putenv('DBPANEL_RESERVED_DOMAINS=' . $prevReservedDom2);
+$assert('Reserved domain control.example.test returns 422', $resReservedDom->getStatusCode() === 422);
 
 // Pre-seed vhost so auto_reload_vhost updates TLS
 $vhSpec = \Nexus\Panel\WebServer\VhostTemplateEngine::render([

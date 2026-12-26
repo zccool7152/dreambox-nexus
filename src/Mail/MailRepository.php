@@ -122,7 +122,7 @@ class MailRepository
     }
 
     /**
-     * Resolve public/external domain (e.g. t1md.com), returning null when only internal domain is configured.
+     * Resolve public/external domain (e.g. example.com), returning null when only internal domain is configured.
      */
     public static function getPublicDomain(): ?string
     {
@@ -270,7 +270,7 @@ class MailRepository
 
     /**
      * Claim a unique mailbox address on first Webmail visit.
-     * Provisions internal (@nexus.local) and public domain (@t1md.com) addresses per permissions.
+     * Provisions internal (@nexus.local) and public domain (@example.com) addresses per permissions.
      */
     public function claimMailbox(
         string $userId,
@@ -381,7 +381,7 @@ class MailRepository
     }
 
     /**
-     * Auto-link missing internal (@nexus.local) or public domain (@t1md.com) address
+     * Auto-link missing internal (@nexus.local) or public domain (@example.com) address
      * for an already-claimed mailbox when the user holds the corresponding permission.
      */
     public function ensureDomainAddress(string $userId, bool $grantInternal, bool $grantPublic): ?array

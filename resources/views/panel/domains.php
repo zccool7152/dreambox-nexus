@@ -137,7 +137,7 @@ foreach ($sslList as $sc) {
 
         <form id="dbpDomainForm" class="dbp-guided-form">
             <div class="dbp-form-grid">
-                <?= dbp_field_open('Website Address (Domain)', 'dbpDomFqdn', 'Website Address (Domain Name)', 'The domain or subdomain you want to register. Example: shop.example.com or blog.t1md.com. Do not include https://.', true) ?>
+                <?= dbp_field_open('Website Address (Domain)', 'dbpDomFqdn', 'Website Address (Domain Name)', 'The domain or subdomain you want to register. Example: shop.example.com or blog.example.com. Do not include https://.', true) ?>
                 <input type="text" id="dbpDomFqdn" name="fqdn" data-dbp-sanitize="domain" placeholder="e.g. app.example.com" required maxlength="253" class="dbp-input">
                 <?= dbp_field_close('Example: app.example.com (we strip https:// automatically).') ?>
 
@@ -377,8 +377,8 @@ foreach ($sslList as $sc) {
         <form id="dbpSslForm" class="dbp-ssl-form dbp-guided-form">
             <div class="dbp-form-grid">
                 <?= dbp_field_open('Website Address (Domain)', 'dbpSslDomain', 'Website Address for HTTPS', 'The domain name you want to secure with a padlock (https://). Pick from your domains or type one — do not include https:// or paths.', true) ?>
-                <input type="text" id="dbpSslDomain" name="domain" list="dbpKnownDomainsList" data-dbp-sanitize="domain" placeholder="e.g. blog.t1md.com" required maxlength="253" class="dbp-input">
-                <?= dbp_field_close('Example: blog.t1md.com (must point to this server in DNS).') ?>
+                <input type="text" id="dbpSslDomain" name="domain" list="dbpKnownDomainsList" data-dbp-sanitize="domain" placeholder="e.g. blog.example.com" required maxlength="253" class="dbp-input">
+                <?= dbp_field_close('Example: blog.example.com (must point to this server in DNS).') ?>
 
                 <?= dbp_account_select($tenantsList, $defaultTenant, 'tenant_slug', 'dbpSslTenant', true, true) ?>
 

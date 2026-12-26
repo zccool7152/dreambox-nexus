@@ -34,12 +34,31 @@ class HostInventoryService
 {
     /** @var list<string> */
     public const PROTECTED_HOST_DOMAINS = [
-        't1md.com',
-        'www.t1md.com',
-        'brain.t1md.com',
-        'mail.t1md.com',
         'localhost',
     ];
+
+    /**
+     * Resolve protected host domains dynamically from environment and reserved domains.
+     *
+     * @return list<string>
+     */
+    public static function getProtectedHostDomains(): array
+    {
+        $domains = array_merge(VhostTemplateEngine::getReservedDomains(), self::PROTECTED_HOST_DOMAINS);
+
+        $rawEnv = getenv('DBPANEL_PROTECTED_HOST_DOMAINS');
+        $extra = $rawEnv !== false ? trim((string)$rawEnv) : trim((string)Env::get('DBPANEL_PROTECTED_HOST_DOMAINS', ''));
+        if ($extra !== '') {
+            foreach (explode(',', $extra) as $item) {
+                $domains[] = strtolower(trim($item));
+            }
+        }
+
+        return array_values(array_unique(array_filter(array_map(
+            static fn (string $d): string => strtolower(trim($d)),
+            $domains
+        ))));
+    }
 
     /** @var list<string> */
     public const PROTECTED_DATABASES = [
@@ -238,10 +257,7 @@ class HostInventoryService
             }
         }
 
-        $protectedSet = array_fill_keys(
-            array_unique(array_merge(VhostTemplateEngine::RESERVED_DOMAINS, self::PROTECTED_HOST_DOMAINS)),
-            true
-        );
+        $protectedSet = array_fill_keys(self::getProtectedHostDomains(), true);
 
         /** @var array<string, array<string, mixed>> $merged */
         $merged = [];

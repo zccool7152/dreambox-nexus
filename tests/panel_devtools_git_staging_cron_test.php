@@ -129,12 +129,15 @@ $stgRes = $ctrlAdmin->createStaging(new \Nexus\Core\Request('POST', '/api/v1/pan
     'tenant_slug' => 'acme_web', 'source_domain' => 'app.example.test', 'staging_domain' => 'staging.example.test', 'mode' => 'static', 'dry_run' => true,
 ]));
 $stgId = (string)(json_decode($stgRes->getBody(), true)['data']['staging']['id'] ?? '');
+$prevReservedDom = getenv('DBPANEL_RESERVED_DOMAINS');
+putenv('DBPANEL_RESERVED_DOMAINS=control.example.test');
 $stgBad = $ctrlAdmin->createStaging(new \Nexus\Core\Request('POST', '/api/v1/panel/devtools/staging', [], [], [
-    'tenant_slug' => 'acme_web', 'source_domain' => 't1md.com', 'staging_domain' => 'staging.example.test',
+    'tenant_slug' => 'acme_web', 'source_domain' => 'control.example.test', 'staging_domain' => 'staging.example.test',
 ]));
+$prevReservedDom === false ? putenv('DBPANEL_RESERVED_DOMAINS') : putenv('DBPANEL_RESERVED_DOMAINS=' . $prevReservedDom);
 $promRes = $ctrlAdmin->promoteStaging(new \Nexus\Core\Request('POST', "/api/v1/panel/devtools/staging/{$stgId}/promote"), $stgId);
 $assert(
-    'Staging creates clone + calls reload_vhost, blocks t1md.com (422), and promotes cleanly',
+    'Staging creates clone + calls reload_vhost, blocks control.example.test (422), and promotes cleanly',
     $stgRes->getStatusCode() === 201
         && in_array('reload_vhost', $brokerStub->calls, true)
         && $stgBad->getStatusCode() === 422

@@ -9,7 +9,7 @@ DBPanel v1.0 is a **100% native PHP 8.2+ zero-dependency, zero-licensing** hosti
 - **Tier 2 (`panel-agent`)**: Allowlisted JSON-RPC 2.0 broker daemon listening exclusively on `/run/panel/agent.sock` (`0660 root:panel-sys`, kernel `SO_PEERCRED` verification) with **11** schema-validated actions.
 - **Data Store**: Dedicated MongoDB 8.0 database `dbpanel` (least-privilege user `dbpanel_app`).
 
-## Live Resource Footprint Benchmark (`usvds9001`, Debian 13, 2 vCPU, 3921 MB RAM)
+## Reference Resource Footprint Benchmark (Debian 13 VPS, 2 vCPU, 4 GB RAM)
 
 | Component | Live Process(es) | Idle RSS | Idle CPU | Target / Comparison |
 | :--- | :--- | :---: | :---: | :--- |

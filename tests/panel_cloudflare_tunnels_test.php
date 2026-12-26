@@ -63,12 +63,14 @@ $assert(
         && ($valid['ingress'][4]['service'] ?? '') === 'http_status:404'
 );
 
+$prevReservedDom = getenv('DBPANEL_RESERVED_DOMAINS');
+putenv('DBPANEL_RESERVED_DOMAINS=control.example.test');
 $badServices = [
     ['hostname' => 'meta.example.test', 'service' => 'http://169.254.169.254:80'],
     ['hostname' => 'lan.example.test', 'service' => 'http://10.0.0.5:8080'],
     ['hostname' => 'ext.example.test', 'service' => 'https://evil.example.com:443'],
     ['hostname' => 'priv.example.test', 'service' => 'http://127.0.0.1:80'],
-    ['hostname' => 't1md.com', 'service' => 'http://127.0.0.1:8080'],
+    ['hostname' => 'control.example.test', 'service' => 'http://127.0.0.1:8080'],
     ['hostname' => 'trav.example.test', 'service' => 'unix:/srv/tenants/../etc/passwd.sock'],
 ];
 $allRejected = true;
@@ -80,7 +82,8 @@ foreach ($badServices as $bad) {
         // expected
     }
 }
-$assert('validateRoutes blocks metadata SSRF, RFC1918 LAN, external host, port <1024, t1md.com & traversal', $allRejected);
+$prevReservedDom === false ? putenv('DBPANEL_RESERVED_DOMAINS') : putenv('DBPANEL_RESERVED_DOMAINS=' . $prevReservedDom);
+$assert('validateRoutes blocks metadata SSRF, RFC1918 LAN, external host, port <1024, control.example.test & traversal', $allRejected);
 
 $dupRejected = false;
 try {

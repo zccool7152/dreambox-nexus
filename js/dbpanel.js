@@ -2290,7 +2290,7 @@
         if (domainInput) domainInput.value = domain;
         if (!domain) {
             resultBox.className = 'dbp-preflight-card is-warn';
-            resultBox.textContent = 'Enter a domain name first (example: blog.t1md.com).';
+            resultBox.textContent = 'Enter a domain name first (example: blog.example.com).';
             resultBox.hidden = false;
             return null;
         }
@@ -2589,7 +2589,7 @@
                 }
                 if (!domain) {
                     setWizardStep(2);
-                    showToast('Please enter a website address (for example: blog.t1md.com).', true);
+                    showToast('Please enter a website address (for example: blog.example.com).', true);
                     return;
                 }
 

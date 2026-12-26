@@ -49,10 +49,10 @@ class StagingService
         if (preg_match('/^[a-z][a-z0-9_-]{2,31}$/', $tenantSlug) !== 1) {
             throw new InvalidArgumentException("Invalid tenant_slug '{$tenantSlug}'.");
         }
-        if (preg_match(VhostTemplateEngine::FQDN_PATTERN, $sourceDomain) !== 1 || in_array($sourceDomain, VhostTemplateEngine::RESERVED_DOMAINS, true)) {
+        if (preg_match(VhostTemplateEngine::FQDN_PATTERN, $sourceDomain) !== 1 || VhostTemplateEngine::isReservedDomain($sourceDomain)) {
             throw new InvalidArgumentException("Invalid or reserved source_domain '{$sourceDomain}'.");
         }
-        if (preg_match(VhostTemplateEngine::FQDN_PATTERN, $stagingDomain) !== 1 || in_array($stagingDomain, VhostTemplateEngine::RESERVED_DOMAINS, true)) {
+        if (preg_match(VhostTemplateEngine::FQDN_PATTERN, $stagingDomain) !== 1 || VhostTemplateEngine::isReservedDomain($stagingDomain)) {
             throw new InvalidArgumentException("Invalid or reserved staging_domain '{$stagingDomain}'.");
         }
         if ($sourceDomain === $stagingDomain) {

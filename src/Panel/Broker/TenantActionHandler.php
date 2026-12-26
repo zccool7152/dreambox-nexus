@@ -25,8 +25,33 @@ class TenantActionHandler
         'news', 'uucp', 'proxy', 'www-data', 'backup', 'list', 'irc', 'nobody',
         'systemd-network', 'systemd-resolve', 'sshd', 'nginx', 'postfix',
         'dovecot', 'mysql', 'postgres', 'mongodb', 'mongod', 'redis', 'nexus',
-        'nubues', 'panel-sys', 'panel-web', 'panel-agent', 'admin', 'operator',
+        'panel-sys', 'panel-web', 'panel-agent', 'admin', 'operator',
     ];
+
+    /**
+     * Resolve reserved OS usernames dynamically (static list + env overrides).
+     *
+     * @return list<string>
+     */
+    public static function getReservedUsernames(): array
+    {
+        $names = self::RESERVED_USERNAMES;
+
+        foreach (['DBPANEL_RESERVED_OS_USERS', 'APP_OWNER_USER'] as $key) {
+            $rawEnv = getenv($key);
+            $val = $rawEnv !== false ? trim((string)$rawEnv) : trim((string)\Nexus\Core\Env::get($key, ''));
+            if ($val !== '') {
+                foreach (explode(',', $val) as $item) {
+                    $clean = strtolower(trim($item));
+                    if ($clean !== '') {
+                        $names[] = $clean;
+                    }
+                }
+            }
+        }
+
+        return array_values(array_unique($names));
+    }
 
     private SafeProcessRunner $runner;
     private string $tenantsBaseDir;
@@ -221,7 +246,7 @@ class TenantActionHandler
 
     private function assertAllowedUsername(string $username): void
     {
-        if (in_array(strtolower($username), self::RESERVED_USERNAMES, true)) {
+        if (in_array(strtolower($username), self::getReservedUsernames(), true)) {
             throw new InvalidArgumentException("Username '{$username}' is reserved and cannot be managed as a tenant.");
         }
     }

@@ -37,7 +37,7 @@ class DomainRepository
         if ($fqdn === '' || preg_match(VhostTemplateEngine::FQDN_PATTERN, $fqdn) !== 1) {
             throw new InvalidArgumentException("Invalid domain FQDN '{$fqdn}'.");
         }
-        if (in_array($fqdn, VhostTemplateEngine::RESERVED_DOMAINS, true)) {
+        if (VhostTemplateEngine::isReservedDomain($fqdn)) {
             throw new InvalidArgumentException("Domain '{$fqdn}' is reserved for the control plane and cannot be managed here.");
         }
 
@@ -75,7 +75,7 @@ class DomainRepository
                 if ($a === '' || $a === $fqdn) {
                     continue;
                 }
-                if (preg_match(VhostTemplateEngine::FQDN_PATTERN, $a) !== 1 || in_array($a, VhostTemplateEngine::RESERVED_DOMAINS, true)) {
+                if (preg_match(VhostTemplateEngine::FQDN_PATTERN, $a) !== 1 || VhostTemplateEngine::isReservedDomain($a)) {
                     throw new InvalidArgumentException("Invalid or reserved alias domain '{$a}'.");
                 }
                 if (!in_array($a, $aliases, true)) {

@@ -42,20 +42,22 @@ $assert = static function (string $label, bool $condition, string $detail = '') 
 
 echo "\n\033[1;36mDBPanel Live Host Discovery Test Suite (tests/panel_host_discovery_test.php)\033[0m\n\n";
 
+$prevReservedDom = getenv('DBPANEL_RESERVED_DOMAINS');
+putenv('DBPANEL_RESERVED_DOMAINS=panel.example.test,www.panel.example.test,brain.example.test,mail.example.test');
 $tmpDir = sys_get_temp_dir() . '/dbpanel_disc_' . bin2hex(random_bytes(6));
 $nginxDir = $tmpDir . '/nginx';
 $certsDir = $tmpDir . '/certs';
 $sqliteDir = $tmpDir . '/opt/second-brain-mcp/data';
 mkdir($nginxDir, 0700, true);
-mkdir($certsDir . '/t1md.com', 0700, true);
-mkdir($certsDir . '/brain.t1md.com', 0700, true);
-mkdir($certsDir . '/mail.t1md.com', 0700, true);
+mkdir($certsDir . '/panel.example.test', 0700, true);
+mkdir($certsDir . '/brain.example.test', 0700, true);
+mkdir($certsDir . '/mail.example.test', 0700, true);
 $cronDir = $tmpDir . '/cron.d';
 mkdir($sqliteDir, 0700, true);
 mkdir($cronDir, 0700, true);
 file_put_contents($cronDir . '/dreambox-nexus', "# comment line\n* * * * * www-data /usr/bin/php /var/www/dreambox-nexus/bin/nexus schedule:run\n");
 
-// 1. Write fixture Nginx configs mimicking usvds9001
+// 1. Write fixture Nginx configs mimicking a typical production VPS host
 file_put_contents($nginxDir . '/dreambox-nexus', <<<'NGX'
 server {
     listen 80 default_server;
@@ -64,20 +66,20 @@ server {
 }
 server {
     listen 80;
-    server_name t1md.com www.t1md.com;
+    server_name panel.example.test www.panel.example.test;
     location /.well-known/acme-challenge/ { root /var/www/certbot; }
 }
 server {
     listen 443 ssl;
-    server_name www.t1md.com;
-    ssl_certificate /etc/letsencrypt/live/t1md.com/fullchain.pem;
-    return 301 https://t1md.com$request_uri;
+    server_name www.panel.example.test;
+    ssl_certificate /etc/letsencrypt/live/panel.example.test/fullchain.pem;
+    return 301 https://panel.example.test$request_uri;
 }
 server {
     listen 443 ssl;
     root /var/www/dreambox-nexus/public;
-    server_name t1md.com;
-    ssl_certificate /etc/letsencrypt/live/t1md.com/fullchain.pem;
+    server_name panel.example.test;
+    ssl_certificate /etc/letsencrypt/live/panel.example.test/fullchain.pem;
     location ~ \.php$ { fastcgi_pass unix:/run/php/php8.4-fpm.sock; }
 }
 NGX);
@@ -85,13 +87,13 @@ NGX);
 file_put_contents($nginxDir . '/second-brain-mcp', <<<'NGX'
 server {
     listen 80;
-    server_name brain.t1md.com;
+    server_name brain.example.test;
     location /.well-known/acme-challenge/ { root /var/www/certbot; }
 }
 server {
     listen 443 ssl;
-    server_name brain.t1md.com;
-    ssl_certificate /etc/letsencrypt/live/brain.t1md.com/fullchain.pem;
+    server_name brain.example.test;
+    ssl_certificate /etc/letsencrypt/live/brain.example.test/fullchain.pem;
     location / { proxy_pass http://127.0.0.1:8080; }
 }
 NGX);
@@ -99,7 +101,7 @@ NGX);
 file_put_contents($nginxDir . '/mail-acme', <<<'NGX'
 server {
     listen 80;
-    server_name mail.t1md.com;
+    server_name mail.example.test;
     location /.well-known/acme-challenge/ { root /var/www/certbot; }
 }
 NGX);
@@ -120,9 +122,9 @@ $makeCert = static function (string $dir, string $cn, array $sans) use ($privSec
     @unlink($extFile);
 };
 
-$makeCert($certsDir . '/t1md.com', 't1md.com', ['t1md.com', 'www.t1md.com']);
-$makeCert($certsDir . '/brain.t1md.com', 'brain.t1md.com', ['brain.t1md.com']);
-$makeCert($certsDir . '/mail.t1md.com', 'mail.t1md.com', ['mail.t1md.com']);
+$makeCert($certsDir . '/panel.example.test', 'panel.example.test', ['panel.example.test', 'www.panel.example.test']);
+$makeCert($certsDir . '/brain.example.test', 'brain.example.test', ['brain.example.test']);
+$makeCert($certsDir . '/mail.example.test', 'mail.example.test', ['mail.example.test']);
 
 // 3. Create fixture SQLite DB
 $sqliteFile = $sqliteDir . '/brain.db';
@@ -213,21 +215,22 @@ foreach ($inv['domains'] as $d) {
 }
 
 $assert('Nginx parser discovers 4 FQDNs and ignores catch-all _', count($domsByFqdn) === 4 && !isset($domsByFqdn['_']), 'found=' . implode(',', array_keys($domsByFqdn)));
-$assert('t1md.com parsed as php_fpm with ports 80/443 and protected=true',
-    ($domsByFqdn['t1md.com']['mode'] ?? '') === 'php_fpm'
-    && ($domsByFqdn['t1md.com']['ports'] ?? []) === [80, 443]
-    && ($domsByFqdn['t1md.com']['protected'] ?? false) === true
-    && ($domsByFqdn['t1md.com']['tls']['expiry_status'] ?? '') === 'valid'
+$assert('panel.example.test parsed as php_fpm with ports 80/443 and protected=true',
+    ($domsByFqdn['panel.example.test']['mode'] ?? '') === 'php_fpm'
+    && ($domsByFqdn['panel.example.test']['ports'] ?? []) === [80, 443]
+    && ($domsByFqdn['panel.example.test']['protected'] ?? false) === true
+    && ($domsByFqdn['panel.example.test']['tls']['expiry_status'] ?? '') === 'valid'
 );
-$assert('www.t1md.com matched SAN cert from t1md.com', ($domsByFqdn['www.t1md.com']['tls']['days_remaining'] ?? -1) >= 80);
-$assert('brain.t1md.com parsed as reverse_proxy to 127.0.0.1:8080',
-    ($domsByFqdn['brain.t1md.com']['mode'] ?? '') === 'reverse_proxy'
-    && ($domsByFqdn['brain.t1md.com']['upstream'] ?? '') === 'http://127.0.0.1:8080'
+$assert('www.panel.example.test matched SAN cert from panel.example.test', ($domsByFqdn['www.panel.example.test']['tls']['days_remaining'] ?? -1) >= 80);
+$assert('brain.example.test parsed as reverse_proxy to 127.0.0.1:8080',
+    ($domsByFqdn['brain.example.test']['mode'] ?? '') === 'reverse_proxy'
+    && ($domsByFqdn['brain.example.test']['upstream'] ?? '') === 'http://127.0.0.1:8080'
 );
-$assert('mail.t1md.com parsed as acme with matched Let\'s Encrypt cert',
-    ($domsByFqdn['mail.t1md.com']['mode'] ?? '') === 'acme'
-    && ($domsByFqdn['mail.t1md.com']['tls']['expiry_status'] ?? '') === 'valid'
+$assert('mail.example.test parsed as acme with matched Let\'s Encrypt cert',
+    ($domsByFqdn['mail.example.test']['mode'] ?? '') === 'acme'
+    && ($domsByFqdn['mail.example.test']['tls']['expiry_status'] ?? '') === 'valid'
 );
+$prevReservedDom === false ? putenv('DBPANEL_RESERVED_DOMAINS') : putenv('DBPANEL_RESERVED_DOMAINS=' . $prevReservedDom);
 $assert('HostInventoryService output NEVER leaks private keys', !str_contains((string)json_encode($inv), $privSecretMarker));
 
 // ── Test DiscoveryController RBAC & Uniform API Envelope ─────────────────────
@@ -307,10 +310,10 @@ $panelCtrlAdmin = new PanelController(
     null, null, null, null, null, null, null, $svc
 );
 $htmlAdmin = $panelCtrlAdmin->index(new Request('GET', '/panel'))->getBody();
-$assert('Admin /panel renders live host domains card & t1md.com / brain.t1md.com',
+$assert('Admin /panel renders live host domains card & panel.example.test / brain.example.test',
     str_contains($htmlAdmin, 'dbpHostDomainsCard')
-    && str_contains($htmlAdmin, 't1md.com')
-    && str_contains($htmlAdmin, 'brain.t1md.com')
+    && str_contains($htmlAdmin, 'panel.example.test')
+    && str_contains($htmlAdmin, 'brain.example.test')
     && str_contains($htmlAdmin, 'CONTROL PLANE · PROTECTED')
 );
 $assert('Admin /panel renders live server databases card & brain.db',
@@ -320,7 +323,7 @@ $assert('Admin /panel renders live server databases card & brain.db',
 );
 $assert('Admin /panel SSL table (#dbpSslTable) displays discovered Let\'s Encrypt certs',
     str_contains($htmlAdmin, 'HOST · PROTECTED')
-    && str_contains($htmlAdmin, 'SAN: t1md.com, www.t1md.com')
+    && str_contains($htmlAdmin, 'SAN: panel.example.test, www.panel.example.test')
     && str_contains($htmlAdmin, '3 certs')
 );
 $assert('Admin /panel renders live Mail, Apps/Cron cards',

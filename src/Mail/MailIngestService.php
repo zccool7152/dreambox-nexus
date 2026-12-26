@@ -7,7 +7,7 @@ namespace Nexus\Mail;
  * Inbound RFC 5322 Email Parser & Dual-Domain Delivery Pipeline
  *
  * Resolves recipients across:
- *   1. Primary / internal (@nexus.local) / public domain (@t1md.com) mailboxes
+ *   1. Primary / internal (@nexus.local) / public domain (@example.com) mailboxes
  *   2. Active user aliases (mail_aliases)
  *   3. Domain catch-all routing (mail_domain_settings)
  * Scans payloads via ClamAV/Rspamd/Heuristics and executes user email filters.

@@ -65,7 +65,9 @@ $handler->registerOn($registry);
 $peer = ['pid' => getmypid(), 'uid' => 0, 'gid' => 0];
 
 // Reserved usernames rejected
-foreach (['root', 'www-data', 'panel-sys', 'nexus', 'nubues'] as $resName) {
+$prevReservedUsers = getenv('DBPANEL_RESERVED_OS_USERS');
+putenv('DBPANEL_RESERVED_OS_USERS=ops_owner');
+foreach (['root', 'www-data', 'panel-sys', 'nexus', 'ops_owner'] as $resName) {
     $r = $registry->dispatch([
         'jsonrpc' => '2.0',
         'id' => 'res_' . $resName,
@@ -74,6 +76,7 @@ foreach (['root', 'www-data', 'panel-sys', 'nexus', 'nubues'] as $resName) {
     ], $peer);
     $assert("provision_tenant rejects reserved username '{$resName}'", isset($r['error']));
 }
+$prevReservedUsers === false ? putenv('DBPANEL_RESERVED_OS_USERS') : putenv('DBPANEL_RESERVED_OS_USERS=' . $prevReservedUsers);
 
 // Out-of-range UIDs rejected
 foreach ([0, 1000, 19999, 60000] as $badUid) {

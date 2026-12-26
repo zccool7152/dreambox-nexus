@@ -51,11 +51,11 @@ $assert('createFolder persists show_as_tab, include_archived=false, match_mode=a
 );
 
 $msgs = [
-    ['id' => 'm1', 'folder' => 'inbox', 'subject' => 'Big Sale Today', 'from_address' => 'news@shop.example', 'from_name' => 'Shop', 'to_address' => 'u@t1md.com', 'body_text' => '', 'created_at' => '2026-12-24 10:00:00'],
-    ['id' => 'm2', 'folder' => 'archive', 'subject' => 'Old Flash Sale', 'from_address' => 'news@deals.example', 'from_name' => 'Deals', 'to_address' => 'u@t1md.com', 'body_text' => '', 'created_at' => '2026-12-20 10:00:00'],
-    ['id' => 'm3', 'folder' => 'trash', 'subject' => 'Trashed Sale', 'from_address' => 'news@deals.example', 'from_name' => 'Deals', 'to_address' => 'u@t1md.com', 'body_text' => '', 'created_at' => '2026-12-22 10:00:00'],
-    ['id' => 'm4', 'folder' => 'folder:' . $fld['id'], 'subject' => 'Filed Manually', 'from_address' => 'hi@other.example', 'from_name' => 'Other', 'to_address' => 'u@t1md.com', 'body_text' => '', 'created_at' => '2026-12-23 10:00:00'],
-    ['id' => 'm5', 'folder' => 'inbox', 'subject' => 'Project Update', 'from_address' => 'boss@work.example', 'from_name' => 'Boss', 'to_address' => 'u@t1md.com', 'body_text' => '', 'created_at' => '2026-12-24 11:00:00'],
+    ['id' => 'm1', 'folder' => 'inbox', 'subject' => 'Big Sale Today', 'from_address' => 'news@shop.example', 'from_name' => 'Shop', 'to_address' => 'u@public.example', 'body_text' => '', 'created_at' => '2026-12-24 10:00:00'],
+    ['id' => 'm2', 'folder' => 'archive', 'subject' => 'Old Flash Sale', 'from_address' => 'news@deals.example', 'from_name' => 'Deals', 'to_address' => 'u@public.example', 'body_text' => '', 'created_at' => '2026-12-20 10:00:00'],
+    ['id' => 'm3', 'folder' => 'trash', 'subject' => 'Trashed Sale', 'from_address' => 'news@deals.example', 'from_name' => 'Deals', 'to_address' => 'u@public.example', 'body_text' => '', 'created_at' => '2026-12-22 10:00:00'],
+    ['id' => 'm4', 'folder' => 'folder:' . $fld['id'], 'subject' => 'Filed Manually', 'from_address' => 'hi@other.example', 'from_name' => 'Other', 'to_address' => 'u@public.example', 'body_text' => '', 'created_at' => '2026-12-23 10:00:00'],
+    ['id' => 'm5', 'folder' => 'inbox', 'subject' => 'Project Update', 'from_address' => 'boss@work.example', 'from_name' => 'Boss', 'to_address' => 'u@public.example', 'body_text' => '', 'created_at' => '2026-12-24 11:00:00'],
 ];
 
 $resNoArch = $repo->resolveFolderViewMessages('usr_test', $fld, $msgs, '');

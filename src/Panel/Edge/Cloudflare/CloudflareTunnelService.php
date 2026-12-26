@@ -68,7 +68,7 @@ class CloudflareTunnelService
             if ($hostname === '' || preg_match(VhostTemplateEngine::FQDN_PATTERN, $hostname) !== 1) {
                 throw new InvalidArgumentException("Invalid ingress hostname '{$hostname}'.");
             }
-            if (in_array($hostname, VhostTemplateEngine::RESERVED_DOMAINS, true)) {
+            if (VhostTemplateEngine::isReservedDomain($hostname)) {
                 throw new InvalidArgumentException("Hostname '{$hostname}' is reserved for the control plane.");
             }
 

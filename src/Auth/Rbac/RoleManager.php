@@ -54,7 +54,7 @@ class RoleManager
         'jobs.manage' => 'Dispatch and retry asynchronous jobs.',
         'mail.access' => 'Provision and access Dreambox Nexus Webmail client and ephemeral reader jail.',
         'mail.domain.internal' => 'Provision and use an internal @nexus.local mailbox address.',
-        'mail.domain.external' => 'Provision and use a public domain mailbox address (e.g. @t1md.com).',
+        'mail.domain.external' => 'Provision and use a public domain mailbox address (e.g. @example.com).',
         'mail.aliases.manage' => 'Create and manage personal email aliases in Webmail Settings.',
         'mail.catchall.manage' => 'Configure domain catch-all routing and catch-all target mailbox.',
         'inquiries.manage' => 'Inspect, decrypt, and triage encrypted executive briefing inquiries.',

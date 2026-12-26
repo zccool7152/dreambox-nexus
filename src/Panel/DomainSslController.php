@@ -385,7 +385,7 @@ class DomainSslController
         if ($domain === '' || preg_match(VhostTemplateEngine::FQDN_PATTERN, $domain) !== 1) {
             return Response::error('Invalid domain FQDN.', ['domain' => ['Invalid domain FQDN.']], 422, [], $request->getTraceId());
         }
-        if (in_array($domain, VhostTemplateEngine::RESERVED_DOMAINS, true)) {
+        if (VhostTemplateEngine::isReservedDomain($domain)) {
             return Response::error("Domain '{$domain}' is reserved for the control plane.", [], 422, [], $request->getTraceId());
         }
         if (!in_array($mode, SslActionHandler::VALID_MODES, true)) {

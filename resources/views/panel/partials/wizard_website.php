@@ -63,11 +63,11 @@ $wizAdminEmail = (string)($adminEmail ?? '');
                 'Website Address (Domain)',
                 'dbpWizDomain',
                 'Website Address (Domain Name)',
-                'The web address visitors type into their browser (for example: mysite.com or shop.t1md.com). Do not include https:// or trailing slashes — we will clean them automatically if pasted.',
+                'The web address visitors type into their browser (for example: mysite.com or shop.example.com). Do not include https:// or trailing slashes — we will clean them automatically if pasted.',
                 true
             ) ?>
-            <input type="text" id="dbpWizDomain" name="wiz_domain" data-dbp-sanitize="domain" placeholder="e.g. blog.t1md.com" maxlength="253" class="dbp-input">
-            <?= dbp_field_close('Example: mysite.com or app.t1md.com (no https:// needed).') ?>
+            <input type="text" id="dbpWizDomain" name="wiz_domain" data-dbp-sanitize="domain" placeholder="e.g. blog.example.com" maxlength="253" class="dbp-input">
+            <?= dbp_field_close('Example: mysite.com or app.example.com (no https:// needed).') ?>
 
             <div id="dbpWizProxyPortWrap" class="dbp-field" hidden>
                 <div class="dbp-label-row">

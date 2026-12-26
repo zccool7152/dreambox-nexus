@@ -99,7 +99,7 @@ class ServiceActionHandler
         ],
         'second-brain-mcp' => [
             'label' => 'Second Brain MCP Server',
-            'role' => 'Hosts persistent shared memory API behind brain.t1md.com.',
+            'role' => 'Hosts persistent shared memory MCP API.',
             'protected' => false,
             'can_stop' => true,
             'can_restart' => true,
