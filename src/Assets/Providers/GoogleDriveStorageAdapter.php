@@ -254,7 +254,7 @@ class GoogleDriveStorageAdapter implements ExternalStorageAdapterInterface
             );
             $json = json_decode((string)$res['body'], true) ?: [];
             if ($res['status'] < 200 || $res['status'] >= 300 || empty($json['access_token'])) {
-                throw new RuntimeException('Google OAuth2 Service Account token exchange failed: ' . (string)($json['error_description'] ?? $json['error'] ?? ('HTTP ' . $res['status'])));
+                throw new RuntimeException('Google OAuth2 Service Account token exchange failed: ' . (string)($json['error_description'] ?? $json['error'] ?? ('HTTP ' . $res['status'])), 503);
             }
             return (string)$json['access_token'];
         }
@@ -274,7 +274,7 @@ class GoogleDriveStorageAdapter implements ExternalStorageAdapterInterface
             );
             $json = json_decode((string)$res['body'], true) ?: [];
             if ($res['status'] < 200 || $res['status'] >= 300 || empty($json['access_token'])) {
-                throw new RuntimeException('Google OAuth2 refresh token exchange failed: ' . (string)($json['error_description'] ?? $json['error'] ?? ('HTTP ' . $res['status'])));
+                throw new RuntimeException('Google OAuth2 refresh token exchange failed: ' . (string)($json['error_description'] ?? $json['error'] ?? ('HTTP ' . $res['status'])), 503);
             }
             return (string)$json['access_token'];
         }
