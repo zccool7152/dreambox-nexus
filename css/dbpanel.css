@@ -200,10 +200,24 @@
     min-width: 0;
 }
 
+.dbp-card-head-actions,
+.dbp-card-head > .dbp-pill-row,
+.dbp-card-head > .dbp-actions-cell {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+}
+
 .dbp-card-head a,
 .dbp-card-head button {
     white-space: nowrap;
     flex-shrink: 0;
+}
+
+.dbp-card {
+    overflow: hidden;
 }
 
 .dbp-card-head h2, .dbp-card h3 { margin: 0 0 4px; font-size: 15.5px; color: #0f172a; }
@@ -231,6 +245,7 @@
 .dbp-inline-form {
     display: flex;
     flex-wrap: wrap;
+    align-items: flex-start;
     gap: 8px;
     margin-bottom: 14px;
 }
@@ -242,6 +257,7 @@
     font-size: 13px;
     color: #0f172a;
     background: #ffffff;
+    max-height: 38px;
 }
 
 .dbp-input:focus-visible, .dbp-select:focus-visible {
