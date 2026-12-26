@@ -659,7 +659,14 @@
                     img.alt = a.original_filename;
                     img.loading = 'lazy';
                     img.addEventListener('load', function () { thumb.classList.remove('is-loading'); });
-                    img.addEventListener('error', function () { thumb.classList.remove('is-loading'); });
+                    img.addEventListener('error', function () {
+                        thumb.classList.remove('is-loading');
+                        if (img.parentNode) { img.parentNode.removeChild(img); }
+                        var fallback = el('div', 'nx-ast-thumb-icon');
+                        fallback.appendChild(el('span', '', (a.extension || 'IMG').toUpperCase()));
+                        fallback.appendChild(el('span', '', 'Preview unavailable'));
+                        thumb.insertBefore(fallback, thumb.firstChild);
+                    });
                     thumb.appendChild(img);
                 } else {
                     var ico = el('div', 'nx-ast-thumb-icon');
@@ -827,6 +834,13 @@
             var img = el('img');
             img.src = appBase + '/api/v1/assets/' + encodeURIComponent(a.id) + '/download?inline=1';
             img.alt = a.original_filename;
+            img.addEventListener('error', function () {
+                if (img.parentNode) { img.parentNode.removeChild(img); }
+                var fallback = el('div', 'nx-ast-thumb-icon');
+                fallback.appendChild(el('span', '', (a.extension || 'IMG').toUpperCase()));
+                fallback.appendChild(el('span', '', 'Preview unavailable'));
+                preview.appendChild(fallback);
+            });
             preview.appendChild(img);
             body.appendChild(preview);
         }
