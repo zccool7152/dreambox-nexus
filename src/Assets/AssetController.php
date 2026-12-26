@@ -1178,7 +1178,8 @@ class AssetController
         try {
             $bytes = $this->storage->readPlaintextBytes($asset);
         } catch (RuntimeException $e) {
-            return Response::error($e->getMessage(), $e->getCode() === 404 ? 404 : 500);
+            $status = in_array($e->getCode(), [404, 502, 503], true) ? $e->getCode() : 500;
+            return Response::error($e->getMessage(), $status);
         }
 
         $qp = $request->getQueryParams();
