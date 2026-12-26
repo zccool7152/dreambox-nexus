@@ -282,7 +282,7 @@ $clientCfgJson = json_encode([
                         </div>
 
                         <form id="dbpSecretForm" class="dbp-inline-form">
-                            <input type="text" name="name" placeholder="Secret name (e.g. cf_dns_prod)" required maxlength="80" class="dbp-input">
+                            <input type="text" name="name" placeholder="Secret name (cf_dns_prod)" required maxlength="80" class="dbp-input">
                             <select name="provider" class="dbp-select">
                                 <option value="cloudflare">Cloudflare</option>
                                 <option value="proxmox">Proxmox</option>

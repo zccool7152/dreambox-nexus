@@ -100,7 +100,7 @@ $wmLaunch = (string)($wm['launch_url'] ?? '/webmail/');
 
         <form id="dbpMailCreateForm" class="dbp-form-grid">
             <?= dbp_account_select($tenantsList, $defaultTenant, 'tenant_slug', '', true, true) ?>
-            <input type="email" name="email" placeholder="Mailbox address (e.g. info@example.com)" required class="dbp-input">
+            <input type="email" name="email" placeholder="info@example.com" required class="dbp-input">
             <input type="number" name="quota_mb" value="1024" min="10" max="102400" placeholder="Quota (MB)" class="dbp-input">
             <button type="submit" class="dbp-btn-primary">Create Mailbox</button>
         </form>
