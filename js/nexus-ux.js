@@ -1602,6 +1602,16 @@
             });
         }
 
+        // Bind mobile/tablet Console Menu accordion toggle (<= 1024px)
+        var wsMobileToggle = doc.querySelector('[data-nx-ws-mobile-toggle]');
+        var wsSidebar = doc.getElementById('nxWsSidebar');
+        if (wsMobileToggle && wsSidebar) {
+            wsMobileToggle.addEventListener('click', function () {
+                var open = wsSidebar.classList.toggle('is-mobile-open');
+                wsMobileToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+            });
+        }
+
         // Bind collapsible folder-tree submenu branches inside Console Menu
         doc.querySelectorAll('[data-nx-ws-branch-toggle]').forEach(function (btn) {
             btn.addEventListener('click', function () {

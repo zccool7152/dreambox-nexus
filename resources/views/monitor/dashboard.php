@@ -105,7 +105,7 @@ $pageTitle = 'Dreambox Nexus // Telemetry & Observability HUD';
             <div class="card">
                 <div class="card-header">
                     <span class="nx-score-label-row"><?= nx_icon('activity', 16) ?> <span>CPU Load Average</span></span>
-                    <span class="badge badge-cyan">WSL2</span>
+                    <span class="badge badge-cyan"><?= htmlspecialchars(stripos(php_uname('r'), 'microsoft') !== false ? 'WSL2' : strtoupper(php_uname('s')), ENT_QUOTES, 'UTF-8') ?></span>
                 </div>
                 <div class="metric-value" id="val-cpu"><?= htmlspecialchars((string)$initCpu) ?></div>
                 <div class="metric-sub">1m / 5m / 15m load interval</div>

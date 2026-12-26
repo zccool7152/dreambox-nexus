@@ -61,6 +61,9 @@ $cspNonce = (string)($nonce ?? (\Nexus\Security\Headers::getNonce() ?: ''));
         <?php if (empty($isLoggedIn)): ?>
         <!-- Sticky Documentation Sidebar (public logged-out fallback) -->
         <aside class="showcase-sidebar" aria-label="Framework Sections">
+            <details class="showcase-toc-details" open>
+                <summary class="showcase-toc-summary">Framework Sections</summary>
+                <div class="showcase-toc-body">
             <div class="showcase-sidebar-title">Getting Started</div>
             <ul class="showcase-nav-list">
                 <li class="showcase-nav-item"><a href="#overview" class="showcase-nav-link active">Overview &amp; Quick Start</a></li>
@@ -87,6 +90,8 @@ $cspNonce = (string)($nonce ?? (\Nexus\Security\Headers::getNonce() ?: ''));
             <ul class="showcase-nav-list">
                 <li class="showcase-nav-item"><a href="#utilities" class="showcase-nav-link">Spacing, Flex &amp; Shadows</a></li>
             </ul>
+                </div>
+            </details>
         </aside>
         <?php endif; ?>
 
@@ -1456,6 +1461,23 @@ $cspNonce = (string)($nonce ?? (\Nexus\Security\Headers::getNonce() ?: ''));
                 }
             });
         });
+
+        // 7. Auto-collapse UI showcase TOC on phone/tablet (<= 1024px)
+        const tocDetails = document.querySelector('.showcase-toc-details');
+        if (tocDetails) {
+            const mq = window.matchMedia('(max-width: 1024px)');
+            const syncToc = function() {
+                if (mq.matches) {
+                    tocDetails.removeAttribute('open');
+                } else {
+                    tocDetails.setAttribute('open', '');
+                }
+            };
+            syncToc();
+            if (typeof mq.addEventListener === 'function') {
+                mq.addEventListener('change', syncToc);
+            }
+        }
     });
     </script>
 </body>
