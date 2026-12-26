@@ -190,8 +190,20 @@
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
-    gap: 12px;
+    flex-wrap: wrap;
+    gap: 10px 14px;
     margin-bottom: 14px;
+}
+
+.dbp-card-head > div {
+    flex: 1 1 260px;
+    min-width: 0;
+}
+
+.dbp-card-head a,
+.dbp-card-head button {
+    white-space: nowrap;
+    flex-shrink: 0;
 }
 
 .dbp-card-head h2, .dbp-card h3 { margin: 0 0 4px; font-size: 15.5px; color: #0f172a; }
@@ -251,7 +263,12 @@
 
 .dbp-btn-primary:hover { background: #1e40af; }
 
-.dbp-table-wrap { overflow-x: auto; }
+.dbp-table-wrap {
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    -webkit-overflow-scrolling: touch;
+}
 .dbp-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .dbp-table th {
     text-align: left;
@@ -261,6 +278,7 @@
     font-size: 11.5px;
     text-transform: uppercase;
     letter-spacing: 0.04em;
+    white-space: nowrap;
 }
 .dbp-table td {
     padding: 9px 10px;
@@ -321,7 +339,7 @@
     grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
     gap: 8px;
     margin-bottom: 12px;
-    align-items: center;
+    align-items: start;
 }
 
 .dbp-manual-grid {
@@ -353,13 +371,22 @@
     margin-bottom: 12px;
 }
 
-.dbp-checkbox-label {
+.dbp-checkbox-label,
+.dbp-check-label {
     display: inline-flex;
     align-items: center;
     gap: 6px;
     font-size: 12.5px;
     color: #334155;
     cursor: pointer;
+    white-space: nowrap;
+}
+
+.dbp-checkbox-label input[type="checkbox"],
+.dbp-check-label input[type="checkbox"] {
+    width: auto;
+    flex-shrink: 0;
+    margin: 0;
 }
 
 .dbp-preview-box {
@@ -640,6 +667,11 @@
 .dbp-account-picker-row .dbp-account-select {
     flex: 1 1 auto;
     min-width: 0;
+    max-width: 100%;
+    height: 36px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .dbp-account-new-btn {
@@ -905,4 +937,60 @@
 
 :root[data-theme="dark"] .dbp-meter {
     background: rgba(148, 163, 184, 0.25);
+}
+
+/* ── DBPanel Responsive Breakpoints (DBPANEL-39..44) ─────────────────────── */
+.dbp-shell {
+    padding-bottom: 5.5rem;
+}
+
+@media (max-width: 1200px) {
+    .dbp-preset-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 1120px) {
+    .dbp-form-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .dbp-inline-form {
+        align-items: stretch;
+    }
+    .dbp-btn-sm {
+        min-height: 32px;
+        padding: 5px 11px;
+    }
+    .dbp-help-btn {
+        width: 24px;
+        height: 24px;
+        font-size: 12px;
+    }
+}
+
+@media (max-width: 768px) {
+    .dbp-form-grid,
+    .dbp-manual-grid,
+    .dbp-preset-grid,
+    .dbp-tiers-grid {
+        grid-template-columns: 1fr;
+    }
+    .dbp-inline-form {
+        flex-direction: column;
+    }
+    .dbp-inline-form .dbp-input,
+    .dbp-inline-form .dbp-select,
+    .dbp-inline-form button {
+        width: 100%;
+    }
+}
+
+@media (max-width: 540px) {
+    .dbp-card {
+        padding: 14px;
+    }
+    .dbp-gauges-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.75rem;
+    }
 }

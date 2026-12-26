@@ -1698,9 +1698,11 @@
                     if (memSub) memSub.textContent = String(h.mem_used_mb ?? 0) + ' / ' + String(h.mem_total_mb ?? 0) + ' MB';
                     if (diskSub) diskSub.textContent = String(h.disk_used_gb ?? 0) + ' / ' + String(h.disk_total_gb ?? 0) + ' GB';
                 }
-                setGauge('dbpGaugeTunnel', 'dbpGaugeTunnelText', ts.health_pct, Math.round(Number(ts.health_pct ?? 100)) + '%');
+                const tunTotal = Number(ts.total ?? 0);
+                const tunPct = tunTotal > 0 ? Number(ts.health_pct ?? 0) : 0;
+                setGauge('dbpGaugeTunnel', 'dbpGaugeTunnelText', tunPct, Math.round(tunPct) + '%');
                 const tunSub = document.getElementById('dbpGaugeTunnelSub');
-                if (tunSub) tunSub.textContent = String(ts.active ?? 0) + ' / ' + String(ts.total ?? 0) + ' active';
+                if (tunSub) tunSub.textContent = String(ts.active ?? 0) + ' / ' + String(tunTotal) + ' active';
                 showToast('Telemetry refreshed.');
             } catch (err) {
                 showToast(err.message, true);

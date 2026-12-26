@@ -21,7 +21,7 @@ $defaultTenant = ($activeRole === 'user' && $activeTenant !== 'global') ? $activ
 
         <form id="dbpFilesBrowseForm" class="dbp-inline-form">
             <?= dbp_account_select($tenantsList, $defaultTenant, 'tenant_slug', '', true, true) ?>
-            <input type="text" name="path" placeholder="Relative path (empty = account root)" class="dbp-input">
+            <input type="text" name="path" placeholder="Relative path (optional)" class="dbp-input">
             <button type="submit" class="dbp-btn-primary">Browse</button>
             <button type="button" id="dbpFilesTrashRefreshBtn" class="dbp-btn-secondary">Load Trash</button>
             <button type="button" id="dbpFilesUsageRefreshBtn" class="dbp-btn-secondary">Analyze Disk Usage</button>

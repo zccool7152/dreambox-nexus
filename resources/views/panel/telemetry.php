@@ -12,7 +12,8 @@ $singleTenant = is_array($snap['tenant'] ?? null) ? $snap['tenant'] : null;
 $cpuPct = $host !== null ? (float)($host['cpu_load_pct'] ?? 0) : 0.0;
 $memPct = $host !== null ? (float)($host['mem_used_pct'] ?? 0) : ($singleTenant !== null ? (float)($singleTenant['quota_used_pct'] ?? 0) : 0.0);
 $diskPct = $host !== null ? (float)($host['disk_used_pct'] ?? 0) : ($singleTenant !== null ? (float)($singleTenant['quota_used_pct'] ?? 0) : 0.0);
-$tunPct = (float)($tsum['health_pct'] ?? 100.0);
+$tunTotal = (int)($tsum['total'] ?? 0);
+$tunPct = $tunTotal > 0 ? (float)($tsum['health_pct'] ?? 0.0) : 0.0;
 $circ = 282.74;
 $offsetFor = static fn (float $pct) => number_format($circ * (1.0 - max(0.0, min(100.0, $pct)) / 100.0), 2, '.', '');
 $defaultTenant = ($activeRole === 'user' && $activeTenant !== 'global') ? $activeTenant : '';
@@ -116,8 +117,8 @@ $defaultTenant = ($activeRole === 'user' && $activeTenant !== 'global') ? $activ
                 <option value="app">Tenant App Log</option>
                 <option value="container">Container Log</option>
             </select>
-            <input type="text" name="tenant_slug" placeholder="Tenant slug (optional for admin)" value="<?= View::escape($defaultTenant) ?>" maxlength="32" class="dbp-input">
-            <input type="text" name="file" placeholder="Filename (app.log for app/container)" maxlength="64" class="dbp-input">
+            <input type="text" name="tenant_slug" placeholder="Tenant slug (optional)" value="<?= View::escape($defaultTenant) ?>" maxlength="32" class="dbp-input">
+            <input type="text" name="file" placeholder="Log file (e.g. app.log)" maxlength="64" class="dbp-input">
             <input type="number" name="lines" value="100" min="1" max="500" class="dbp-input" aria-label="Lines">
             <input type="text" name="q" placeholder="Filter text (post-redaction)" class="dbp-input">
             <button type="submit" class="dbp-btn-primary">Tail Log</button>
